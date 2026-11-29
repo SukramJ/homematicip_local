@@ -1,3 +1,21 @@
+# Version [2.13.1](https://github.com/SukramJ/homematicip_local/compare/2.13.0...2.13.1) (unreleased)
+
+## What's Changed
+
+### Integration
+
+- **The panel's own device commands are refused on an openccu-loom entry.** On a loom entry the panel
+  configures devices in openccu-loom's editor, so the 22 WebSocket commands of its own device pages
+  (paramset sessions and writes, form schemas, direct links, import/export, change history, the schedule
+  device list) now answer `not_supported` there instead of serving a second, narrower editor. A CCU entry is
+  unchanged.
+- **Removed six WebSocket commands that no frontend sends:** `homematicip_local/config/copy_paramset`,
+  `config/get_master_profiles`, `config/get_paramset`, `config/get_link_paramset`, `ccu/get_hub_data` and
+  `ccu/reload_device_config`. A custom card that read a paramset, read a link paramset or reloaded a
+  device's configuration through them can use the services `get_paramset`, `get_link_paramset` and
+  `reload_device_config` (or the WebSocket command `config/reload_device_config`), which stay; copying a
+  paramset, master profiles and the hub data have no replacement (#1377).
+
 # Version [2.13.0](https://github.com/SukramJ/homematicip_local/compare/2.12.3...2.13.0) (unreleased)
 
 ## What's Changed
@@ -117,18 +135,6 @@
   openccu-loom UI. With openccu-loom 0.111.0 or later the panel now shows the link's profile page and the
   link wizard inside the editor, and keeps the page in its address, so a reload returns to it. An older
   daemon keeps the previous behaviour (SukramJ/openccu-loom#1192).
-- **The panel's own device commands are refused on an openccu-loom entry.** On a loom entry the panel
-  configures devices in openccu-loom's editor, so the 22 WebSocket commands of its own device pages
-  (paramset sessions and writes, form schemas, direct links, import/export, change history, the schedule
-  device list) now answer `not_supported` there instead of serving a second, narrower editor. A CCU entry is
-  unchanged.
-- **Removed six WebSocket commands that no frontend sends:** `homematicip_local/config/copy_paramset`,
-  `config/get_master_profiles`, `config/get_paramset`, `config/get_link_paramset`, `ccu/get_hub_data` and
-  `ccu/reload_device_config`. A custom card that read a paramset, read a link paramset or reloaded a
-  device's configuration through them can use the services `get_paramset`, `get_link_paramset` and
-  `reload_device_config` (or the WebSocket command `config/reload_device_config`), which stay; copying a
-  paramset, master profiles and the hub data have no replacement (#1377).
-
 ### Dependencies
 
 #### Bump aiohomematic to [2026.11.10](https://github.com/SukramJ/aiohomematic/compare/2026.11.2...2026.11.11)
