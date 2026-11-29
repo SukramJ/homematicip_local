@@ -1589,7 +1589,7 @@
                     "name": "Gerät"
                 }, 
                 "schedule_data": {
-                    "description": "Zeitplan-Daten als Dictionary. Bei Nicht-Klima-Geräten stehen die nummerierten Einträge unter dem Schlüssel `entries`, z. B. `entries: {\"1\": {...}}`. Die Antwort von get_schedule hat dieselbe Form.", 
+                    "description": "Zeitplan-Daten als Dictionary. Bei Nicht-Klima-Geräten stehen die nummerierten Einträge (Schlüssel \"1\" bis \"24\") unter dem Schlüssel `entries`. Die Antwort von get_schedule hat dieselbe Form.", 
                     "name": "Zeitplan-Daten"
                 }
             }, 
