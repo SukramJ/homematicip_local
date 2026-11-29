@@ -272,11 +272,29 @@ def _is_by_design_residual(*, plane: str, key: str) -> bool:
     * The mqtt discovery layer deliberately does not surface admin/maintenance
       entities: program *buttons* (it exposes programs as switches), the
       install-mode button + sensor and the backup button.
+    * Entities about the daemon itself, which the ccu plane has no counterpart
+      for: its connection and latency on the loom plane (openccu-loom-client
+      hub coordinator), its availability on the mqtt plane (``daemon_status``).
+    * The daemon's Security & Safety domain (openccu-loom ADR 0059): the loom
+      client builds its singletons and per-class sensors from the domain
+      snapshot, the daemon announces its own over mqtt discovery; aiohomematic
+      has no such aggregate. Its smoke class exists because the fast set holds
+      an HmIP-SWSD.
     """
     if key == "update:system":
         return True
+    _, _, object_id = key.partition(":")
+    if plane in ("loom", "mqtt") and (object_id == "security" or object_id.startswith("security_")):
+        return True
+    if plane == "loom":
+        return key in {"binary_sensor:daemon_connection", "sensor:daemon_latency"}
     if plane == "mqtt":
-        return key.startswith("button:program_") or key == "button:create_backup" or "install_mode" in key
+        return (
+            key.startswith("button:program_")
+            or key == "button:create_backup"
+            or "install_mode" in key
+            or key == "binary_sensor:daemon_status"
+        )
     return False
 
 
