@@ -95,6 +95,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements_test.txt
+      - name: "DIAGNOSTIC (temporary): start mosquitto as the stack does"
+        run: |
+          d=$(mktemp -d -t hmip-e2e-XXXX)
+          printf 'listener 18830 127.0.0.1\nallow_anonymous true\npersistence false\n' > "$d/mosquitto.conf"
+          timeout 3 /usr/sbin/mosquitto -c "$d/mosquitto.conf"; echo "exit: $?"
+          ls -la /etc/apparmor.d/ | grep -i mosq || echo "no apparmor profile file"
+          sudo aa-status 2>/dev/null | grep -i mosq || echo "no loaded apparmor profile for mosquitto"
+          sudo dmesg 2>/dev/null | grep -i -E "apparmor.*mosq" | tail -5 || true
       - name: Run three-way parity suite
         env:
           GODEVCCU_E2E_BINARY: ${{ github.workspace }}/openccu-loom/bin/godevccu-e2e
