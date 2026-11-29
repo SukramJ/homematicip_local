@@ -87,6 +87,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y mosquitto
           sudo systemctl stop mosquitto || true
+          # ubuntu-26.04 ships an AppArmor profile for /usr/sbin/mosquitto
+          # (apparmor package, /etc/apparmor.d/mosquitto) that only lets it
+          # read its configuration below /etc/mosquitto; the stack writes its
+          # mosquitto.conf to a temporary directory, which the profile turns
+          # into "Unable to open config file". Unload it; absent on older images.
+          if [ -f /etc/apparmor.d/mosquitto ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
+          fi
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
@@ -95,20 +103,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements_test.txt
-      - name: "DIAGNOSTIC (temporary): start mosquitto as the stack does"
-        run: |
-          d=$(mktemp -d -t hmip-e2e-XXXX)
-          printf 'listener 18830 127.0.0.1\nallow_anonymous true\npersistence false\n' > "$d/mosquitto.conf"
-          timeout 3 /usr/sbin/mosquitto -c "$d/mosquitto.conf"; echo "exit: $?"
-          ls -la /etc/apparmor.d/ | grep -i mosq || echo "no apparmor profile file"
-          sudo aa-status 2>/dev/null | grep -i mosq || echo "no loaded apparmor profile for mosquitto"
-          sudo dmesg 2>/dev/null | grep -i -E "apparmor.*mosq" | tail -5 || true
       - name: Run three-way parity suite
         env:
           GODEVCCU_E2E_BINARY: ${{ github.workspace }}/openccu-loom/bin/godevccu-e2e
           OPENCCU_LOOM_E2E_BINARY: ${{ github.workspace }}/openccu-loom/bin/openccu-loom
           MOSQUITTO_BINARY: /usr/sbin/mosquitto
-        run: pytest tests/e2e -m e2e -n0 -s 2>&1 | tee parity-gate.log
+        # pipefail: without it the step reports tee's exit status and a red
+        # suite passes.
+        run: |
+          set -o pipefail
+          pytest tests/e2e -m e2e -n0 -s 2>&1 | tee parity-gate.log
       - name: Upload parity log
         if: always()
         # actions/upload-artifact v7.0.1
@@ -168,6 +172,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y mosquitto
           sudo systemctl stop mosquitto || true
+          # ubuntu-26.04 ships an AppArmor profile for /usr/sbin/mosquitto
+          # (apparmor package, /etc/apparmor.d/mosquitto) that only lets it
+          # read its configuration below /etc/mosquitto; the stack writes its
+          # mosquitto.conf to a temporary directory, which the profile turns
+          # into "Unable to open config file". Unload it; absent on older images.
+          if [ -f /etc/apparmor.d/mosquitto ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
+          fi
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
@@ -182,7 +194,11 @@ jobs:
           OPENCCU_LOOM_E2E_BINARY: ${{ github.workspace }}/openccu-loom/bin/openccu-loom
           MOSQUITTO_BINARY: /usr/sbin/mosquitto
           GODEVCCU_E2E_DEVICES: all
-        run: pytest tests/e2e -m e2e -n0 -s 2>&1 | tee parity-full.log
+        # pipefail: without it the step reports tee's exit status and a red
+        # suite passes.
+        run: |
+          set -o pipefail
+          pytest tests/e2e -m e2e -n0 -s 2>&1 | tee parity-full.log
       - name: Upload parity report (promotable models, full diff)
         if: always()
         # actions/upload-artifact v7.0.1
