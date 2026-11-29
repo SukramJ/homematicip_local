@@ -66,6 +66,40 @@ Every write restores the value it found. The daemon must be built with its
 SPA and editor component embedded (`make ui-build` before `make build-all`);
 otherwise the manifest answers 404 and these tests fail on `available`.
 
+## Editor acceptance in a real browser
+
+`tests/e2e_browser` is the browser leg of the same acceptance: Home
+Assistant's own frontend loads this integration's panel, the panel loads the
+daemon's `<loom-device-editor>`, and an edit made with the editor's own
+controls has to arrive at godevccu.
+
+- A real Home Assistant process (`python -m homeassistant`) runs against a
+  throwaway configuration directory with this checkout's integration linked
+  in and one loom entry seeded; the owner is created through the onboarding
+  API, and the `http:` trial configuration is promoted so no confirmation
+  dialog covers the page.
+- Playwright (Chromium) opens `/homematic-config`, picks `VCU2128127` from
+  the panel's device list, opens channel 1 in the editor and saves
+  `LONG_PRESS_TIME` through the write preview. The value is read back from
+  godevccu over XML-RPC, then restored the same way. Any page error fails the
+  test, with the failed WebSocket results named.
+
+It runs nightly and on demand (`editor-browser` job in
+`.github/workflows/e2e-parity.yaml`), on top of `requirements_test.txt`:
+
+```bash
+venv/bin/pip install -r requirements_e2e_browser.txt
+venv/bin/pip install $(venv/bin/python tests/e2e_browser/ha_requirements.py)
+venv/bin/python -m playwright install chromium
+venv/bin/pytest tests/e2e_browser -m e2e_browser -n0
+```
+
+`ha_requirements.py` reads the frontend wheel and the component requirements a
+real installation carries from the installed Home Assistant's manifests.
+`E2E_BROWSER_WORKDIR=<dir>` keeps the process logs, and on failure a
+screenshot, the channel's text and a Playwright trace
+(`playwright show-trace <dir>/trace.zip`).
+
 ## Prerequisites
 
 | Binary         | Default location                              | Override env            |
