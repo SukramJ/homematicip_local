@@ -1589,7 +1589,7 @@
                     "name": "Device"
                 }, 
                 "schedule_data": {
-                    "description": "The schedule data dictionary", 
+                    "description": "The schedule data dictionary. For non-climate devices, the numbered entries (keys \"1\" to \"24\") go under an `entries` key. The response of get_schedule has the same shape.", 
                     "name": "Schedule data"
                 }
             }, 
