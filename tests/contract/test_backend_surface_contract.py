@@ -444,8 +444,9 @@ def test_used_facade_calls_are_compatible_with_both_backends() -> None:
 
     Only arguments actually passed at the call sites are checked, so optional
     parameters existing on one side only never trip the contract. Async-ness is
-    deliberately not compared: the integration awaits results only when the
-    backend returns an awaitable.
+    deliberately not compared: the calls whose result is awaitable on the loom
+    backend only (``get_paramset_description``, ``get_linkable_channels``) sit in
+    the panel's own device commands, which a loom entry refuses.
     """
     calls = _used_facade_calls()
     assert calls, "AST inventory found no facade calls — scan is broken"

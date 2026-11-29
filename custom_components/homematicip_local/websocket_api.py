@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import dataclasses
-from inspect import isawaitable
+from functools import wraps
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -32,7 +33,6 @@ from aiohomematic_config import (
     set_device_schedule,
     set_schedule_enabled,
 )
-from aiohomematic_config.master_profile_store import MasterProfileStore
 from homeassistant.components.websocket_api import async_register_command
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import async_response, websocket_command
@@ -41,7 +41,7 @@ from homeassistant.helpers.issue_registry import async_delete_issue
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
-from .const import DOMAIN
+from .const import BACKEND_LOOM, CONF_BACKEND, DOMAIN
 from .loom_editor import ws_loom_editor_manifest, ws_loom_editor_request, ws_loom_editor_subscribe
 from .permissions import (
     ALL_SCOPES,
@@ -63,7 +63,6 @@ _LOGGER: Final = logging.getLogger(__name__)
 
 SESSIONS_KEY: HassKey[dict[str, ConfigSession]] = HassKey("homematicip_local_config_sessions")
 PROFILE_STORE_KEY: HassKey[ProfileStore] = HassKey("homematicip_local_profile_store")
-MASTER_PROFILE_STORE_KEY: HassKey[MasterProfileStore] = HassKey("homematicip_local_master_profile_store")
 CHANGE_LOG_KEY: HassKey[ConfigChangeLog] = HassKey("homematicip_local_change_log")
 HISTORY_STORE_KEY: Final = "homematicip_local.config_changes"
 
@@ -113,7 +112,6 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     """Register all WebSocket commands for the configuration panel."""
     async_register_command(hass, ws_list_devices)
     async_register_command(hass, ws_get_form_schema)
-    async_register_command(hass, ws_get_paramset)
     async_register_command(hass, ws_put_paramset)
     async_register_command(hass, ws_session_open)
     async_register_command(hass, ws_session_set)
@@ -123,14 +121,11 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     async_register_command(hass, ws_session_discard)
     async_register_command(hass, ws_export_paramset)
     async_register_command(hass, ws_import_paramset)
-    async_register_command(hass, ws_copy_paramset)
     async_register_command(hass, ws_get_change_history)
     async_register_command(hass, ws_clear_change_history)
     async_register_command(hass, ws_list_device_links)
     async_register_command(hass, ws_get_link_form_schema)
     async_register_command(hass, ws_get_link_profiles)
-    async_register_command(hass, ws_get_master_profiles)
-    async_register_command(hass, ws_get_link_paramset)
     async_register_command(hass, ws_put_link_paramset)
     async_register_command(hass, ws_add_link)
     async_register_command(hass, ws_remove_link)
@@ -156,13 +151,11 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     # OpenCCU tab commands
     async_register_command(hass, ws_get_system_information)
     async_register_command(hass, ws_create_backup)
-    async_register_command(hass, ws_get_hub_data)
     async_register_command(hass, ws_get_install_mode_status)
     async_register_command(hass, ws_trigger_install_mode)
     async_register_command(hass, ws_get_signal_quality)
     async_register_command(hass, ws_get_firmware_overview)
     async_register_command(hass, ws_refresh_firmware_data)
-    async_register_command(hass, ws_panel_reload_device_config)
     # Firmware update trigger
     async_register_command(hass, ws_update_firmware)
     # Link profile testing
@@ -180,6 +173,37 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     async_register_command(hass, ws_loom_editor_manifest)
     async_register_command(hass, ws_loom_editor_request)
     async_register_command(hass, ws_loom_editor_subscribe)
+
+
+LIT_DEVICE_COMMAND_ON_LOOM: Final = (
+    "On an openccu-loom entry, devices are configured in the openccu-loom device editor of this panel"
+)
+
+
+def _lit_device_command(func: Callable[..., Any]) -> Callable[..., Any]:
+    """
+    Refuse a command of the panel's own device views on an openccu-loom entry.
+
+    On a loom entry the panel configures devices in the daemon's editor, relayed
+    through ``homematicip_local/loom/editor/*``; the Lit device views that send
+    these commands are not offered there. Serving them anyway would keep a second,
+    narrower configuration surface alive next to the daemon's own, the same
+    reasoning that keeps the CCU dashboard off a loom entry.
+
+    Synchronous like ``require_scope``: the dispatcher calls handlers
+    synchronously, and ``async_response`` further down runs the coroutine.
+    """
+
+    @wraps(func)
+    def wrapper(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+        entry = hass.config_entries.async_get_entry(msg["entry_id"])
+        if entry is not None and entry.data.get(CONF_BACKEND) == BACKEND_LOOM:
+            connection.send_error(msg["id"], "not_supported", LIT_DEVICE_COMMAND_ON_LOOM)
+            return
+        func(hass, connection, msg)
+
+    wrapper.refused_on_loom = True  # type: ignore[attr-defined]
+    return wrapper
 
 
 def _get_control_unit(hass: HomeAssistant, *, entry_id: str) -> ControlUnit | None:
@@ -204,13 +228,6 @@ def _get_profile_store(hass: HomeAssistant) -> ProfileStore:
     if PROFILE_STORE_KEY not in hass.data:
         hass.data[PROFILE_STORE_KEY] = ProfileStore()
     return hass.data[PROFILE_STORE_KEY]
-
-
-def _get_master_profile_store(hass: HomeAssistant) -> MasterProfileStore:
-    """Return the shared MasterProfileStore instance, creating it if needed."""
-    if MASTER_PROFILE_STORE_KEY not in hass.data:
-        hass.data[MASTER_PROFILE_STORE_KEY] = MasterProfileStore()
-    return hass.data[MASTER_PROFILE_STORE_KEY]
 
 
 # ---------------------------------------------------------------------------
@@ -245,6 +262,7 @@ async def ws_list_devices(
     connection.send_result(msg["id"], {"devices": device_dicts})
 
 
+@_lit_device_command
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_form_schema",
@@ -269,17 +287,11 @@ async def ws_get_form_schema(
     facade = control.central.configuration
     paramset_key = ParamsetKey(msg["paramset_key"])
 
-    # ``get_paramset_description`` is sync + cached on the aiohomematic
-    # backend, but async (REST-served by the daemon) on the openccu-loom
-    # backend. Await the result only when the backend hands back an
-    # awaitable, so the same call site works against both.
     descriptions = facade.get_paramset_description(
         interface_id=msg["interface_id"],
         channel_address=msg["channel_address"],
         paramset_key=paramset_key,
     )
-    if isawaitable(descriptions):
-        descriptions = await descriptions
     current_values = await facade.get_paramset(
         interface_id=msg["interface_id"],
         channel_address=msg["channel_address"],
@@ -302,42 +314,7 @@ async def ws_get_form_schema(
     connection.send_result(msg["id"], schema.model_dump())
 
 
-@websocket_command(
-    {
-        vol.Required("type"): "homematicip_local/config/get_paramset",
-        vol.Required("entry_id"): str,
-        vol.Required("interface_id"): str,
-        vol.Required("channel_address"): str,
-        vol.Optional("paramset_key", default="MASTER"): vol.In(["MASTER", "VALUES"]),
-    }
-)
-@async_response
-async def ws_get_paramset(
-    hass: HomeAssistant,
-    connection: ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Return current paramset values for a channel."""
-    if (control := _get_control_unit(hass, entry_id=msg["entry_id"])) is None:
-        connection.send_error(msg["id"], "not_found", "Config entry not found")
-        return
-
-    facade = control.central.configuration
-    paramset_key = ParamsetKey(msg["paramset_key"])
-
-    try:
-        values = await facade.get_paramset(
-            interface_id=msg["interface_id"],
-            channel_address=msg["channel_address"],
-            paramset_key=paramset_key,
-        )
-    except BaseHomematicException as err:
-        connection.send_error(msg["id"], "read_failed", str(err))
-        return
-
-    connection.send_result(msg["id"], {"values": values})
-
-
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
@@ -422,6 +399,7 @@ async def ws_put_paramset(
 # ---------------------------------------------------------------------------
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
@@ -446,17 +424,11 @@ async def ws_session_open(
     facade = control.central.configuration
     paramset_key = ParamsetKey(msg["paramset_key"])
 
-    # ``get_paramset_description`` is sync + cached on the aiohomematic
-    # backend, but async (REST-served by the daemon) on the openccu-loom
-    # backend. Await the result only when the backend hands back an
-    # awaitable, so the same call site works against both.
     descriptions = facade.get_paramset_description(
         interface_id=msg["interface_id"],
         channel_address=msg["channel_address"],
         paramset_key=paramset_key,
     )
-    if isawaitable(descriptions):
-        descriptions = await descriptions
 
     try:
         initial_values = await facade.get_paramset(
@@ -480,6 +452,7 @@ async def ws_session_open(
     connection.send_result(msg["id"], {"success": True})
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
@@ -523,6 +496,7 @@ async def ws_session_set(
     )
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
@@ -563,6 +537,7 @@ async def ws_session_undo(
     )
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
@@ -603,6 +578,7 @@ async def ws_session_redo(
     )
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
@@ -722,6 +698,7 @@ async def ws_session_save(
     )
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
@@ -754,6 +731,7 @@ async def ws_session_discard(
 # ---------------------------------------------------------------------------
 
 
+@_lit_device_command
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/export_paramset",
@@ -809,6 +787,7 @@ async def ws_export_paramset(
     connection.send_result(msg["id"], {"json_data": json_data})
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
@@ -919,72 +898,12 @@ async def ws_import_paramset(
 # ---------------------------------------------------------------------------
 
 
-@require_scope(SCOPE_DEVICE_CONFIG)
-@websocket_command(
-    {
-        vol.Required("type"): "homematicip_local/config/copy_paramset",
-        vol.Required("entry_id"): str,
-        vol.Required("source_interface_id"): str,
-        vol.Required("source_channel_address"): str,
-        vol.Required("target_interface_id"): str,
-        vol.Required("target_channel_address"): str,
-        vol.Optional("paramset_key", default="MASTER"): vol.In(["MASTER", "VALUES"]),
-    }
-)
-@async_response
-async def ws_copy_paramset(
-    hass: HomeAssistant,
-    connection: ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Copy paramset values from one channel to another."""
-    if (control := _get_control_unit(hass, entry_id=msg["entry_id"])) is None:
-        connection.send_error(msg["id"], "not_found", "Config entry not found")
-        return
-
-    facade = control.central.configuration
-    paramset_key = ParamsetKey(msg["paramset_key"])
-
-    try:
-        result, old_values, copied_values = await facade.copy_paramset(
-            source_interface_id=msg["source_interface_id"],
-            source_channel_address=msg["source_channel_address"],
-            target_interface_id=msg["target_interface_id"],
-            target_channel_address=msg["target_channel_address"],
-            paramset_key=paramset_key,
-        )
-    except BaseHomematicException as err:
-        connection.send_error(msg["id"], "read_failed", str(err))
-        return
-
-    if result.success and copied_values:
-        changes = build_change_diff(old_values=old_values, new_values=copied_values)
-        if changes:
-            device_name, device_model = _get_device_info(
-                control=control,
-                channel_address=msg["target_channel_address"],
-            )
-            log = await _get_change_log(hass)
-            log.add(
-                entry_id=msg["entry_id"],
-                interface_id=msg["target_interface_id"],
-                channel_address=msg["target_channel_address"],
-                device_name=device_name,
-                device_model=device_model,
-                paramset_key=msg["paramset_key"],
-                changes=changes,
-                source="copy",
-            )
-            await _persist_change_log(hass, log=log)
-
-    connection.send_result(msg["id"], dataclasses.asdict(result))
-
-
 # ---------------------------------------------------------------------------
 # Change history commands
 # ---------------------------------------------------------------------------
 
 
+@_lit_device_command
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_change_history",
@@ -1012,6 +931,7 @@ async def ws_get_change_history(
     )
 
 
+@_lit_device_command
 @require_scope(SCOPE_SYSTEM_ADMIN)
 @websocket_command(
     {
@@ -1037,6 +957,7 @@ async def ws_clear_change_history(
 # ---------------------------------------------------------------------------
 
 
+@_lit_device_command
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/list_device_links",
@@ -1063,6 +984,7 @@ async def ws_list_device_links(
     connection.send_result(msg["id"], {"links": [dataclasses.asdict(dl) for dl in device_links]})
 
 
+@_lit_device_command
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_link_form_schema",
@@ -1129,6 +1051,7 @@ async def ws_get_link_form_schema(
     connection.send_result(msg["id"], schema.model_dump())
 
 
+@_lit_device_command
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_link_profiles",
@@ -1210,122 +1133,7 @@ async def ws_get_link_profiles(
     )
 
 
-@websocket_command(
-    {
-        vol.Required("type"): "homematicip_local/config/get_master_profiles",
-        vol.Required("entry_id"): str,
-        vol.Required("interface_id"): str,
-        vol.Required("channel_address"): str,
-        vol.Required("sender_type"): str,
-    }
-)
-@async_response
-async def ws_get_master_profiles(
-    hass: HomeAssistant,
-    connection: ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Return available MASTER easymode profiles for a channel."""
-    if (control := _get_control_unit(hass, entry_id=msg["entry_id"])) is None:
-        connection.send_error(msg["id"], "not_found", "Config entry not found")
-        return
-
-    channel_addr = msg["channel_address"]
-    sender_type = msg["sender_type"]
-
-    # Resolve channel type
-    device_addr = get_device_address(address=channel_addr)
-    device = control.central.device_coordinator.get_device(address=device_addr)
-    if device is None:
-        connection.send_error(msg["id"], "device_not_found", "Device not found")
-        return
-
-    channel = device.get_channel(channel_address=channel_addr)
-    channel_type = channel.type_name if channel else ""
-
-    if not channel_type:
-        connection.send_result(msg["id"], {"profiles": None, "active_profile_id": 0})
-        return
-
-    store = _get_master_profile_store(hass)
-    locale = hass.config.language
-
-    profiles = store.get_profiles(
-        channel_type=channel_type,
-        sender_type=sender_type,
-        locale=locale,
-    )
-
-    if profiles is None:
-        connection.send_result(msg["id"], {"profiles": None, "active_profile_id": 0})
-        return
-
-    # Load current LINK paramset values to match active profile
-    try:
-        current_values = await control.central.configuration.get_paramset(
-            interface_id=msg["interface_id"],
-            channel_address=channel_addr,
-            paramset_key=ParamsetKey.MASTER,
-        )
-    except BaseHomematicException:
-        active_profile_id = 0
-    else:
-        active_profile_id = store.match_active_profile(
-            channel_type=channel_type,
-            sender_type=sender_type,
-            current_values=current_values,
-        )
-
-    connection.send_result(
-        msg["id"],
-        {
-            "profiles": [p.model_dump() for p in profiles],
-            "active_profile_id": active_profile_id,
-        },
-    )
-
-
-@websocket_command(
-    {
-        vol.Required("type"): "homematicip_local/config/get_link_paramset",
-        vol.Required("entry_id"): str,
-        vol.Required("interface_id"): str,
-        vol.Required("sender_channel_address"): str,
-        vol.Required("receiver_channel_address"): str,
-    }
-)
-@async_response
-async def ws_get_link_paramset(
-    hass: HomeAssistant,
-    connection: ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Return current link paramset values."""
-    if (control := _get_control_unit(hass, entry_id=msg["entry_id"])) is None:
-        connection.send_error(msg["id"], "not_found", "Config entry not found")
-        return
-
-    receiver_addr = msg["receiver_channel_address"]
-    sender_addr = msg["sender_channel_address"]
-    device_addr = get_device_address(address=receiver_addr)
-    device = control.central.device_coordinator.get_device(address=device_addr)
-    if device is None:
-        connection.send_error(msg["id"], "device_not_found", "Receiver device not found")
-        return
-
-    try:
-        values = await device.client.get_paramset(
-            channel_address=receiver_addr,
-            paramset_key=sender_addr,
-            convert_from_pd=True,
-        )
-    except BaseHomematicException as err:
-        connection.send_error(msg["id"], "read_failed", str(err))
-        return
-
-    connection.send_result(msg["id"], {"values": values})
-
-
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_LINKS)
 @websocket_command(
     {
@@ -1400,6 +1208,7 @@ async def ws_put_link_paramset(
     connection.send_result(msg["id"], {"success": True})
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_LINKS)
 @websocket_command(
     {
@@ -1435,6 +1244,7 @@ async def ws_add_link(
     connection.send_result(msg["id"], {"success": True})
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_LINKS)
 @websocket_command(
     {
@@ -1466,6 +1276,7 @@ async def ws_remove_link(
     connection.send_result(msg["id"], {"success": True})
 
 
+@_lit_device_command
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_linkable_channels",
@@ -1486,19 +1297,12 @@ async def ws_get_linkable_channels(
         connection.send_error(msg["id"], "not_found", "Config entry not found")
         return
 
-    # ``get_linkable_channels`` is sync on the aiohomematic backend (answered
-    # from the cached model), but async on the openccu-loom backend — the daemon
-    # computes the candidates from link-peer role metadata the client does not
-    # hold. Await only when the backend hands back an awaitable, so the same call
-    # site works against both (same accommodation as ``get_paramset_description``).
     channels = control.central.link.get_linkable_channels(
         interface_id=msg["interface_id"],
         source_channel_address=msg["channel_address"],
         role=msg["role"],
         locale=hass.config.language,
     )
-    if isawaitable(channels):
-        channels = await channels
     connection.send_result(msg["id"], {"channels": [dataclasses.asdict(ch) for ch in channels]})
 
 
@@ -1507,6 +1311,7 @@ async def ws_get_linkable_channels(
 # ---------------------------------------------------------------------------
 
 
+@_lit_device_command
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/list_schedule_devices",
@@ -2081,36 +1886,6 @@ async def ws_create_backup(
 
 @websocket_command(
     {
-        vol.Required("type"): "homematicip_local/ccu/get_hub_data",
-        vol.Required("entry_id"): str,
-    }
-)
-@async_response
-async def ws_get_hub_data(
-    hass: HomeAssistant,
-    connection: ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Return service and alarm message counts from hub data points."""
-    if (control := _get_control_unit(hass, entry_id=msg["entry_id"])) is None:
-        connection.send_error(msg["id"], "not_found", "Config entry not found")
-        return
-
-    hub_coord = control.central.hub_coordinator
-    service_messages = hub_coord.service_messages_dp.value if hub_coord.service_messages_dp else None
-    alarm_messages = hub_coord.alarm_messages_dp.value if hub_coord.alarm_messages_dp else None
-
-    connection.send_result(
-        msg["id"],
-        {
-            "service_messages": service_messages,
-            "alarm_messages": alarm_messages,
-        },
-    )
-
-
-@websocket_command(
-    {
         vol.Required("type"): "homematicip_local/ccu/get_install_mode_status",
         vol.Required("entry_id"): str,
     }
@@ -2305,39 +2080,6 @@ async def ws_refresh_firmware_data(
         await control.central.device_coordinator.refresh_firmware_data()
     except BaseHomematicException as err:
         connection.send_error(msg["id"], "refresh_failed", str(err))
-        return
-
-    connection.send_result(msg["id"], {"success": True})
-
-
-@require_scope(SCOPE_SCHEDULE_EDIT)
-@websocket_command(
-    {
-        vol.Required("type"): "homematicip_local/ccu/reload_device_config",
-        vol.Required("entry_id"): str,
-        vol.Required("device_address"): str,
-    }
-)
-@async_response
-async def ws_panel_reload_device_config(
-    hass: HomeAssistant,
-    connection: ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Reload device configuration from the CCU."""
-    if (control := _get_control_unit(hass, entry_id=msg["entry_id"])) is None:
-        connection.send_error(msg["id"], "not_found", "Config entry not found")
-        return
-
-    device = control.central.device_coordinator.get_device(address=msg["device_address"])
-    if device is None:
-        connection.send_error(msg["id"], "device_not_found", "Device not found")
-        return
-
-    try:
-        await device.reload_device_config()
-    except BaseHomematicException as err:
-        connection.send_error(msg["id"], "reload_failed", str(err))
         return
 
     connection.send_result(msg["id"], {"success": True})
@@ -2579,6 +2321,7 @@ async def ws_acknowledge_alarm_message(
 # ---------------------------------------------------------------------------
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
@@ -2665,6 +2408,7 @@ async def ws_update_firmware(
 # ---------------------------------------------------------------------------
 
 
+@_lit_device_command
 @require_scope(SCOPE_DEVICE_LINKS)
 @websocket_command(
     {
