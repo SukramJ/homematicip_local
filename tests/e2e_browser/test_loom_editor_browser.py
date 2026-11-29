@@ -46,6 +46,7 @@ MASTER_PARAM = "LONG_PRESS_TIME"
 _VALUE_TOLERANCE = 0.01
 
 _UI_TIMEOUT_MS = 60_000
+_SAVED_TOAST = "Parameters saved."
 _CCU_TIMEOUT = 30.0
 
 
@@ -100,6 +101,10 @@ def _label_pattern(field_label: str) -> re.Pattern[str]:
 
 async def _save_through_editor(page: Page, field_label: str, value: float) -> None:
     """Edit the field with the editor's own controls and confirm the write preview."""
+    # A success toast stays for 4 s (toast.svelte.ts in openccu-loom); wait
+    # out the previous save's, so the one seen below belongs to this save.
+    saved = page.get_by_text(_SAVED_TOAST, exact=True)
+    await expect(saved).to_have_count(0, timeout=_UI_TIMEOUT_MS)
     channel = page.locator(f'section[data-channel="{MASTER_CHANNEL_NO}"]')
     # A parameter row is the innermost grid holding the label; its number
     # input is the field's editor (ParameterField in openccu-loom).
@@ -113,7 +118,7 @@ async def _save_through_editor(page: Page, field_label: str, value: float) -> No
     dialog = page.get_by_role("dialog", name="Review this write")
     await expect(dialog).to_be_visible()
     await dialog.get_by_role("button", name="Write", exact=True).click()
-    await expect(page.get_by_text("Parameters saved.")).to_be_visible(timeout=_UI_TIMEOUT_MS)
+    await expect(saved.first).to_be_visible(timeout=_UI_TIMEOUT_MS)
 
 
 async def _open_editor(page: Page, hass: HassInstance, field_label: str) -> None:
