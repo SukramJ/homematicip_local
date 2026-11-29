@@ -3,7 +3,9 @@ name: "E2E-Parity"
 # Three-way backend parity gate: one godevccu backend driven through the
 # aiohomematic (direct CCU), openccu-loom-client and mqtt-discovery planes
 # must materialize and behave as the same Home Assistant integration.
-# See tests/e2e/README.md.
+# The same stack carries the openccu-loom device editor relay acceptance
+# (tests/e2e/test_loom_editor_relay.py), which needs the daemon built with
+# its SPA and editor component embedded. See tests/e2e/README.md.
 #
 # The backend stack (godevccu-e2e + openccu-loom daemon) is built from the
 # openccu-loom repository at LOOM_REF. A red run after a dependency bump means
@@ -15,6 +17,7 @@ on:
   pull_request:
     paths:
       - "custom_components/homematicip_local/manifest.json"
+      - "custom_components/homematicip_local/loom_editor.py"
       - "requirements_test.txt"
       - "tests/e2e/**"
       - ".github/workflows/e2e-parity.yaml"
@@ -59,6 +62,20 @@ jobs:
         with:
           go-version-file: openccu-loom/go.mod
           cache-dependency-path: openccu-loom/go.sum
+      - name: Set up Node (SPA + editor component build)
+        # actions/setup-node v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: openccu-loom/assets/ui/package-lock.json
+      - name: Build the SPA and the editor component (embedded into the daemon)
+        # Without the bundle the daemon answers GET /api/v1/ui/editor-component
+        # with 404 and the editor relay tests fail on `available`.
+        working-directory: openccu-loom/assets/ui
+        run: |
+          npm ci
+          npm run build
       - name: Build backend binaries (godevccu-e2e + daemon)
         run: |
           cd openccu-loom
@@ -118,6 +135,20 @@ jobs:
         with:
           go-version-file: openccu-loom/go.mod
           cache-dependency-path: openccu-loom/go.sum
+      - name: Set up Node (SPA + editor component build)
+        # actions/setup-node v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: openccu-loom/assets/ui/package-lock.json
+      - name: Build the SPA and the editor component (embedded into the daemon)
+        # Without the bundle the daemon answers GET /api/v1/ui/editor-component
+        # with 404 and the editor relay tests fail on `available`.
+        working-directory: openccu-loom/assets/ui
+        run: |
+          npm ci
+          npm run build
       - name: Build backend binaries (godevccu-e2e + daemon)
         run: |
           cd openccu-loom

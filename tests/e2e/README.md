@@ -41,9 +41,30 @@ serially, and its tests share session state in definition order (`ccu` →
 once the xdist plugin is disabled; `-n0` keeps xdist loaded but runs in-process.)
 
 In CI the suite runs via `.github/workflows/e2e-parity.yaml`: the default set
-as a gate on dependency-bump PRs (manifest.json / requirements_test.txt) and
-nightly, plus a nightly full-set (`GODEVCCU_E2E_DEVICES=all`) report job whose
+as a gate on dependency-bump PRs (manifest.json / requirements_test.txt), on
+changes to the editor relay (`loom_editor.py`) and nightly, plus a nightly full-set (`GODEVCCU_E2E_DEVICES=all`) report job whose
 log artifact carries the ratchet summary.
+
+## Editor relay acceptance
+
+`test_loom_editor_relay.py` runs on the same backend stack and accepts the
+openccu-loom device editor relay (`loom_editor.py`) end to end, the way the
+panel's `<loom-device-editor>` transport drives it over Home Assistant's
+WebSocket API:
+
+- `loom/editor/manifest` names a module URL on Home Assistant's origin that
+  serves the daemon's bundle (SHA-256 equals the hash; an unknown hash is 404).
+- `loom/editor/request` forwards editor routes and refuses a path outside the
+  manifest (`route_refused`) and a foreign central (`central_mismatch`).
+- A MASTER paramset save under the edit lock reaches godevccu and reads back;
+  without `X-Edit-Token` the daemon's 423 comes back as a result, not an
+  error; the device's change log names the HA user in `on_behalf_of`.
+- `loom/editor/subscribe` relays a CCU-side value change as the daemon's
+  `datapoint.value_changed` frame for the entry's central.
+
+Every write restores the value it found. The daemon must be built with its
+SPA and editor component embedded (`make ui-build` before `make build-all`);
+otherwise the manifest answers 404 and these tests fail on `available`.
 
 ## Prerequisites
 
@@ -53,7 +74,8 @@ log artifact carries the ratchet summary.
 | `openccu-loom` | `~/Documents/GitHub/openccu-loom/bin/`        | `OPENCCU_LOOM_E2E_BINARY` |
 | `mosquitto`    | `$PATH`                                        | `MOSQUITTO_BINARY`      |
 
-Build the Go binaries with `make build-all` in the openccu-loom repo. The
+Build the Go binaries with `make ui-build && make build-all` in the
+openccu-loom repo (the SPA build embeds the editor component). The
 backend stack must match the pinned Python clients:
 
 - The daemon must serve the wire surface the pinned `openccu-loom-client`
