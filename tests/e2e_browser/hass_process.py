@@ -206,6 +206,19 @@ def _wait_for_entry_loaded(hass: HassInstance, *, timeout: float = 120.0) -> Non
     raise RuntimeError(f"config entry {hass.entry_id} did not load (state {state!r}); see home-assistant.log")
 
 
+def _wait_for_hass(managed: _Managed, *, url: str, log_path: Path, timeout: float = 180.0) -> None:
+    """Wait for the HTTP server; fail at once, with the log's end, when the process exits."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if (code := managed.proc.poll()) is not None:
+            tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+            raise RuntimeError(f"Home Assistant exited with {code} before serving HTTP:\n{tail}")
+        with contextlib.suppress(TimeoutError):
+            _wait_for_http_ok(f"{url}/api/onboarding", timeout=2.0)
+            return
+    raise TimeoutError(f"Home Assistant did not serve {url} within {timeout}s; see {log_path}")
+
+
 @contextlib.contextmanager
 def hass_process(workdir: Path, *, entry_data: dict[str, Any], unique_id: str, title: str) -> Iterator[HassInstance]:
     """Run Home Assistant with one seeded config entry and yield a logged-in instance."""
@@ -239,7 +252,7 @@ def hass_process(workdir: Path, *, entry_data: dict[str, Any], unique_id: str, t
     )
     try:
         url = f"http://127.0.0.1:{port}"
-        _wait_for_http_ok(f"{url}/api/onboarding", timeout=180.0)
+        _wait_for_hass(managed, url=url, log_path=workdir / "hass.log")
         hass = HassInstance(url=url, config_dir=config_dir, tokens=_onboard(url), entry_id=entry_id)
         _promote_http_config(url, hass.access_token)
         _wait_for_entry_loaded(hass)
