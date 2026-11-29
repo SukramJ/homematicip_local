@@ -112,6 +112,11 @@
   last one closes; it sees the devices still being onboarded, which the entities never do, and drops events
   of another CCU on the same daemon. After Home Assistant's connection comes back, the editor reloads
   (#1377).
+- **Link profiles and new direct links open in openccu-loom's device editor.** Opening a direct link's
+  profile or adding a link from a device's links tab used to land on that tab with a note to use the
+  openccu-loom UI. With openccu-loom 0.111.0 or later the panel now shows the link's profile page and the
+  link wizard inside the editor, and keeps the page in its address, so a reload returns to it. An older
+  daemon keeps the previous behaviour (SukramJ/openccu-loom#1192).
 
 ### Dependencies
 
