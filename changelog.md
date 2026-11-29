@@ -95,8 +95,7 @@
   panel's entry picker again (to admins, and when the daemon provides the editor). A device of such an entry
   opens the daemon's own editor — configuration, channels, direct links, schedule, change log — in place of
   the panel's device pages, in Home Assistant's language and theme. Links to a direct link's profile page or
-  to the link wizard, which the editor does not include yet, open the device's links tab with a notice.
-  Live updates while the editor is open are not relayed yet
+  to the link wizard, which the editor does not include yet, open the device's links tab with a notice
   ([homematicip-local-frontend#128](https://github.com/SukramJ/homematicip-local-frontend/issues/128)).
 - **A loom entry keeps the device editor when its permission check fails.** The panel used to fall back to
   its own device pages for such an entry; it now recognises a loom entry through the editor relay, also
@@ -106,6 +105,13 @@
   above the editor, which brings its own with the device's name and a link back to the list.
 - **A reload hint after openccu-loom was updated.** An open browser tab kept the previous device editor
   after a daemon update; the panel now says so and offers a reload button.
+- **Live updates in openccu-loom's device editor.** The editor showed what it loaded and what its own saves
+  returned. A new admin-only WebSocket command, `homematicip_local/loom/editor/subscribe`, relays the daemon's
+  event stream to it, so values, availability and pending configuration change while the editor is open. The
+  integration keeps one connection to the daemon per entry, shared by every open editor and closed when the
+  last one closes; it sees the devices still being onboarded, which the entities never do, and drops events
+  of another CCU on the same daemon. After Home Assistant's connection comes back, the editor reloads
+  (#1377).
 
 ### Dependencies
 
@@ -141,7 +147,7 @@
 
 - **Fix:** the climate schedule commands of the config panel (`get_climate_schedule`, `set_climate_schedule_weekday`, `set_climate_active_profile`) reach the heating schedule of HmIP-WGT and HmIP-WGTC, which also have a switch schedule
 
-#### Bump openccu-loom-client to [2026.11.14](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.0...2026.11.14)
+#### Bump openccu-loom-client to [2026.11.15](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.0...2026.11.15)
 
 - For the openccu-loom backend (Beta) only; no runtime effect on the direct-CCU backend, where the client is not loaded. Fixes `switch_set_on_time`, `light_set_on_time` and `valve_set_on_time`, which had no effect on that backend, climate entities that were not created there with this release, and device actions, device triggers and the per-device central-link services, which failed there; HmIP-WGT and HmIP-WGTC get their heating schedule with openccu-loom 0.97.1 or newer
 - **Fix:** service messages of enum parameters carry the CCU's value text on the openccu-loom backend too, so the hub
@@ -170,6 +176,11 @@
 - Wire bindings for openccu-loom 0.109.0
 - Operations for relaying openccu-loom's device editor component (manifest, route check, relay bound to a
   central, module download, central lookup by CCU serial) and the `X-On-Behalf-Of` label
+- The device editor's event stream: a connection of its own per central, without the onboarding filter,
+  frames relayed as the daemon sent them
+- **Fix:** after the openccu-loom daemon restarts, the integration reloads its devices instead of missing the
+  events in between when its cursor happened to fall inside the restarted daemon's new sequence (needs
+  openccu-loom 0.110.0; an older daemon resumes as before)
 
 # Version [2.12.3](https://github.com/SukramJ/homematicip_local/compare/2.12.2...2.12.3) (unreleased)
 

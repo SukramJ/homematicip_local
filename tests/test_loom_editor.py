@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from typing import Any
 import unicodedata
@@ -53,6 +54,26 @@ ROUTES = (
 )
 
 
+class FakeStream:
+    """Stand in for ``EditorFrameStream``: records its lifecycle, lets a test push frames."""
+
+    def __init__(self, *, central: str, on_frame: Any, on_rejected: Any) -> None:
+        """Hold what ``open_stream`` was given."""
+        self.central = central
+        self.on_frame = on_frame
+        self.on_rejected = on_rejected
+        self.stopped = False
+
+    def push(self, frame: dict[str, Any]) -> None:
+        """Deliver one daemon frame, as the client's read loop does."""
+        assert not self.stopped
+        self.on_frame(frame)
+
+    async def stop(self) -> None:
+        """Close the stream."""
+        self.stopped = True
+
+
 class FakeEditor:
     """
     Stand in for ``control.central.editor`` of openccu-loom-client.
@@ -77,6 +98,13 @@ class FakeEditor:
         self.resolve_calls: list[str] = []
         self.sent: list[dict[str, Any]] = []
         self.module_fetches: list[str] = []
+        self.streams: list[FakeStream] = []
+        self.stream_error: Exception | None = None
+
+    @property
+    def open_streams(self) -> list[FakeStream]:
+        """Return the streams not stopped yet."""
+        return [stream for stream in self.streams if not stream.stopped]
 
     async def fetch_module(self, *, module_url: str) -> bytes:
         """Return the module bytes."""
@@ -87,6 +115,16 @@ class FakeEditor:
         """Return the manifest, ``None`` standing for the daemon's 404."""
         self.manifest_reads += 1
         return self.manifest_value
+
+    async def open_stream(self, *, central: str, on_frame: Any, on_rejected: Any = None) -> FakeStream:
+        """Open a fake stream, refusing an empty central like the client does."""
+        if not central:
+            raise LoomEditorCentralUnresolvedError("no central")
+        if self.stream_error is not None:
+            raise self.stream_error
+        stream = FakeStream(central=central, on_frame=on_frame, on_rejected=on_rejected)
+        self.streams.append(stream)
+        return stream
 
     async def relay(
         self,
@@ -376,6 +414,183 @@ class TestEditorCommands:
         client = await hass_ws_client(hass)
         response = await _manifest(client, entry_id="nope")
         assert response["error"]["code"] == "not_found"
+
+
+async def _subscribe(client: Any, *, entry_id: str = ENTRY_ID) -> dict[str, Any]:
+    """Send ``loom/editor/subscribe``; the response carries its ``id``."""
+    return await _call(client, type="homematicip_local/loom/editor/subscribe", entry_id=entry_id)
+
+
+async def _unsubscribe(client: Any, *, subscription: int) -> dict[str, Any]:
+    """End one subscription through Home Assistant's own command."""
+    return await _call(client, type="unsubscribe_events", subscription=subscription)
+
+
+async def _next_event(client: Any) -> dict[str, Any]:
+    """Return the next message, failing instead of waiting forever when none comes."""
+    message: dict[str, Any] = await asyncio.wait_for(client.receive_json(), timeout=5)
+    return message
+
+
+FRAME = {
+    "topic": "device.A.channels.1.data_points.STATE",
+    "type": "datapoint.value_changed",
+    "seq": 7,
+    "payload": {"central": CENTRAL, "device_address": "A", "channel": 1, "parameter": "STATE", "value": True},
+}
+
+
+@pytest.mark.usefixtures("register_commands")
+class TestEditorStream:
+    """``loom/editor/subscribe``: one daemon stream per entry, relayed frame by frame."""
+
+    async def test_a_refused_credential_drops_the_stream_a_new_subscriber_reopens(
+        self, hass: HomeAssistant, hass_ws_client: Any
+    ) -> None:
+        _, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        await _subscribe(client)
+        (stream,) = editor.streams
+        stream.on_rejected()
+        await hass.async_block_till_done()
+        assert stream.stopped
+        assert (await _subscribe(client))["success"] is True
+        assert len(editor.open_streams) == 1
+
+    async def test_a_renamed_central_reopens_the_stream_and_signals_resync(
+        self, hass: HomeAssistant, hass_ws_client: Any
+    ) -> None:
+        _, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        response = await _subscribe(client)
+        (old,) = editor.streams
+
+        editor.centrals[SERIAL] = "ccu-renamed"
+        async_dispatcher_send(hass, signal_central_state_changed(entry_id=ENTRY_ID))
+        await hass.async_block_till_done()
+
+        assert old.stopped
+        (new,) = editor.open_streams
+        assert new.central == "ccu-renamed"
+        message = await _next_event(client)
+        assert message == {"id": response["id"], "type": "event", "event": {"op": "replay_lost"}}
+        new.push(FRAME)
+        assert (await _next_event(client))["event"] == FRAME
+
+    async def test_a_state_change_keeps_a_stream_whose_central_is_unchanged(
+        self, hass: HomeAssistant, hass_ws_client: Any
+    ) -> None:
+        _, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        await _subscribe(client)
+        async_dispatcher_send(hass, signal_central_state_changed(entry_id=ENTRY_ID))
+        await hass.async_block_till_done()
+        (stream,) = editor.streams
+        assert not stream.stopped
+        # The central was resolved again, not taken from before the change.
+        assert len(editor.resolve_calls) == 2
+
+    async def test_an_unreachable_daemon_keeps_the_running_stream(
+        self, hass: HomeAssistant, hass_ws_client: Any
+    ) -> None:
+        _, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        await _subscribe(client)
+        editor.centrals.clear()  # resolving fails while the daemon is away
+        async_dispatcher_send(hass, signal_central_state_changed(entry_id=ENTRY_ID))
+        await hass.async_block_till_done()
+        (stream,) = editor.streams
+        assert not stream.stopped
+
+    async def test_ccu_entry_and_non_admin_are_refused(
+        self, hass: HomeAssistant, hass_ws_client: Any, hass_read_only_access_token: str
+    ) -> None:
+        _, ccu_editor = _add_entry(hass, backend=BACKEND_CCU, entry_id="ccu-entry")
+        client = await hass_ws_client(hass)
+        assert (await _subscribe(client, entry_id="ccu-entry"))["error"]["code"] == "not_supported"
+        _, editor = _add_entry(hass)
+        read_only = await hass_ws_client(hass, access_token=hass_read_only_access_token)
+        assert (await _subscribe(read_only))["error"]["code"] == "unauthorized"
+        assert ccu_editor.streams == editor.streams == []
+
+    async def test_closing_the_connection_closes_the_stream(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
+        _, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        await _subscribe(client)
+        await client.close()
+        await hass.async_block_till_done()
+        (stream,) = editor.streams
+        assert stream.stopped
+
+    async def test_daemon_unreachable_is_unavailable(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
+        _, editor = _add_entry(hass)
+        editor.stream_error = LoomTransportError("connection refused")
+        client = await hass_ws_client(hass)
+        response = await _subscribe(client)
+        assert response["error"]["code"] == "unavailable"
+        # A later subscribe opens the stream once the daemon is back.
+        editor.stream_error = None
+        assert (await _subscribe(client))["success"] is True
+        assert len(editor.open_streams) == 1
+
+    async def test_frames_reach_the_subscriber_as_sent(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
+        _, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        response = await _subscribe(client)
+        assert response["success"] is True
+        (stream,) = editor.streams
+        assert stream.central == CENTRAL
+
+        stream.push(FRAME)
+        stream.push({"op": "replay_lost", "oldest_seq": 3})
+        first = await _next_event(client)
+        second = await _next_event(client)
+        assert first == {"id": response["id"], "type": "event", "event": FRAME}
+        assert second["event"] == {"op": "replay_lost", "oldest_seq": 3}
+
+    async def test_subscribers_share_one_stream_the_last_closes_it(
+        self, hass: HomeAssistant, hass_ws_client: Any
+    ) -> None:
+        _, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        first = await _subscribe(client)
+        second = await _subscribe(client)
+        (stream,) = editor.streams
+
+        stream.push(FRAME)
+        received = {(await _next_event(client))["id"], (await _next_event(client))["id"]}
+        assert received == {first["id"], second["id"]}
+
+        assert (await _unsubscribe(client, subscription=first["id"]))["success"] is True
+        await hass.async_block_till_done()
+        assert not stream.stopped
+        assert (await _unsubscribe(client, subscription=second["id"]))["success"] is True
+        await hass.async_block_till_done()
+        assert stream.stopped
+
+    async def test_unloading_the_entry_closes_the_stream(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
+        entry, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        await _subscribe(client)
+        hass.data[LOOM_EDITORS_KEY][entry.entry_id].close()
+        await hass.async_block_till_done()
+        (stream,) = editor.streams
+        assert stream.stopped
+
+    async def test_unresolved_central_is_refused(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
+        _, editor = _add_entry(hass, serial="UNKNOWN")
+        client = await hass_ws_client(hass)
+        response = await _subscribe(client)
+        assert response["error"]["code"] == "central_unresolved"
+        assert editor.streams == []
+
+    async def test_without_a_manifest_no_stream_opens(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
+        _, editor = _add_entry(hass)
+        editor.manifest_value = None
+        client = await hass_ws_client(hass)
+        response = await _subscribe(client)
+        assert response["error"]["code"] == "editor_unavailable"
+        assert editor.streams == []
 
 
 @pytest.mark.usefixtures("register_commands")

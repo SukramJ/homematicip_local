@@ -42,7 +42,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
-from .loom_editor import ws_loom_editor_manifest, ws_loom_editor_request
+from .loom_editor import ws_loom_editor_manifest, ws_loom_editor_request, ws_loom_editor_subscribe
 from .permissions import (
     ALL_SCOPES,
     CONF_NON_ADMIN_PERMISSIONS,
@@ -179,6 +179,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     # openccu-loom device editor relay
     async_register_command(hass, ws_loom_editor_manifest)
     async_register_command(hass, ws_loom_editor_request)
+    async_register_command(hass, ws_loom_editor_subscribe)
 
 
 def _get_control_unit(hass: HomeAssistant, *, entry_id: str) -> ControlUnit | None:
