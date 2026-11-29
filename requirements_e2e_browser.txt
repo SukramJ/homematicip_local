@@ -1,0 +1,6 @@
+# Browser leg of the openccu-loom editor acceptance (tests/e2e_browser).
+# Installed on top of requirements_test.txt, only by the nightly job in
+# .github/workflows/e2e-parity.yaml. Home Assistant's own component
+# requirements come from tests/e2e_browser/ha_requirements.py, which reads
+# them from the installed Home Assistant.
+playwright==1.65.2

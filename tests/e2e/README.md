@@ -41,9 +41,64 @@ serially, and its tests share session state in definition order (`ccu` →
 once the xdist plugin is disabled; `-n0` keeps xdist loaded but runs in-process.)
 
 In CI the suite runs via `.github/workflows/e2e-parity.yaml`: the default set
-as a gate on dependency-bump PRs (manifest.json / requirements_test.txt) and
-nightly, plus a nightly full-set (`GODEVCCU_E2E_DEVICES=all`) report job whose
+as a gate on dependency-bump PRs (manifest.json / requirements_test.txt), on
+changes to the editor relay (`loom_editor.py`) and nightly, plus a nightly full-set (`GODEVCCU_E2E_DEVICES=all`) report job whose
 log artifact carries the ratchet summary.
+
+## Editor relay acceptance
+
+`test_loom_editor_relay.py` runs on the same backend stack and accepts the
+openccu-loom device editor relay (`loom_editor.py`) end to end, the way the
+panel's `<loom-device-editor>` transport drives it over Home Assistant's
+WebSocket API:
+
+- `loom/editor/manifest` names a module URL on Home Assistant's origin that
+  serves the daemon's bundle (SHA-256 equals the hash; an unknown hash is 404).
+- `loom/editor/request` forwards editor routes and refuses a path outside the
+  manifest (`route_refused`) and a foreign central (`central_mismatch`).
+- A MASTER paramset save under the edit lock reaches godevccu and reads back;
+  without `X-Edit-Token` the daemon's 423 comes back as a result, not an
+  error; the device's change log names the HA user in `on_behalf_of`.
+- `loom/editor/subscribe` relays a CCU-side value change as the daemon's
+  `datapoint.value_changed` frame for the entry's central.
+
+Every write restores the value it found. The daemon must be built with its
+SPA and editor component embedded (`make ui-build` before `make build-all`);
+otherwise the manifest answers 404 and these tests fail on `available`.
+
+## Editor acceptance in a real browser
+
+`tests/e2e_browser` is the browser leg of the same acceptance: Home
+Assistant's own frontend loads this integration's panel, the panel loads the
+daemon's `<loom-device-editor>`, and an edit made with the editor's own
+controls has to arrive at godevccu.
+
+- A real Home Assistant process (`python -m homeassistant`) runs against a
+  throwaway configuration directory with this checkout's integration linked
+  in and one loom entry seeded; the owner is created through the onboarding
+  API, and the `http:` trial configuration is promoted so no confirmation
+  dialog covers the page.
+- Playwright (Chromium) opens `/homematic-config`, picks `VCU2128127` from
+  the panel's device list, opens channel 1 in the editor and saves
+  `LONG_PRESS_TIME` through the write preview. The value is read back from
+  godevccu over XML-RPC, then restored the same way. Any page error fails the
+  test, with the failed WebSocket results named.
+
+It runs nightly and on demand (`editor-browser` job in
+`.github/workflows/e2e-parity.yaml`), on top of `requirements_test.txt`:
+
+```bash
+venv/bin/pip install -r requirements_e2e_browser.txt
+venv/bin/pip install $(venv/bin/python tests/e2e_browser/ha_requirements.py)
+venv/bin/python -m playwright install chromium
+venv/bin/pytest tests/e2e_browser -m e2e_browser -n0
+```
+
+`ha_requirements.py` reads the frontend wheel and the component requirements a
+real installation carries from the installed Home Assistant's manifests.
+`E2E_BROWSER_WORKDIR=<dir>` keeps the process logs, and on failure a
+screenshot, the channel's text and a Playwright trace
+(`playwright show-trace <dir>/trace.zip`).
 
 ## Prerequisites
 
@@ -53,7 +108,8 @@ log artifact carries the ratchet summary.
 | `openccu-loom` | `~/Documents/GitHub/openccu-loom/bin/`        | `OPENCCU_LOOM_E2E_BINARY` |
 | `mosquitto`    | `$PATH`                                        | `MOSQUITTO_BINARY`      |
 
-Build the Go binaries with `make build-all` in the openccu-loom repo. The
+Build the Go binaries with `make ui-build && make build-all` in the
+openccu-loom repo (the SPA build embeds the editor component). The
 backend stack must match the pinned Python clients:
 
 - The daemon must serve the wire surface the pinned `openccu-loom-client`

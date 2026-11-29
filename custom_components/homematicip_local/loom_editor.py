@@ -7,8 +7,10 @@ makes no network call of its own: the panel hands it a transport, and that
 transport is this module. Every REST call the editor makes travels as the
 ``homematicip_local/loom/editor/request`` WebSocket command and is forwarded
 with the entry's stored credential, so the browser never reaches the daemon and
-no daemon address or token reaches the browser. The module itself is served
-from Home Assistant's origin by :class:`LoomEditorModuleView`.
+no daemon address or token reaches the browser. The daemon's event stream
+reaches the editor the same way, as ``homematicip_local/loom/editor/subscribe``.
+The module itself is served from Home Assistant's origin by
+:class:`LoomEditorModuleView`.
 
 The HTTP shape of the relay — route check, header filtering, the daemon's
 ``?central=`` binding, the ``X-On-Behalf-Of`` label — belongs to
@@ -20,7 +22,7 @@ the CCU serial), which Home Assistant user.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 import hashlib
 import logging
 import re
@@ -31,7 +33,7 @@ import probatio as vol
 from pydantic import ValidationError
 
 from homeassistant.components.http import KEY_HASS
-from homeassistant.components.websocket_api import ERR_NOT_FOUND, ERR_NOT_SUPPORTED
+from homeassistant.components.websocket_api import ERR_NOT_FOUND, ERR_NOT_SUPPORTED, event_message
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import async_response, require_admin, websocket_command
 from homeassistant.config_entries import ConfigEntry
@@ -45,7 +47,7 @@ from .control_unit import signal_central_state_changed
 
 if TYPE_CHECKING:
     from openccu_loom_client.compat.aiohomematic.central.adapter import LoomCentralAdapter
-    from openccu_loom_client.operations import EditorOperations, EditorRelayResponse
+    from openccu_loom_client.operations import EditorFrameStream, EditorOperations, EditorRelayResponse
     from openccu_loom_client.wire.rest import EditorComponentManifest
 
     from .control_unit import ControlUnit
@@ -78,6 +80,14 @@ ERR_DAEMON_ERROR: Final = "daemon_error"
 
 _CACHE_HEADERS: Final = {"Cache-Control": "public, max-age=31536000, immutable"}
 
+# What a listener of the editor's event stream receives: one frame of the
+# daemon's WebSocket, as decoded, for the component to parse.
+FrameListener = Callable[[dict[str, Any]], None]
+
+# The daemon's resync signal. Sent to the listeners when the stream had to be
+# reopened, since a new connection has no cursor to resume the old one from.
+_REPLAY_LOST: Final = {"op": "replay_lost"}
+
 
 class LoomEditorModuleIntegrityError(Exception):
     """The module the daemon sent does not match the manifest's hash."""
@@ -99,22 +109,33 @@ class LoomEditorRelay:
     dropped whenever the entry's central changes state — a reconnect to the
     daemon may reach an updated daemon with another module hash, or a daemon
     that now serves the CCU under another central name.
+
+    The daemon's event stream is one connection per entry, shared by every
+    open editor: the first listener opens it, the last one to leave closes it.
+    The connection answers the heartbeat and resumes after a reconnect on its
+    own; it is reopened only when the entry's daemon central is resolved to
+    another name.
     """
 
     __slots__ = (
         "_central",
         "_control",
         "_generation",
+        "_hass",
+        "_listeners",
         "_manifest",
         "_manifest_read",
         "_module",
         "_module_lock",
         "_serial",
+        "_stream",
+        "_stream_lock",
         "_unsubscribe",
     )
 
     def __init__(self, *, hass: HomeAssistant, entry_id: str, control: ControlUnit, serial: str | None) -> None:
         """Bind the relay to one entry's control unit and follow its central's state."""
+        self._hass: Final = hass
         self._control: Final = control
         self._serial: Final = serial or ""
         self._manifest: EditorComponentManifest | None = None
@@ -125,6 +146,12 @@ class LoomEditorRelay:
         # Bumped by every invalidation, so a read that was in flight across a
         # reconnect does not store what the previous daemon answered.
         self._generation = 0
+        # Keyed by a token per subscription, so one listener can be removed
+        # without comparing callables.
+        self._listeners: dict[object, FrameListener] = {}
+        self._stream: EditorFrameStream | None = None
+        # Serialises opening, swapping and closing the stream.
+        self._stream_lock: Final = asyncio.Lock()
         self._unsubscribe: Callable[[], None] = async_dispatcher_connect(
             hass, signal_central_state_changed(entry_id=entry_id), self.invalidate
         )
@@ -139,10 +166,39 @@ class LoomEditorRelay:
         """Return the control unit this relay belongs to."""
         return self._control
 
+    async def add_listener(self, *, on_frame: FrameListener) -> Callable[[], None]:
+        """
+        Relay the daemon's event stream to ``on_frame`` until the returned remover runs.
+
+        Raises :class:`LoomEditorUnavailableError` without a usable manifest and
+        passes the client's errors on (an unresolved central, an unreachable
+        daemon) — the stream is opened before this returns.
+        """
+        if await self.get_manifest() is None:
+            raise LoomEditorUnavailableError("the openccu-loom daemon offers no editor component")
+        token = object()
+        self._listeners[token] = on_frame
+        try:
+            await self._ensure_stream()
+        except BaseException:
+            self._listeners.pop(token, None)
+            raise
+
+        @callback
+        def remove() -> None:
+            """Stop relaying to this listener; the last one to leave closes the stream."""
+            if self._listeners.pop(token, None) is not None and not self._listeners:
+                self._schedule(self._close_stream_if_idle())
+
+        return remove
+
     @callback
     def close(self) -> None:
-        """Stop following the central's state."""
+        """Stop following the central's state and close the event stream."""
         self._unsubscribe()
+        self._listeners.clear()
+        if self._stream is not None:
+            self._schedule(self._drop_stream(stream=self._stream))
 
     async def get_central(self) -> str:
         """Return the daemon central of the entry's CCU, resolved by serial once per connection."""
@@ -207,6 +263,8 @@ class LoomEditorRelay:
         self._manifest = None
         self._manifest_read = False
         self._central = None
+        if self._listeners:
+            self._schedule(self._refresh_stream())
 
     async def relay(
         self,
@@ -240,6 +298,67 @@ class LoomEditorRelay:
             central=central,
             on_behalf_of=on_behalf_of,
         )
+
+    async def _close_stream_if_idle(self) -> None:
+        """Close the stream when no listener is left."""
+        async with self._stream_lock:
+            if self._listeners or self._stream is None:
+                return
+            stream, self._stream = self._stream, None
+            await stream.stop()
+
+    async def _drop_stream(self, *, stream: EditorFrameStream) -> None:
+        """Close ``stream``; forget it when it is still the relay's stream."""
+        async with self._stream_lock:
+            if self._stream is stream:
+                self._stream = None
+            await stream.stop()
+
+    async def _ensure_stream(self) -> None:
+        """Open the stream for the entry's daemon central, or reopen it when the central's name changed."""
+        async with self._stream_lock:
+            central = await self.get_central()
+            if self._stream is not None and self._stream.central == central:
+                return
+            previous, self._stream = self._stream, None
+            if previous is not None:
+                await previous.stop()
+            opened: list[EditorFrameStream] = []
+
+            @callback
+            def rejected() -> None:
+                # The transport runs only once this coroutine yields, after
+                # ``opened`` holds the stream.
+                _LOGGER.warning("The openccu-loom daemon refused the credential for the device editor's event stream")
+                if opened:
+                    self._schedule(self._drop_stream(stream=opened[0]))
+
+            stream = await self._editor.open_stream(central=central, on_frame=self._fan_out, on_rejected=rejected)
+            opened.append(stream)
+            self._stream = stream
+            if previous is not None:
+                self._fan_out(dict(_REPLAY_LOST))
+
+    @callback
+    def _fan_out(self, frame: dict[str, Any], /) -> None:
+        """Hand one frame to every listener; one failing listener does not starve the others."""
+        for listener in list(self._listeners.values()):
+            try:
+                listener(frame)
+            except Exception:
+                _LOGGER.exception("A device editor stream listener failed")
+
+    async def _refresh_stream(self) -> None:
+        """Follow a change of the central; an unreachable daemon keeps the running stream, which reconnects itself."""
+        try:
+            await self._ensure_stream()
+        except Exception as err:  # noqa: BLE001 — the running stream stays; the next state change retries
+            _LOGGER.debug("Keeping the device editor's event stream after a central state change: %s", err)
+
+    @callback
+    def _schedule(self, coro: Coroutine[Any, Any, None]) -> None:
+        """Run ``coro`` in the background, bound to Home Assistant's lifetime."""
+        _ = self._hass.async_create_background_task(coro, name="homematicip_local loom editor stream")
 
 
 class LoomEditorModuleView(HomeAssistantView):
@@ -349,13 +468,7 @@ async def ws_loom_editor_request(
     """Forward one REST call of the editor component and return the daemon's status and body."""
     if (relay := _get_relay(hass=hass, connection=connection, msg=msg)) is None:
         return
-    from openccu_loom_client import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-        LoomEditorCentralUnresolvedError,
-        LoomEditorRouteRefusedError,
-        LoomTransportError,
-        on_behalf_of_label,
-    )
-    from openccu_loom_client.exceptions import BaseLoomException  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from openccu_loom_client import on_behalf_of_label  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     user = connection.user
     try:
@@ -367,22 +480,66 @@ async def ws_loom_editor_request(
             body=msg.get("body"),
             on_behalf_of=on_behalf_of_label(name=user.name or "", user_id=f"ha:{user.id}"),
         )
-    except ValidationError as err:
-        connection.send_error(msg["id"], ERR_EDITOR_UNAVAILABLE, f"unsupported editor manifest: {err}")
-    except LoomEditorUnavailableError as err:
-        connection.send_error(msg["id"], ERR_EDITOR_UNAVAILABLE, str(err))
-    except LoomEditorCentralMismatchError as err:
-        connection.send_error(msg["id"], ERR_CENTRAL_MISMATCH, str(err))
-    except LoomEditorRouteRefusedError as err:
-        connection.send_error(msg["id"], ERR_ROUTE_REFUSED, str(err))
-    except LoomEditorCentralUnresolvedError as err:
-        connection.send_error(msg["id"], ERR_CENTRAL_UNRESOLVED, str(err))
-    except LoomTransportError as err:
-        connection.send_error(msg["id"], ERR_UNAVAILABLE, str(err))
-    except BaseLoomException as err:
-        connection.send_error(msg["id"], ERR_DAEMON_ERROR, str(err))
+    except Exception as err:
+        if not _send_relay_error(connection=connection, msg_id=msg["id"], err=err):
+            raise
     else:
         connection.send_result(msg["id"], {"status": response.status, "body": response.body})
+
+
+@websocket_command(
+    {
+        vol.Required("type"): "homematicip_local/loom/editor/subscribe",
+        vol.Required("entry_id"): str,
+    }
+)
+@require_admin
+@async_response
+async def ws_loom_editor_subscribe(
+    hass: HomeAssistant,
+    connection: ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Relay the daemon's event stream to the editor component, one event message per daemon frame."""
+    if (relay := _get_relay(hass=hass, connection=connection, msg=msg)) is None:
+        return
+    msg_id = msg["id"]
+
+    @callback
+    def forward(frame: dict[str, Any]) -> None:
+        connection.send_message(event_message(msg_id, frame))
+
+    try:
+        remove = await relay.add_listener(on_frame=forward)
+    except Exception as err:
+        if not _send_relay_error(connection=connection, msg_id=msg_id, err=err):
+            raise
+        return
+    connection.subscriptions[msg_id] = remove
+    connection.send_result(msg_id)
+
+
+def _send_relay_error(*, connection: ActiveConnection, msg_id: int, err: Exception) -> bool:
+    """Send the relay error code for ``err``; False when ``err`` is none of the relay's errors."""
+    from openccu_loom_client import LoomEditorCentralUnresolvedError, LoomEditorRouteRefusedError, LoomTransportError  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from openccu_loom_client.exceptions import BaseLoomException  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    codes: tuple[tuple[type[Exception], str], ...] = (
+        (LoomEditorUnavailableError, ERR_EDITOR_UNAVAILABLE),
+        (LoomEditorCentralMismatchError, ERR_CENTRAL_MISMATCH),
+        (LoomEditorRouteRefusedError, ERR_ROUTE_REFUSED),
+        (LoomEditorCentralUnresolvedError, ERR_CENTRAL_UNRESOLVED),
+        (LoomTransportError, ERR_UNAVAILABLE),
+        (BaseLoomException, ERR_DAEMON_ERROR),
+    )
+    if isinstance(err, ValidationError):
+        connection.send_error(msg_id, ERR_EDITOR_UNAVAILABLE, f"unsupported editor manifest: {err}")
+        return True
+    for error_type, code in codes:
+        if isinstance(err, error_type):
+            connection.send_error(msg_id, code, str(err))
+            return True
+    return False
 
 
 def _base_loom_error() -> type[Exception]:
