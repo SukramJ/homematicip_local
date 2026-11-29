@@ -36,9 +36,15 @@ from custom_components.homematicip_local.const import (
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
-from .stack import CENTRAL_NAME, DAEMON_TOKEN, BackendStack
+from .stack import CCU_DEVICES, CENTRAL_NAME, DAEMON_TOKEN, BackendStack
 
-pytestmark = pytest.mark.e2e
+pytestmark = [
+    pytest.mark.e2e,
+    # The addresses below are godevccu-e2e's fixed device set; the full set
+    # (GODEVCCU_E2E_DEVICES=all) numbers its devices differently, so the
+    # relay is accepted in the default-set gate only.
+    pytest.mark.skipif(CCU_DEVICES != "", reason="needs godevccu-e2e's fixed device set"),
+]
 
 # The serial godevccu reports; the relay resolves the entry's daemon central
 # from it (see test_three_way_parity.SERIAL for why it is the reported one).
