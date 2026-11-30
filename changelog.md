@@ -137,7 +137,7 @@
   daemon keeps the previous behaviour (SukramJ/openccu-loom#1192).
 ### Dependencies
 
-#### Bump aiohomematic to [2026.11.10](https://github.com/SukramJ/aiohomematic/compare/2026.11.2...2026.11.11)
+#### Bump aiohomematic to [2026.11.11](https://github.com/SukramJ/aiohomematic/compare/2026.11.2...2026.11.11)
 
 - **Support for new devices:** thermostats HmIP-WT, KW-STATH, KW-UKETRV, HmIPW-WGT and HmIPW-WGTC, dimmers
   HmIP-WUA, ELV-SH-WUA and HmIP-UDI-PB2
