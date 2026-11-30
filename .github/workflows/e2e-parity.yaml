@@ -61,7 +61,7 @@ jobs:
           path: openccu-loom
       - name: Set up Go
         # actions/setup-go v7.0.0
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: openccu-loom/go.mod
           cache-dependency-path: openccu-loom/go.sum
@@ -146,7 +146,7 @@ jobs:
           path: openccu-loom
       - name: Set up Go
         # actions/setup-go v7.0.0
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: openccu-loom/go.mod
           cache-dependency-path: openccu-loom/go.sum
@@ -241,7 +241,7 @@ jobs:
           path: openccu-loom
       - name: Set up Go
         # actions/setup-go v7.0.0
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: openccu-loom/go.mod
           cache-dependency-path: openccu-loom/go.sum
