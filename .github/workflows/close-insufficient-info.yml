@@ -122,8 +122,8 @@ jobs:
             💡 **Tipp:** Bei Geräteproblemen (fehlende Entitäten, falsche Werte, seltsames Verhalten) sind Screenshots viel hilfreicher als lange Textbeschreibungen!
 
             **Hilfreiche Dokumentation:**
-            - [Dokumentation](https://sukramj.dev/aiohomematic/user/homeassistant_integration/)
-            - [Fehlerbehebung](https://sukramj.dev/aiohomematic/user/troubleshooting/homeassistant_troubleshooting/)
+            - [Dokumentation](https://sukramj.dev/homematicip_local/de/homeassistant_integration/)
+            - [Fehlerbehebung](https://sukramj.dev/homematicip_local/de/troubleshooting/homeassistant_troubleshooting/)
             - [Glossar](https://sukramj.dev/aiohomematic/reference/glossary/)
             - [Versionshinweise](https://github.com/sukramj/homematicip_local/releases)
 
@@ -140,8 +140,8 @@ jobs:
             💡 **Tip:** For device-related issues (missing entities, wrong values, strange behavior), screenshots are much more helpful than long text descriptions!
 
             **Helpful documentation:**
-            - [Documentation](https://sukramj.dev/aiohomematic/user/homeassistant_integration/)
-            - [Troubleshooting](https://sukramj.dev/aiohomematic/user/troubleshooting/homeassistant_troubleshooting/)
+            - [Documentation](https://sukramj.dev/homematicip_local/homeassistant_integration/)
+            - [Troubleshooting](https://sukramj.dev/homematicip_local/troubleshooting/homeassistant_troubleshooting/)
             - [Glossary](https://sukramj.dev/aiohomematic/reference/glossary/)
             - [Release notes](https://github.com/sukramj/homematicip_local/releases)
 

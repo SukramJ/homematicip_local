@@ -30,9 +30,9 @@ body:
     attributes:
       label: Ich stimme dem Folgenden zu
       options:
-        - label: Ich habe die [Dokumentation](https://sukramj.dev/aiohomematic/user/homeassistant_integration/) gelesen
+        - label: Ich habe die [Dokumentation](https://sukramj.dev/homematicip_local/de/homeassistant_integration/) gelesen
           required: true
-        - label: Ich habe die [Fehlerbehebung-Dokumentation](https://sukramj.dev/aiohomematic/user/troubleshooting/homeassistant_troubleshooting/) gelesen, und versucht das Problem selbstständig zu identifizieren/beheben.
+        - label: Ich habe die [Fehlerbehebung-Dokumentation](https://sukramj.dev/homematicip_local/de/troubleshooting/homeassistant_troubleshooting/) gelesen, und versucht das Problem selbstständig zu identifizieren/beheben.
           required: true
         - label: Ich habe das [Glossar](https://sukramj.dev/aiohomematic/reference/glossary/) gelesen und verstehe den Unterschied zwischen Integration, App und Backend
           required: true

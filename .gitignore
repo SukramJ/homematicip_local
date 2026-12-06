@@ -38,3 +38,6 @@
 /custom_components/hacs/
 
 /tmp
+
+# MkDocs build output
+site/
