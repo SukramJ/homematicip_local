@@ -3,4 +3,4 @@
 # .github/workflows/e2e-parity.yaml. Home Assistant's own component
 # requirements come from tests/e2e_browser/ha_requirements.py, which reads
 # them from the installed Home Assistant.
-playwright==1.65.2
+playwright==1.65.3

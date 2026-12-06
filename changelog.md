@@ -16,6 +16,26 @@
   `reload_device_config` (or the WebSocket command `config/reload_device_config`), which stay; copying a
   paramset, master profiles and the hub data have no replacement (#1377).
 
+### Dependencies
+
+#### Bump aiohomematic to [2026.12.2](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.2)
+
+- **Experimental, opt-in: system variable values arrive when they change** instead of with the next scan. The new
+  optional setting `SYSVAR_VALUE_CHANGE` (advanced options → optional settings, direct-CCU backend) long-polls the
+  CCU's JSON-RPC `ValueChange.*` API; the periodic scan keeps running. A CCU without that API falls back to the scan
+  alone — as of 2026-12-04 only OpenCCU nightly builds have it
+- Routine dependency and tooling bumps
+
+#### Bump openccu-loom-client to [2026.12.1](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.1)
+
+- For the openccu-loom backend (Beta) only; no runtime effect on the direct-CCU backend, where the client is not loaded
+- **Hub entities keep their keys when the system moves to new hardware.** Since openccu-loom 0.112.0 the daemon
+  keys system variables, programs, internal and virtual-remote entities on the central's key anchor (`key_serial`),
+  which keeps the first serial the central resolved — for example on a move from a CCU to openccu-lite. The client
+  now keys them the same way; before, it took the live serial, so after a move its keys no longer matched the
+  daemon's. An older daemon reports no anchor, and the live serial is used as before
+- Wire bindings for openccu-loom 0.112.0 (API 20.4.0), including the new connection-recovery stages
+
 # Version [2.13.0](https://github.com/SukramJ/homematicip_local/compare/2.12.3...2.13.0) (unreleased)
 
 ## What's Changed
