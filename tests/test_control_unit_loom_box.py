@@ -33,7 +33,7 @@ from custom_components.homematicip_local.const import (
 from custom_components.homematicip_local.control_unit import (
     BaseControlUnit,
     ControlConfig,
-    is_loom_box_gate_error,
+    is_loom_credential_refused,
     loom_box_kwargs,
 )
 from homeassistant.const import CONF_HOST
@@ -150,27 +150,76 @@ class TestBoxGateError:
     def test_box_gate_refusals_are_gate_errors(self) -> None:
         from openccu_loom_client import LoomBoxGateError, LoomBoxTokenError
 
-        assert is_loom_box_gate_error(LoomBoxTokenError("revoked"))
-        assert is_loom_box_gate_error(LoomBoxGateError("no scope"))
+        assert is_loom_credential_refused(LoomBoxTokenError("revoked"))
+        assert is_loom_credential_refused(LoomBoxGateError("no scope"))
+
+    def test_daemon_refusals_are_refusals(self) -> None:
+        from openccu_loom_client import LoomAuthError, LoomForbiddenError
+
+        assert is_loom_credential_refused(LoomAuthError(status=401, method="GET", url="x"))
+        assert is_loom_credential_refused(LoomForbiddenError(status=403, method="GET", url="x"))
 
     def test_other_loom_errors_are_not(self) -> None:
-        from openccu_loom_client import LoomAuthError, LoomTransportError
+        from openccu_loom_client import LoomIncompatibleVersionError, LoomTransportError
 
-        assert not is_loom_box_gate_error(LoomTransportError("unreachable"))
-        assert not is_loom_box_gate_error(LoomAuthError(status=401, method="GET", url="x"))
+        assert not is_loom_credential_refused(LoomTransportError("unreachable"))
+        assert not is_loom_credential_refused(LoomIncompatibleVersionError("api"))
 
-    async def test_start_central_turns_a_gate_refusal_into_auth_failure(self) -> None:
-        """The caller, not only the helper: a refused box token must reach setup as AuthFailure."""
-        from openccu_loom_client import LoomBoxTokenError, LoomTransportError
 
-        unit = SimpleNamespace(
-            _instance_name="box-loom", _central=SimpleNamespace(start=AsyncMock(side_effect=LoomBoxTokenError("401")))
+class TestStartCentralLoomFailures:
+    """What a failed start of a loom central hands to setup.
+
+    The compat central stops itself and re-raises when ``start()`` fails, so a
+    failure swallowed here leaves the entry loaded with a stopped central: no
+    devices, no retry, no reauthentication.
+    """
+
+    @staticmethod
+    def _unit(error: BaseException) -> SimpleNamespace:
+        return SimpleNamespace(
+            _instance_name="box-loom",
+            _config=SimpleNamespace(backend=BACKEND_LOOM),
+            _central=SimpleNamespace(start=AsyncMock(side_effect=error)),
         )
+
+    async def test_other_start_failure_is_logged(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A failure outside the loom client keeps its treatment: logged, not raised."""
+        from aiohomematic.exceptions import NoConnectionException
+
+        with caplog.at_level(logging.WARNING, logger=_CU):
+            await BaseControlUnit.start_central(self._unit(NoConnectionException("ccu down")))  # type: ignore[arg-type]
+        assert any(r.getMessage().startswith("START_CENTRAL: Failed") for r in caplog.records)
+
+    @pytest.mark.parametrize(
+        "error_factory",
+        [
+            pytest.param(lambda m: m.LoomBoxTokenError("401"), id="box-token-refused"),
+            pytest.param(lambda m: m.LoomBoxGateError("no scope"), id="box-gate"),
+            pytest.param(lambda m: m.LoomAuthError(status=401, method="GET", url="x"), id="daemon-401"),
+            pytest.param(lambda m: m.LoomForbiddenError(status=403, method="GET", url="x"), id="daemon-403"),
+        ],
+    )
+    async def test_refused_credential_becomes_auth_failure(self, error_factory: Any) -> None:
+        """Only another token helps, which is what reauthentication asks for."""
+        import openccu_loom_client
+
         with pytest.raises(AuthFailure):
-            await BaseControlUnit.start_central(unit)  # type: ignore[arg-type]
-        # Any other start failure keeps its old treatment: logged, not raised.
-        unit._central.start = AsyncMock(side_effect=LoomTransportError("unreachable"))
-        await BaseControlUnit.start_central(unit)  # type: ignore[arg-type]
+            await BaseControlUnit.start_central(self._unit(error_factory(openccu_loom_client)))  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "error_factory",
+        [
+            pytest.param(lambda m: m.LoomTransportError("unreachable"), id="daemon-unreachable"),
+            pytest.param(lambda m: m.LoomIncompatibleVersionError("api 99"), id="incompatible-version"),
+        ],
+    )
+    async def test_transport_failure_reaches_setup(self, error_factory: Any) -> None:
+        """Setup maps these itself: unreachable retries, incompatible stops with an error."""
+        import openccu_loom_client
+
+        error = error_factory(openccu_loom_client)
+        with pytest.raises(type(error)):
+            await BaseControlUnit.start_central(self._unit(error))  # type: ignore[arg-type]
 
 
 class TestStartCentralVersionLog:

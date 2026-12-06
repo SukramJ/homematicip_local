@@ -4,6 +4,13 @@
 
 ### Integration
 
+- **Fix: an openccu-loom entry that cannot start says so.** A rejected token, a daemon that was not reachable at
+  start-up, or a daemon this version cannot work with used to leave the entry loaded with no devices and only a
+  warning in the log. Now a rejected token (401/403) opens reauthentication, an unreachable daemon is retried by Home
+  Assistant until it answers, and an incompatible daemon shows the entry as failed with the reason.
+- **Fix: entities return after reauthentication or a retry.** When setup failed after the platforms had been loaded,
+  Home Assistant kept them and refused to load them again, so the next successful setup brought no entities until a
+  second reload. A failed start now unloads them first. Applies to both backends.
 - **Moving to new hardware keeps the entry.** Reconfiguring a CCU entry onto a system with another serial (for
   example new hardware with a restored backup) now asks whether to move the entry there. Confirmed, the entry keeps
   its devices, entities, history, areas and automations; system variables, programs, CUxD and the other hub entities

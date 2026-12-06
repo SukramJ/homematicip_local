@@ -31,7 +31,7 @@ from aiohomematic.support import find_free_port
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PORT, EVENT_HOMEASSISTANT_STOP, __version__ as HA_VERSION_STR
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.entity_registry import async_migrate_entries
 from homeassistant.util.hass_dict import HassKey
@@ -166,6 +166,35 @@ def _loom_incompatible_version_error() -> type[Exception]:
     return cast("type[Exception]", LoomIncompatibleVersionError)
 
 
+def _loom_transport_error() -> type[Exception]:
+    """
+    Return the loom client's transport error, or an unraisable stand-in.
+
+    Imported lazily and degraded like `_loom_incompatible_version_error`; the
+    incompatible-version error subclasses it, so its handler comes first.
+    """
+    try:
+        from openccu_loom_client import LoomTransportError  # noqa: PLC0415
+    except ImportError:
+        return _NeverRaised
+    return cast("type[Exception]", LoomTransportError)
+
+
+async def _async_undo_forwarded_setup(
+    *, hass: HomeAssistant, entry: HomematicConfigEntry, control: ControlUnit
+) -> None:
+    """
+    Unload the forwarded platforms and stop the central of a setup that fails after forwarding.
+
+    Home Assistant leaves forwarded platforms in place when `async_setup_entry`
+    raises and refuses to set them up again on the next attempt ("has already
+    been setup"), so the reload after reauthentication or the retry would load
+    an entry without entities.
+    """
+    await hass.config_entries.async_unload_platforms(entry, HMIP_LOCAL_PLATFORMS)
+    await control.stop_central()
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -> bool:
     """Set up Homematic(IP) Local for OpenCCU from a config entry."""
     # The openccu-loom backend talks to the daemon via openccu-loom-client
@@ -273,6 +302,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
     try:
         await control.start_central()
     except AuthFailure as err:
+        await _async_undo_forwarded_setup(hass=hass, entry=entry, control=control)
         _LOGGER.warning(
             "Authentication failed for %s. Triggering reauthentication flow",
             entry.data.get(CONF_INSTANCE_NAME),
@@ -285,14 +315,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
         # ConfigEntryError stops the retry loop and tells the user, where
         # ConfigEntryNotReady would retry forever behind a spinner.
         #
-        # Must be caught after AuthFailure and before any handler for the
+        # Must be caught after AuthFailure and before the handler for the
         # general loom transport error, which it subclasses.
+        await _async_undo_forwarded_setup(hass=hass, entry=entry, control=control)
         _LOGGER.error(
             "The openccu-loom daemon for %s is not compatible with this integration: %s",
             entry.data.get(CONF_INSTANCE_NAME),
             err,
         )
         raise ConfigEntryError(str(err)) from err
+    except _loom_transport_error() as err:
+        # The daemon did not answer (not running yet, network down). Transient:
+        # Home Assistant retries the setup with backoff.
+        await _async_undo_forwarded_setup(hass=hass, entry=entry, control=control)
+        raise ConfigEntryNotReady(f"openccu-loom daemon not reachable: {err}") from err
     if not is_loom_backend:
         await _async_reanchor_hub_unique_ids_on_serial_change(hass, entry, control)
     await async_setup_services(hass)
