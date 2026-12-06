@@ -749,7 +749,7 @@ Gekoppelte Tokens haben Operator-Rechte. Eine CCU-Sicherung erstellen, ein Syste
 
 **Keine Erkennungskarte für den Daemon**
 
-Home Assistant in einem Docker-Bridge-Netz sieht keine mDNS-Ankündigungen. Die Integration hinzufügen, **Mit einem openccu-loom-Daemon verbinden (Beta)** wählen und das manuelle Formular nutzen. Findet die Netzwerksuche andere Daemons, am Ende der Liste **Manuelle Eingabe** wählen.
+Home Assistant in einem Docker-Bridge-Netz sieht keine mDNS-Ankündigungen. Die Integration hinzufügen, **Mit einem openccu-loom-Daemon verbinden (Beta)** wählen und das manuelle Formular nutzen. Findet die Netzwerksuche andere Daemons, am Ende der Liste **Manual entry** wählen.
 
 **Dialog „OpenCCU-Loom umgezogen?“**
 

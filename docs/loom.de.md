@@ -36,7 +36,7 @@ Erkennungskarten überspringen dieses Menü: Eine per SSDP gefundene CCU führt 
 Nach der Wahl von openccu-loom sucht Home Assistant drei Sekunden lang im lokalen Netz nach Daemons:
 
 - **Keiner gefunden** → das manuelle Formular (nächster Abschnitt).
-- **Einer oder mehrere gefunden** → **Daemon auswählen**, eine Liste von Einträgen `<Name> (<Host>:<Port>)` plus **Manuelle Eingabe**.
+- **Einer oder mehrere gefunden** → **Daemon auswählen**, eine Liste von Einträgen `<Name> (<Host>:<Port>)` plus **Manual entry**.
 
 Ein Daemon, der sich nicht per mDNS ankündigen kann — etwa wenn Home Assistant in einem Docker-Bridge-Netz läuft —, wird über das manuelle Formular eingerichtet.
 
@@ -58,7 +58,7 @@ Ein Daemon, der sich nicht per mDNS ankündigen kann — etwa wenn Home Assistan
 
 Ab Werk spricht der Daemon unverschlüsseltes HTTP auf Port 8119. Bleibt **TLS verwenden** eingeschaltet, antwortet ein solcher Daemon nicht und das Formular meldet *Verbindung zur CCU … nicht möglich* — TLS ausschalten und erneut absenden.
 
-Ein Zertifikat, das die Prüfung nicht besteht, zählt als „keine HTTPS-Antwort“; die Anfrage wird nie ohne Prüfung wiederholt. Für ein selbstsigniertes Zertifikat **TLS-Zertifikat prüfen** ausschalten. Bei der Einrichtung gibt es diesen Schalter nur im manuellen Formular; ein über seine Erkennungskarte eingerichteter oder aus der Netzwerksuche gewählter Daemon prüft das Zertifikat. Um einen gefundenen Daemon mit selbstsigniertem Zertifikat einzurichten, **Manuelle Eingabe** wählen und seine Adresse eintragen. Danach lässt er sich unter **Konfigurieren → Daemon-Verbindung** ändern.
+Ein Zertifikat, das die Prüfung nicht besteht, zählt als „keine HTTPS-Antwort“; die Anfrage wird nie ohne Prüfung wiederholt. Für ein selbstsigniertes Zertifikat **TLS-Zertifikat prüfen** ausschalten. Bei der Einrichtung gibt es diesen Schalter nur im manuellen Formular; ein über seine Erkennungskarte eingerichteter oder aus der Netzwerksuche gewählter Daemon prüft das Zertifikat. Um einen gefundenen Daemon mit selbstsigniertem Zertifikat einzurichten, **Manual entry** wählen und seine Adresse eintragen. Danach lässt er sich unter **Konfigurieren → Daemon-Verbindung** ändern.
 
 ### Anmelden
 
