@@ -306,9 +306,9 @@ class BaseControlUnit:
 
         The two backends answer differently because they own different
         editors. On the direct-CCU backend that is this integration's own
-        config panel. On openccu-loom the panel is not registered at all —
-        the daemon's Config UI covers the same ground for every CCU it
-        serves — so the link points there instead.
+        config panel. On openccu-loom the integration's own device pages
+        answer ``not_supported`` — the daemon's Config UI covers the same
+        ground for every CCU it serves — so the link points there instead.
 
         The loom address is the daemon's own answer (``config_ui_url``,
         from the operator's ``north.rest.public_url``) before it is a
@@ -377,10 +377,16 @@ class BaseControlUnit:
             # Don't catch - let it propagate to trigger reauth
             raise
         except BaseHomematicException as ex:
-            if is_loom_box_gate_error(ex):
-                # The box refused the box token: pairing again is the only
-                # way out, which is what reauthentication offers.
+            if is_loom_credential_refused(ex):
+                # The box or the daemon refused the token: another token is
+                # the only way out, which is what reauthentication offers.
                 raise AuthFailure(str(ex)) from ex
+            if is_loom_transport_error(ex):
+                # The compat central has stopped itself before re-raising, so
+                # swallowing this would leave a loaded entry with a stopped
+                # central. Setup maps it: an incompatible daemon stops with an
+                # error, an unreachable one is retried.
+                raise
             _LOGGER.warning(
                 "START_CENTRAL: Failed to start central unit for %s: %s",
                 self._instance_name,
@@ -1764,20 +1770,36 @@ def loom_box_kwargs(*, data: Mapping[str, Any]) -> LoomBoxKwargs:
     return {"box_token": box_token}
 
 
-def is_loom_box_gate_error(exc: BaseException) -> bool:
+def is_loom_credential_refused(exc: BaseException) -> bool:
     """
-    Return whether ``exc`` is the openccu-lite box gate refusing the box token.
+    Return whether ``exc`` is the openccu-lite box or the daemon refusing the token.
 
-    That never clears on its own — the token is revoked, expired, or lacks the
-    add-on's scope — so the entry goes through reauthentication to pair with
-    the box again. Imported lazily like every loom-client reference; without
-    the package nothing is a gate error.
+    The box gate (box token revoked, expired, or lacking the add-on's scope)
+    and the daemon (401: token unknown; 403: token lacks the role) refuse a
+    token that never clears on its own, so the entry goes through
+    reauthentication. Imported lazily like every loom-client reference;
+    without the package nothing is a refusal.
     """
     try:
-        from openccu_loom_client import LoomBoxGateError  # noqa: PLC0415
+        from openccu_loom_client import LoomAuthError, LoomBoxGateError, LoomForbiddenError  # noqa: PLC0415
     except ImportError:
         return False
-    return isinstance(exc, LoomBoxGateError)
+    return isinstance(exc, LoomAuthError | LoomBoxGateError | LoomForbiddenError)
+
+
+def is_loom_transport_error(exc: BaseException) -> bool:
+    """
+    Return whether ``exc`` is a loom-client transport failure.
+
+    Covers the unreachable daemon and its subclass, the incompatible daemon.
+    Check :func:`is_loom_credential_refused` first: the box gate's refusal is a
+    transport error too. Without the package nothing is a transport error.
+    """
+    try:
+        from openccu_loom_client import LoomTransportError  # noqa: PLC0415
+    except ImportError:
+        return False
+    return isinstance(exc, LoomTransportError)
 
 
 def _loom_client_version() -> str:

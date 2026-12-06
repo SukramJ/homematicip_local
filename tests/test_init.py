@@ -123,6 +123,51 @@ class TestSweepSparesUnmigratedHubKeys:
 class TestSetupEntry:
     """Tests for setup entry functionality."""
 
+    @pytest.mark.parametrize(
+        "error_factory",
+        [
+            pytest.param(lambda m: AuthFailure("token refused"), id="auth-failure"),
+            pytest.param(lambda m: m.LoomTransportError("connection refused"), id="daemon-unreachable"),
+            pytest.param(lambda m: m.LoomIncompatibleVersionError("daemon lacks capability"), id="incompatible"),
+        ],
+    )
+    async def test_failed_start_leaves_nothing_for_the_next_setup(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_v2: MockConfigEntry,
+        mock_control_unit: ControlUnit,
+        error_factory: Any,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Platforms forwarded before a failed start are unloaded and the central is stopped.
+
+        Home Assistant keeps forwarded platforms when setup raises and refuses
+        to set them up again on the next attempt ("has already been setup"),
+        so a reload after reauthentication or a retry would load no entities.
+        """
+        import openccu_loom_client
+
+        mock_control_unit.start_central = AsyncMock(side_effect=error_factory(openccu_loom_client))
+        mock_control_unit.stop_central = AsyncMock()
+        with (
+            patch("custom_components.homematicip_local.find_free_port", return_value=8765),
+            patch(
+                "custom_components.homematicip_local.control_unit.ControlConfig.create_control_unit",
+                return_value=mock_control_unit,
+            ),
+        ):
+            mock_config_entry_v2.add_to_hass(hass)
+            assert await hass.config_entries.async_setup(mock_config_entry_v2.entry_id) is False
+            await hass.async_block_till_done()
+            mock_control_unit.stop_central.assert_awaited_once()
+
+            mock_control_unit.start_central = AsyncMock()
+            assert await hass.config_entries.async_reload(mock_config_entry_v2.entry_id) is True
+            await hass.async_block_till_done()
+
+        assert mock_config_entry_v2.state == ConfigEntryState.LOADED
+        assert "has already been setup" not in caplog.text
+
     async def test_setup_entry(
         self,
         hass: HomeAssistant,
@@ -186,6 +231,47 @@ class TestSetupEntry:
             )
             assert issue is not None
             assert issue.translation_key == "config_entry_reauth"
+
+    @pytest.mark.parametrize(
+        ("error_factory", "expected_state"),
+        [
+            pytest.param(
+                lambda m: m.LoomTransportError("connection refused"),
+                ConfigEntryState.SETUP_RETRY,
+                id="daemon-unreachable-retries",
+            ),
+            pytest.param(
+                lambda m: m.LoomIncompatibleVersionError("daemon lacks capability"),
+                ConfigEntryState.SETUP_ERROR,
+                id="incompatible-daemon-stops",
+            ),
+        ],
+    )
+    async def test_setup_entry_loom_start_failure(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_v2: MockConfigEntry,
+        mock_control_unit: ControlUnit,
+        error_factory: Any,
+        expected_state: ConfigEntryState,
+    ) -> None:
+        """A loom central that cannot start leaves a state the user sees, not a loaded empty entry."""
+        import openccu_loom_client
+
+        mock_control_unit.start_central = AsyncMock(side_effect=error_factory(openccu_loom_client))
+        with (
+            patch("custom_components.homematicip_local.find_free_port", return_value=8765),
+            patch(
+                "custom_components.homematicip_local.control_unit.ControlConfig.create_control_unit",
+                return_value=mock_control_unit,
+            ),
+        ):
+            mock_config_entry_v2.add_to_hass(hass)
+            result = await hass.config_entries.async_setup(mock_config_entry_v2.entry_id)
+            await hass.async_block_till_done()
+
+        assert result is False
+        assert mock_config_entry_v2.state == expected_state
 
 
 class TestCheckMinVersion:

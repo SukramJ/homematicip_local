@@ -81,8 +81,9 @@ CONF_BACKEND: Final = "backend"
 BACKEND_CCU: Final = "ccu"  # aiohomematic, direct XML/JSON-RPC to the CCU
 BACKEND_LOOM: Final = "loom"  # openccu-loom daemon via REST/WebSocket
 DEFAULT_BACKEND: Final = BACKEND_CCU
-# The loom backend needs no master switch: the config flow offers it exactly
-# when it is relevant — an mDNS-discovered daemon or an existing loom entry.
+# The loom backend needs no master switch: every user-initiated setup offers
+# it next to the direct CCU connection (#1425), so a daemon that mDNS cannot
+# reach stays reachable through the manual form.
 # Loom-only connection inputs. Host/TLS reuse CONF_HOST/CONF_TLS; the
 # daemon authenticates with a bearer token.
 CONF_LOOM_PAIR: Final = "loom_pair"
