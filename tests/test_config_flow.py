@@ -3358,51 +3358,36 @@ class TestReauthFlow:
             yield
 
 
-_LOOM_RELEVANT = "custom_components.homematicip_local.config_flow.DomainConfigFlow._loom_is_relevant"
+class TestLoomBackendMenu:
+    """A user-initiated setup always offers the choice of backend.
 
-
-class TestLoomBackendGate:
-    """The user step offers the loom backend only when it is relevant.
-
-    Relevance is derived from real state — a configured loom entry or a
-    daemon discovery flow in progress — so these tests drive the gate
-    through that state rather than patching it.
+    The loom backend has to be reachable without mDNS: Home Assistant in a
+    Docker bridge network never sees a daemon announce itself.
     """
 
-    async def test_ccu_entry_alone_skips_backend_menu(self, hass: HomeAssistant) -> None:
-        """A direct-CCU entry is no evidence for loom — no menu."""
+    async def test_ccu_entry_alone_still_shows_backend_menu(self, hass: HomeAssistant) -> None:
+        """A direct-CCU entry does not hide the loom backend."""
         MockConfigEntry(
             domain=HMIP_DOMAIN,
             unique_id="ABC123",
             data={CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "ccu.local"},
         ).add_to_hass(hass)
         result = await hass.config_entries.flow.async_init(HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER})
-        assert result["type"] == FlowResultType.FORM
-        assert result["step_id"] == "central"
-
-    async def test_configured_loom_entry_shows_backend_menu(self, hass: HomeAssistant) -> None:
-        """An existing loom entry makes the backend menu appear."""
-        MockConfigEntry(
-            domain=HMIP_DOMAIN,
-            unique_id="ABC123",
-            data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "daemon.local"},
-        ).add_to_hass(hass)
-        result = await hass.config_entries.flow.async_init(HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER})
         assert result["type"] == FlowResultType.MENU
         assert set(result["menu_options"]) == {"central", "loom"}
 
-    async def test_no_evidence_skips_backend_menu(self, hass: HomeAssistant) -> None:
-        """Without a daemon or loom entry a fresh flow goes straight to central."""
-        result = await hass.config_entries.flow.async_init(HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER})
+    async def test_loom_choice_without_daemon_reaches_manual_form(self, hass: HomeAssistant) -> None:
+        """No daemon announced: choosing loom lands on the manual form."""
+        with patch(_BROWSE, return_value=[]):
+            menu = await hass.config_entries.flow.async_init(
+                HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER}
+            )
+            result = await hass.config_entries.flow.async_configure(menu["flow_id"], {"next_step_id": "loom"})
         assert result["type"] == FlowResultType.FORM
-        assert result["step_id"] == "central"
+        assert result["step_id"] == "loom"
 
-    async def test_pending_zeroconf_flow_shows_backend_menu(self, hass: HomeAssistant) -> None:
-        """A daemon discovery flow in progress makes the backend menu appear."""
-        discovery = await hass.config_entries.flow.async_init(
-            HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
-        )
-        assert discovery["step_id"] == "loom_token"
+    async def test_no_evidence_still_shows_backend_menu(self, hass: HomeAssistant) -> None:
+        """Without a daemon or loom entry the menu offers both backends."""
         result = await hass.config_entries.flow.async_init(HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER})
         assert result["type"] == FlowResultType.MENU
         assert set(result["menu_options"]) == {"central", "loom"}
@@ -4362,14 +4347,14 @@ class TestLoomActiveBrowse:
         assert entry.unique_id == "ABC123"
 
     async def test_no_daemons_falls_back_to_manual(self, hass: HomeAssistant) -> None:
-        with patch(_LOOM_RELEVANT, return_value=True), patch(_BROWSE, return_value=[]):
+        with patch(_BROWSE, return_value=[]):
             step = await self._init_loom(hass)
         assert step["type"] == FlowResultType.FORM
         assert step["step_id"] == "loom"
 
     async def test_pick_manual_shows_manual_form(self, hass: HomeAssistant) -> None:
         daemons = [_loom_daemon("h1", 8080, "D1"), _loom_daemon("h2", 8081, "D2")]
-        with patch(_LOOM_RELEVANT, return_value=True), patch(_BROWSE, return_value=daemons):
+        with patch(_BROWSE, return_value=daemons):
             pick = await self._init_loom(hass)
             assert pick["step_id"] == "loom_pick"
             manual = await hass.config_entries.flow.async_configure(
@@ -4379,23 +4364,16 @@ class TestLoomActiveBrowse:
         assert manual["step_id"] == "loom"
 
     async def test_single_daemon_auto_selects_to_token(self, hass: HomeAssistant) -> None:
-        with patch(_LOOM_RELEVANT, return_value=True), patch(_BROWSE, return_value=[_loom_daemon("h1", 8080, "D1")]):
+        with patch(_BROWSE, return_value=[_loom_daemon("h1", 8080, "D1")]):
             step = await self._init_loom(hass)
         assert step["type"] == FlowResultType.FORM
         assert step["step_id"] == "loom_token"
 
     async def _init_loom(self, hass: HomeAssistant) -> dict:
-        """Reach the loom step via the backend menu.
-
-        The gate itself is covered by :class:`TestLoomBackendGate`; here it
-        is forced open so these tests stay focused on the loom path.
-        """
-        with patch(_LOOM_RELEVANT, return_value=True):
-            result = await hass.config_entries.flow.async_init(
-                HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER}
-            )
-            assert result["type"] == FlowResultType.MENU
-            return await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "loom"})
+        """Reach the loom step via the backend menu (always shown, see :class:`TestLoomBackendMenu`)."""
+        result = await hass.config_entries.flow.async_init(HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER})
+        assert result["type"] == FlowResultType.MENU
+        return await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "loom"})
 
     async def _submit_manual(
         self,
@@ -4470,7 +4448,6 @@ class TestLoomPairing:
         daemon = _loom_daemon("daemon.local", 8119, "Loom")
         with (
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
-            patch(_LOOM_RELEVANT, return_value=True),
             patch(_BROWSE, return_value=[daemon]),
             patch(_START_PAIRING, AsyncMock(return_value=session)),
             patch(_LOOM_LIST, return_value=ccus) as loom_list,
@@ -4546,7 +4523,7 @@ class TestLoomPairing:
 
     async def _init_manual_loom(self, hass: HomeAssistant, connection: dict[str, Any]) -> dict:
         """Submit the manual connection step and return the credentials step that follows."""
-        with patch(_LOOM_RELEVANT, return_value=True), patch(_BROWSE, return_value=[]):
+        with patch(_BROWSE, return_value=[]):
             result = await hass.config_entries.flow.async_init(
                 HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER}
             )
@@ -4884,7 +4861,6 @@ class TestLoomBoxIngress:
             CONF_VERIFY_TLS: True,
         }
         with (
-            patch(_LOOM_RELEVANT, return_value=True),
             patch(_BROWSE, return_value=[]),
             patch(_LOOM_LIST, return_value=_BOX_CCUS) as loom_list,
             patch("custom_components.homematicip_local.config_flow.ControlConfig") as control_config,
@@ -5040,6 +5016,29 @@ class TestLoomDiscoveredOffer:
         assert loom_list.await_args.kwargs["box"] == _BOX
         assert done["result"].data[CONF_LOOM_BOX_TOKEN] == _BOX_TOKEN
 
+    async def test_daemon_answering_only_plain_keeps_http(self, hass: HomeAssistant) -> None:
+        """HTTPS is tried first; a daemon that answers only in plain is used in plain."""
+        plain = _daemon_probe(kind="standalone", paths=frozenset({"bearer", "pairing"}))
+        probe = AsyncMock(side_effect=_probe_by_scheme({("daemon", False): plain}))
+        with (
+            patch(_PROBE, probe),
+            patch(_LOOM_LIST, return_value=_BOX_CCUS),
+            patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
+        ):
+            form = await self._init(hass, _STANDALONE_TXT)
+            done = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            await hass.async_block_till_done()
+        assert _probe_calls(probe) == [("daemon", 8080, True), ("daemon", 8080, False)]
+        assert done["result"].data[CONF_TLS] is False
+
+    async def test_daemon_not_on_a_box_never_probes_the_box_path(self, hass: HomeAssistant) -> None:
+        """Off a box, a redirect on the host's port 80 would read as a box gate: the box path is not asked."""
+        with patch(_PROBE, AsyncMock(side_effect=_probe_unreachable())) as probe:
+            form = await self._init(hass, _STANDALONE_TXT)
+        assert _probe_calls(probe) == [("daemon", 8080, True), ("daemon", 8080, False)]
+        # The record's self-description stands in: token and pairing, no box.
+        assert CONF_LOOM_BOX_TOKEN not in _schema_keys(form)
+
     async def test_direct_form_creates_a_direct_entry(self, hass: HomeAssistant) -> None:
         """End to end: the daemon token lands in the entry, no box token beside it."""
         probe = _daemon_probe(kind="standalone", paths=frozenset({"bearer", "pairing"}))
@@ -5057,20 +5056,39 @@ class TestLoomDiscoveredOffer:
         assert data[CONF_LOOM_TOKEN] == "tok"
         assert CONF_LOOM_BOX_TOKEN not in data
 
+    async def test_lite_box_answering_https_makes_the_entry_use_https(self, hass: HomeAssistant) -> None:
+        """A record saying tls=0 does not keep the box hop in plain HTTP when the box serves HTTPS."""
+        probe = AsyncMock(side_effect=_probe_by_scheme({("box", True): _box_gate_probe()}))
+        with (
+            patch(_PROBE, probe),
+            patch(_LOOM_LIST, return_value=_BOX_CCUS) as loom_list,
+            patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
+        ):
+            form = await self._init(hass, _LITE_TXT)
+            assert _schema_keys(form) == {CONF_LOOM_BOX_TOKEN, CONF_ENABLE_SUB_DEVICES}
+            done = await hass.config_entries.flow.async_configure(form["flow_id"], {**_BOX})
+            await hass.async_block_till_done()
+        assert _probe_calls(probe) == [("daemon", 8080, True), ("daemon", 8080, False), ("box", 443, True)]
+        assert loom_list.await_args.kwargs["tls"] is True
+        assert done["type"] == FlowResultType.CREATE_ENTRY
+        assert done["result"].data[CONF_TLS] is True
+
     async def test_lite_record_with_unreachable_daemon_shows_box_only(self, hass: HomeAssistant) -> None:
         """On a lite box the daemon's port is closed: the record's hint decides, and it says box."""
         with patch(_PROBE, AsyncMock(side_effect=_probe_unreachable())) as probe:
             form = await self._init(hass, _LITE_TXT)
         assert form["step_id"] == "loom_token"
         assert _schema_keys(form) == {CONF_LOOM_BOX_TOKEN, CONF_ENABLE_SUB_DEVICES}
-        # The probe asked the daemon at the announced endpoint and base path.
-        assert probe.await_args.kwargs == {
-            "host": "192.168.1.50",
-            "port": 8080,
-            "tls": False,
-            "verify_tls": True,
-            "base_path": "/api/v1",
-        }
+        # The daemon at the announced endpoint, then the box's web server,
+        # each over HTTPS first; the certificate check stays on throughout.
+        assert _probe_calls(probe) == [
+            ("daemon", 8080, True),
+            ("daemon", 8080, False),
+            ("box", 443, True),
+            ("box", 80, False),
+        ]
+        assert {c.kwargs["host"] for c in probe.await_args_list} == {"192.168.1.50"}
+        assert {c.kwargs["verify_tls"] for c in probe.await_args_list} == {True}
 
     async def test_no_supported_login_shows_the_error_instead_of_fields(self, hass: HomeAssistant) -> None:
         probe = _daemon_probe(kind="standalone", paths=frozenset({"oidc"}))
@@ -5103,7 +5121,6 @@ class TestLoomDiscoveredOffer:
         lite = {**_loom_daemon("h2", 8081, "D2"), CONF_LOOM_DEPLOY: "lite-addon"}
         daemons = [_loom_daemon("h1", 8080, "D1"), lite]
         with (
-            patch(_LOOM_RELEVANT, return_value=True),
             patch(_BROWSE, return_value=daemons),
             patch(_PROBE, AsyncMock(side_effect=_probe_unreachable())) as probe,
         ):
@@ -5121,6 +5138,12 @@ class TestLoomDiscoveredOffer:
         with patch(_PROBE, AsyncMock(return_value=probe)):
             form = await self._init(hass, _LITE_TXT)
         assert _schema_keys(form) == {CONF_LOOM_TOKEN, CONF_ENABLE_SUB_DEVICES}
+
+    async def test_record_announcing_tls_is_never_probed_in_plain(self, hass: HomeAssistant) -> None:
+        """tls=1 binds: nothing answering over HTTPS does not lead to a plain probe."""
+        with patch(_PROBE, AsyncMock(side_effect=_probe_unreachable())) as probe:
+            await self._init(hass, {**_LITE_TXT, "tls": "1"})
+        assert _probe_calls(probe) == [("daemon", 8080, True), ("box", 443, True)]
 
     async def test_standalone_record_and_probe_show_direct_fields(self, hass: HomeAssistant) -> None:
         probe = _daemon_probe(kind="standalone", paths=frozenset({"bearer", "pairing"}))
@@ -5161,19 +5184,27 @@ class TestLoomManualOffer:
         assert result["errors"] == {"base": "loom_box_pairing_off"}
         assert _schema_keys(result) == {CONF_LOOM_BOX_TOKEN}
 
-    @pytest.mark.parametrize(("tls", "box_port"), [(True, 443), (False, 80)], ids=["https", "http"])
-    async def test_box_path_probe_asks_the_box_web_server(self, hass: HomeAssistant, tls: bool, box_port: int) -> None:
-        """The box-path probe goes to the box's web server port for the TLS flag, never the daemon port."""
-        probe = AsyncMock(side_effect=_probe_by_path(direct=_probe_unreachable(), box=_box_gate_probe()))
+    @pytest.mark.parametrize(
+        ("tls", "box_answers", "box_calls"),
+        [
+            (True, {("box", True): None}, [(443, True)]),
+            (False, {("box", True): None}, [(443, True)]),
+            (False, {("box", False): None}, [(443, True), (80, False)]),
+        ],
+        ids=["switch-on", "switch-off-box-https", "switch-off-box-http-only"],
+    )
+    async def test_box_path_probe_asks_the_box_web_server(
+        self, hass: HomeAssistant, tls: bool, box_answers: dict[tuple[str, bool], Any], box_calls: list[Any]
+    ) -> None:
+        """The box path goes to the box's web server (443, then 80 unless TLS is required), never the daemon port."""
+        probe = AsyncMock(side_effect=_probe_by_scheme(dict.fromkeys(box_answers, _box_gate_probe())))
         connection = {CONF_INSTANCE_NAME: "Box Loom", CONF_HOST: "box.local", CONF_TLS: tls, CONF_VERIFY_TLS: tls}
         with patch(_PROBE, probe):
             creds = await self._submit_connection(hass, connection)
         assert creds["step_id"] == "loom_credentials"
         assert _schema_keys(creds) == {CONF_LOOM_BOX_TOKEN}
-        box_calls = [call.kwargs for call in probe.await_args_list if call.kwargs["base_path"] != "/api/v1"]
-        assert box_calls == [
-            {"host": "box.local", "port": box_port, "tls": tls, "verify_tls": tls, "base_path": "/addons/loom/api/v1"}
-        ]
+        assert [(port, use_tls) for path, port, use_tls in _probe_calls(probe) if path == "box"] == box_calls
+        assert {c.kwargs["verify_tls"] for c in probe.await_args_list} == {tls}
 
     async def test_connection_step_has_no_credential_fields(self, hass: HomeAssistant) -> None:
         connection = {
@@ -5200,7 +5231,8 @@ class TestLoomManualOffer:
 
     async def test_direct_daemon_offers_its_token_and_creates_a_direct_entry(self, hass: HomeAssistant) -> None:
         """End to end on the direct path: the daemon's answer decides, the entry holds the daemon token."""
-        probe = AsyncMock(return_value=_daemon_probe(kind="standalone", paths=frozenset({"bearer"})))
+        plain = _daemon_probe(kind="standalone", paths=frozenset({"bearer"}))
+        probe = AsyncMock(side_effect=_probe_by_scheme({("daemon", False): plain}))
         with (
             patch(_PROBE, probe),
             patch(_LOOM_LIST, return_value=_BOX_CCUS) as loom_list,
@@ -5212,9 +5244,11 @@ class TestLoomManualOffer:
             assert _schema_keys(creds) == {CONF_LOOM_TOKEN}
             done = await hass.config_entries.flow.async_configure(creds["flow_id"], {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
-        # The daemon was asked at the entered endpoint (the box path runs beside it).
+        # The daemon was asked at the entered endpoint, HTTPS first (the box path runs beside it).
+        probe.assert_any_await(host="daemon.local", port=8080, tls=True, verify_tls=False, base_path="/api/v1")
         probe.assert_any_await(host="daemon.local", port=8080, tls=False, verify_tls=False, base_path="/api/v1")
         assert done["type"] == FlowResultType.CREATE_ENTRY
+        assert done["result"].data[CONF_TLS] is False
         assert loom_list.await_args.kwargs["box"] == {}
         data = done["result"].data
         assert data[CONF_INSTANCE_NAME] == "Manual Loom"
@@ -5234,13 +5268,16 @@ class TestLoomManualOffer:
         loom_list.assert_not_called()
 
     async def test_nothing_answers_shows_cannot_connect_on_the_connection_step(self, hass: HomeAssistant) -> None:
-        probe = AsyncMock(side_effect=[_probe_unreachable(), _probe_unreachable()])
+        probe = AsyncMock(side_effect=_probe_by_scheme({}))
         with patch(_PROBE, probe):
             result = await self._submit_connection(hass, _MANUAL_CONNECTION)
         assert result["type"] == FlowResultType.FORM
         assert result["step_id"] == "loom"
         assert result["errors"] == {"base": "cannot_connect"}
-        assert probe.await_count == 2
+        # Both paths, each over HTTPS and then plain (the switch is off).
+        assert sorted(_probe_calls(probe)) == sorted(
+            [("daemon", 8080, True), ("daemon", 8080, False), ("box", 443, True), ("box", 80, False)]
+        )
 
     async def test_pairing_is_offered_only_when_the_daemon_offers_it(self, hass: HomeAssistant) -> None:
         """A daemon that only pairs gets the pairing switch alone, and the paired token lands in the entry."""
@@ -5273,6 +5310,15 @@ class TestLoomManualOffer:
         assert result["type"] == FlowResultType.FORM
         assert result["step_id"] == "loom"
         assert result["errors"] == {"base": "cannot_connect"}
+
+    async def test_switch_on_never_probes_in_plain(self, hass: HomeAssistant) -> None:
+        """With the TLS switch on, nothing answering over HTTPS ends in cannot_connect, not a plain probe."""
+        probe = AsyncMock(side_effect=_probe_by_scheme({("box", False): _box_gate_probe()}))
+        connection = {CONF_INSTANCE_NAME: "Box Loom", CONF_HOST: "box.local", CONF_TLS: True, CONF_VERIFY_TLS: True}
+        with patch(_PROBE, probe):
+            result = await self._submit_connection(hass, connection)
+        assert result["errors"] == {"base": "cannot_connect"}
+        assert all(use_tls for _path, _port, use_tls in _probe_calls(probe))
 
     async def test_token_only_daemon_offers_no_pairing(self, hass: HomeAssistant) -> None:
         probe = AsyncMock(return_value=_daemon_probe(kind="ha-addon", paths=frozenset({"bearer", "ha_ingress"})))
@@ -5322,7 +5368,7 @@ class TestLoomManualOffer:
         assert CONF_LOOM_BOX not in data
 
     async def _open(self, hass: HomeAssistant) -> dict:
-        with patch(_LOOM_RELEVANT, return_value=True), patch(_BROWSE, return_value=[]):
+        with patch(_BROWSE, return_value=[]):
             menu = await hass.config_entries.flow.async_init(
                 HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER}
             )
@@ -5357,6 +5403,30 @@ def _probe_by_path(*, direct: Any, box: Any, direct_delay: float = 0.0) -> Any:
         return outcome
 
     return answer
+
+
+def _probe_by_scheme(answers: dict[tuple[str, bool], Any]) -> Any:
+    """Return a probe stand-in that answers per path (``"daemon"`` / ``"box"``) and scheme (TLS or not).
+
+    A pair without an answer is unreachable; an exception instance as answer is raised.
+    """
+
+    async def answer(**kwargs: Any) -> Any:
+        path = "box" if kwargs["base_path"] == _BOX_PROBE_BASE_PATH else "daemon"
+        outcome = answers.get((path, kwargs["tls"]), _probe_unreachable())
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    return answer
+
+
+def _probe_calls(probe: AsyncMock) -> list[tuple[str, int | None, bool]]:
+    """Return (path, port, tls) of every probe call, in order."""
+    return [
+        ("box" if c.kwargs["base_path"] == _BOX_PROBE_BASE_PATH else "daemon", c.kwargs["port"], c.kwargs["tls"])
+        for c in probe.await_args_list
+    ]
 
 
 def _direct_loom_entry(**extra: Any) -> MockConfigEntry:
@@ -5566,3 +5636,203 @@ class TestLoomReconfigure:
         assert result["step_id"] == "reconfigure_loom"
         assert result["errors"] == {"base": "invalid_config"}
         assert entry.data[CONF_HOST] == const.HOST
+
+
+_VALIDATE = "custom_components.homematicip_local.config_flow._async_validate_config_and_get_system_information"
+_OLD_SERIAL = "3014F711A0001234"
+_NEW_SERIAL = "3014F711B0009999"
+
+
+def _system_information(serial: str | None) -> SystemInformation:
+    return SystemInformation(available_interfaces=[], auth_enabled=False, https_redirect_enabled=False, serial=serial)
+
+
+class TestMoveToNewHardware:
+    """An entry follows its system to hardware with another serial (#1427)."""
+
+    @staticmethod
+    def _ccu_entry(hass: HomeAssistant, unique_id: str = _OLD_SERIAL) -> MockConfigEntry:
+        entry = MockConfigEntry(
+            domain=HMIP_DOMAIN,
+            unique_id=unique_id,
+            version=DomainConfigFlow.VERSION,
+            data={
+                CONF_INSTANCE_NAME: const.INSTANCE_NAME,
+                CONF_HOST: const.HOST,
+                CONF_USERNAME: const.USERNAME,
+                CONF_PASSWORD: const.PASSWORD,
+                CONF_TLS: False,
+                CONF_VERIFY_TLS: False,
+                CONF_INTERFACE: {Interface.HMIP_RF: {CONF_PORT: IF_HMIP_RF_PORT}},
+                CONST_ADVANCED_CONFIG: {},
+            },
+        )
+        entry.add_to_hass(hass)
+        return entry
+
+    @staticmethod
+    async def _reconfigure_to(hass: HomeAssistant, entry: MockConfigEntry, serial: str | None) -> dict:
+        """Run the direct-CCU reconfigure to a system that reports ``serial``."""
+        result = await hass.config_entries.flow.async_init(
+            HMIP_DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_HOST: "new-ccu.local", CONF_USERNAME: const.USERNAME, CONF_PASSWORD: const.PASSWORD},
+        )
+        with patch(_VALIDATE, return_value=_system_information(serial)):
+            return await hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                {
+                    CONF_TLS: False,
+                    CONF_VERIFY_TLS: False,
+                    CONF_ENABLE_HMIP_RF: True,
+                    CONF_ENABLE_BIDCOS_RF: False,
+                    CONF_ENABLE_VIRTUAL_DEVICES: False,
+                    CONF_ENABLE_BIDCOS_WIRED: False,
+                    CONF_ENABLE_CCU_JACK: False,
+                    CONF_ENABLE_CUXD: False,
+                },
+            )
+
+    async def test_announced_anchor_at_a_new_address_asks_to_move(self, hass: HomeAssistant) -> None:
+        """The anchor identifies the entry's daemon at a new address, which needs confirmation like a serial."""
+        MockConfigEntry(
+            domain=HMIP_DOMAIN,
+            unique_id=_OLD_SERIAL,
+            version=DomainConfigFlow.VERSION,
+            data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "old.local", CONF_LOOM_PORT: 9999},
+        ).add_to_hass(hass)
+        info = _loom_zeroconf_info(properties={"instance": "Loom", "ccus": _NEW_SERIAL, "keys": _OLD_SERIAL})
+        result = await hass.config_entries.flow.async_init(
+            HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=info
+        )
+        assert result["type"] == FlowResultType.FORM
+        assert result["step_id"] == "loom_move"
+
+    async def test_announced_anchor_recognises_the_configured_daemon(self, hass: HomeAssistant) -> None:
+        """A loom entry keyed on the anchor is found by the TXT ``keys``, not offered again as a new CCU."""
+        MockConfigEntry(
+            domain=HMIP_DOMAIN,
+            unique_id=_OLD_SERIAL,
+            version=DomainConfigFlow.VERSION,
+            data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "192.168.1.50", CONF_LOOM_PORT: 8080},
+        ).add_to_hass(hass)
+        info = _loom_zeroconf_info(properties={"instance": "Loom", "ccus": _NEW_SERIAL, "keys": _OLD_SERIAL})
+        result = await hass.config_entries.flow.async_init(
+            HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=info
+        )
+        assert result["type"] == FlowResultType.ABORT
+        assert result["reason"] == "already_configured"
+
+    async def test_another_serial_asks_before_moving(self, hass: HomeAssistant) -> None:
+        """Reaching another serial shows the move confirmation; nothing changes before it."""
+        entry = self._ccu_entry(hass)
+        result = await self._reconfigure_to(hass, entry, _NEW_SERIAL)
+        assert result["type"] == FlowResultType.FORM
+        assert result["step_id"] == "reconfigure_move"
+        assert result["description_placeholders"]["old_serial"] == _OLD_SERIAL
+        assert result["description_placeholders"]["new_serial"] == _NEW_SERIAL
+        assert entry.unique_id == _OLD_SERIAL
+        assert entry.data[CONF_HOST] == const.HOST
+
+    async def test_confirmed_move_rekeys_the_hub_and_the_entry(self, hass: HomeAssistant) -> None:
+        """Confirming rewrites the hub keys onto the new serial, then the unique_id and the connection."""
+        from homeassistant.helpers import entity_registry as er
+
+        entry = self._ccu_entry(hass)
+        registry = er.async_get(hass)
+        sysvar = registry.async_get_or_create(
+            domain="sensor", platform=HMIP_DOMAIN, unique_id=f"{HMIP_DOMAIN}_11a0001234_sysvar_x", config_entry=entry
+        )
+        device = registry.async_get_or_create(
+            domain="switch", platform=HMIP_DOMAIN, unique_id=f"{HMIP_DOMAIN}_0008dd8997b338_1_state", config_entry=entry
+        )
+        confirm = await self._reconfigure_to(hass, entry, _NEW_SERIAL)
+        with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+            result = await hass.config_entries.flow.async_configure(confirm["flow_id"], {})
+        assert result["type"] == FlowResultType.ABORT
+        assert result["reason"] == "reconfigure_moved"
+        assert entry.unique_id == _NEW_SERIAL
+        assert entry.data[CONF_HOST] == "new-ccu.local"
+        assert registry.async_get(sysvar.entity_id).unique_id == f"{HMIP_DOMAIN}_11b0009999_sysvar_x"
+        # Device keys carry no central slot and stay as they are.
+        assert registry.async_get(device.entity_id).unique_id == f"{HMIP_DOMAIN}_0008dd8997b338_1_state"
+        reload.assert_called_once_with(entry.entry_id)
+
+    async def test_loom_central_with_the_entry_on_its_live_serial_switches_in_place(self, hass: HomeAssistant) -> None:
+        """An entry already moved to the live serial (reconfigure) is found when the daemon still reports the old anchor."""
+        entry = self._ccu_entry(hass, unique_id=_NEW_SERIAL)
+        ccus = [
+            {"name": "Home", "serial": _NEW_SERIAL, "key_serial": _OLD_SERIAL, "host": "ccu.local", "available": True}
+        ]
+        with patch(_LOOM_LIST, return_value=ccus), patch.object(hass.config_entries, "async_schedule_reload"):
+            init = await hass.config_entries.flow.async_init(
+                HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
+            )
+            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+        assert result["reason"] == "backend_switched"
+        assert entry.unique_id == _NEW_SERIAL
+        assert len(hass.config_entries.async_entries(HMIP_DOMAIN)) == 1
+
+    async def test_loom_central_with_the_entry_serial_as_anchor_switches_in_place(self, hass: HomeAssistant) -> None:
+        """A CCU moved to openccu-lite keeps its old serial as key anchor: the CCU entry is switched, not duplicated."""
+        entry = self._ccu_entry(hass)
+        ccus = [
+            {
+                "name": "Home",
+                "serial": _NEW_SERIAL,
+                "key_serial": _OLD_SERIAL,
+                "host": "box.local",
+                "model": "openccu-lite",
+                "available": True,
+            }
+        ]
+        with patch(_LOOM_LIST, return_value=ccus), patch.object(hass.config_entries, "async_schedule_reload"):
+            init = await hass.config_entries.flow.async_init(
+                HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
+            )
+            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+        assert result["type"] == FlowResultType.ABORT
+        assert result["reason"] == "backend_switched"
+        assert entry.unique_id == _OLD_SERIAL
+        assert entry.data[CONF_BACKEND] == BACKEND_LOOM
+        assert len(hass.config_entries.async_entries(HMIP_DOMAIN)) == 1
+
+    async def test_new_loom_entry_without_an_anchor_entry_keys_on_the_live_serial(self, hass: HomeAssistant) -> None:
+        """No entry carries the anchor: the new entry keys on the live serial, like the direct setup and SSDP."""
+        ccus = [
+            {"name": "Home", "serial": _NEW_SERIAL, "key_serial": _OLD_SERIAL, "host": "box.local", "available": True}
+        ]
+        with (
+            patch(_LOOM_LIST, return_value=ccus),
+            patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
+        ):
+            init = await hass.config_entries.flow.async_init(
+                HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
+            )
+            done = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            await hass.async_block_till_done()
+        assert done["type"] == FlowResultType.CREATE_ENTRY
+        assert done["result"].unique_id == _NEW_SERIAL
+
+    @pytest.mark.parametrize("serial", [_OLD_SERIAL.lower(), None, "unknown", "CUxD_SN0815"])
+    async def test_same_or_unidentified_serial_saves_without_asking(
+        self, hass: HomeAssistant, serial: str | None
+    ) -> None:
+        """The entry's own serial, or one that names no system, is no move."""
+        entry = self._ccu_entry(hass)
+        with patch.object(hass.config_entries, "async_schedule_reload"):
+            result = await self._reconfigure_to(hass, entry, serial)
+        assert result["type"] == FlowResultType.ABORT
+        assert result["reason"] == "reconfigure_successful"
+        assert entry.unique_id == _OLD_SERIAL
+
+    async def test_serial_of_another_entry_is_refused(self, hass: HomeAssistant) -> None:
+        """A system another entry already carries is not taken over."""
+        entry = self._ccu_entry(hass)
+        self._ccu_entry(hass, unique_id=_NEW_SERIAL)
+        result = await self._reconfigure_to(hass, entry, _NEW_SERIAL)
+        assert result["type"] == FlowResultType.ABORT
+        assert result["reason"] == "already_configured"
+        assert entry.unique_id == _OLD_SERIAL

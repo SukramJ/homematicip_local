@@ -8,7 +8,8 @@
       "reconfigure_failed": "Could not find the configuration entry to reconfigure",
       "reconfigure_successful": "Connection settings updated successfully",
       "invalid_discovery_info": "Incomplete discovery information.",
-      "backend_switched": "Backend switched for the already configured CCU. The existing entry keeps its settings, entities and history."
+      "backend_switched": "Backend switched for the already configured CCU. The existing entry keeps its settings, entities and history.",
+      "reconfigure_moved": "Moved to the new hardware. The entry reloads with the new serial."
     },
     "error": {
       "cannot_connect": "Cannot connect to CCU [{invalid_items}]. Please verify: 1) The hostname/IP address is correct, 2) The CCU is powered on and reachable, 3) No firewall is blocking the connection.",
@@ -321,6 +322,10 @@
           "loom_box_token": "The openccu-lite box API token this entry connects with (scope addon:openccu-loom or Full access, from the box's token page). Paste a new one to replace it; left empty, the stored token stays.",
           "tls": "Only when the daemon serves HTTPS (a certificate is configured in its north.rest.tls settings). Out of the box the daemon serves plain HTTP on 8119; with TLS on against it the connection fails. Through an openccu-lite box, TLS refers to the box's web server instead."
         }
+      },
+      "reconfigure_move": {
+        "title": "Move to new hardware?",
+        "description": "The connection reaches a CCU with the serial {new_serial}, but the entry {name} belongs to the CCU with the serial {old_serial}.\n\nIf this is the same installation on new hardware (for example after restoring a backup), confirm to move the entry there. Devices, entities, history, areas and automations stay; system variables, programs and the other hub entities keep their entity IDs and are re-keyed onto the new serial. If this is a different CCU, close this dialog and set it up as a new entry instead."
       }
     }
   },

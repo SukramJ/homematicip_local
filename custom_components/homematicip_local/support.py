@@ -93,13 +93,17 @@ _EVENT_GROUP_PREFIX: Final = "event_group_"
 # central-id slot and the infix: ``<central-id>_calculated_<infix>...``. Device-anchored
 # calculated DPs are spelled ``calculated_<serial>_...`` (no central-id slot) instead.
 _CALCULATED_MARKER: Final = "calculated_"
+# CUxD addresses (``CUX`` + seven digits) repeat verbatim on every CCU, so aiohomematic
+# puts the central id in front of their keys like it does for the hub
+# (``generate_unique_id``): ``<central-id>_[calculated_]cux<7 digits>_...``.
+_CUXD_INFIX: Final = re.compile(r"cux\d{7}(?:_|$)")
 
 
 def realign_hub_unique_id(unique_id: str, *, central_id: str) -> str | None:
     """Rewrite the central-id slot of a hub / virtual-remote ``unique_id`` onto ``central_id``.
 
-    Hub / install-mode / program / sysvar / internal (``INT000*``) and
-    virtual-remote entities carry a ``<central-id>_`` slot; the matching
+    Hub / install-mode / program / sysvar / internal (``INT000*``), virtual-remote
+    and CUxD entities carry a ``<central-id>_`` slot; the matching
     virtual-remote event groups carry it after their ``event_group_<type>_``
     prefix. This rewrites whatever value currently fills that slot onto
     ``central_id``, independent of the old value, so a registry inherited from any
@@ -130,14 +134,17 @@ def realign_hub_unique_id(unique_id: str, *, central_id: str) -> str | None:
     # between the central-id slot and the infix (<central-id>_calculated_<infix>...);
     # device-anchored calculated DPs (``calculated_<serial>_...``) have no central-id
     # slot and fall through untouched.
-    _slot, sep, rest = key.partition("_")
+    slot, sep, rest = key.partition("_")
     if not sep:
         return None
     marker = ""
     if rest.startswith(_CALCULATED_MARKER):
         marker = _CALCULATED_MARKER
         rest = rest[len(_CALCULATED_MARKER) :]
-    if not rest.startswith(_HUB_KEY_INFIXES):
+    # A CUxD key before its scoping (``[calculated_]cux…``) has no slot yet: its
+    # first token is the address or the marker, and the CUxD migration scopes it.
+    is_cuxd = f"{slot}_" != _CALCULATED_MARKER and _CUXD_INFIX.match(rest) is not None
+    if not (rest.startswith(_HUB_KEY_INFIXES) or is_cuxd):
         return None
     rebuilt = f"{prefix}{central_id}_{marker}{rest}"
     return rebuilt if rebuilt != unique_id else None

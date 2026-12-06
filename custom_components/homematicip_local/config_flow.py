@@ -28,6 +28,7 @@ from aiohomematic.const import (
     DEFAULT_TLS,
     DEFAULT_UN_IGNORES,
     DEFAULT_USE_GROUP_CHANNEL_FOR_COVER_STATE,
+    DUMMY_SERIAL,
     DescriptionMarker,
     Interface,
     OptionalSettings,
@@ -37,14 +38,7 @@ from aiohomematic.const import (
     is_interface_default_port,
 )
 from aiohomematic.exceptions import AuthFailure, BaseHomematicException, NoConnectionException, ValidationException
-from homeassistant.config_entries import (
-    SOURCE_ZEROCONF,
-    ConfigEntry,
-    ConfigEntryState,
-    ConfigFlow,
-    ConfigFlowResult,
-    OptionsFlow,
-)
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PASSWORD, CONF_PATH, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
@@ -126,6 +120,8 @@ from .control_unit import ControlConfig, ControlUnit, loom_box_kwargs, validate_
 from .support import InvalidConfig
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from openccu_loom_client import DiscoveredDaemon
 
 # Step indicator constants for config flow
@@ -541,6 +537,38 @@ async def _async_probe_loom_offer(
     if probe.reached is ProbeOutcome.BOX_GATE:
         return loom_login_offer(deployment_kind=None, login_paths=frozenset(), box_gate=True)
     return loom_login_offer(deployment_kind=probe.deployment_kind, login_paths=probe.login_paths, box_gate=False)
+
+
+async def _async_probe_loom_offer_tls_first(
+    *, host: str, port_for: Callable[[bool], int | None], tls_required: bool, verify_tls: bool, base_path: str
+) -> tuple[LoomLoginOffer, bool]:
+    """
+    Probe over HTTPS first and fall back to plain HTTP; return the offer and whether TLS answered.
+
+    ``port_for`` maps the scheme to the port to ask: a daemon keeps its port
+    for both, an openccu-lite box's web server moves between 443 and 80. A
+    daemon that announces TLS, or a user who asked for it, is never probed in
+    plain: ``tls_required`` turns the fallback off. The certificate check
+    stays as ``verify_tls`` has it — the probe is never repeated without it;
+    a certificate it rejects counts as no HTTPS answer, like an unreachable
+    port.
+    """
+    from openccu_loom_client.exceptions import BaseLoomException  # noqa: PLC0415
+
+    try:
+        offer = await _async_probe_loom_offer(
+            host=host, port=port_for(True), tls=True, verify_tls=verify_tls, base_path=base_path
+        )
+    except BaseLoomException as exc:
+        if tls_required:
+            raise
+        _LOGGER.debug("Loom probe of %s over HTTPS failed, trying HTTP: %s", host, exc)
+    else:
+        return offer, True
+    offer = await _async_probe_loom_offer(
+        host=host, port=port_for(False), tls=False, verify_tls=verify_tls, base_path=base_path
+    )
+    return offer, False
 
 
 def _loom_box_probe_base_path() -> str:
@@ -1127,6 +1155,8 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         # daemons name the entry after the selected CCU instead.
         self._loom_instance_name: str | None = None
         self._loom_ccus: list[dict[str, Any]] = []
+        # The serial a direct-CCU reconfiguration reached when it is not the entry's.
+        self._move_serial: str | None = None
         self._loom_discovered_daemons: list[dict[str, Any]] = []
         self._loom_skip_browse: bool = False
         # openccu-lite box token as entry data; empty for a direct daemon.
@@ -2039,13 +2069,11 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
 
             # User didn't request custom ports - validate with defaults
             try:
-                await _async_validate_config_and_get_system_information(
+                system_information = await _async_validate_config_and_get_system_information(
                     hass=self.hass, data=self.data, entry_id=entry.entry_id
                 )
                 # Validation successful - finish reconfiguration
-                return self._async_update_reload_and_abort_entry(
-                    entry=entry, data=self.data, reason="reconfigure_successful"
-                )
+                return await self._async_finish_ccu_reconfigure(entry=entry, system_information=system_information)
             except AuthFailure:
                 # Auth errors should go back to reconfigure step
                 _LOGGER.debug("Reconfigure: Authentication failed, returning to reconfigure step")
@@ -2097,6 +2125,42 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders=description_placeholders,
         )
 
+    async def async_step_reconfigure_move(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
+        """Confirm moving a CCU entry onto a system with another serial (new hardware).
+
+        The reconfigured connection reached a CCU whose serial is not the
+        entry's. Confirming keeps the entry — entities, history, areas and
+        automations — and moves it there: the central-id slot of every hub,
+        program, system-variable and virtual-remote key is rewritten onto the
+        new serial, the entry's unique_id follows, and the entry reloads.
+        """
+        entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
+        if entry is None or self._move_serial is None:
+            return self.async_abort(reason="reconfigure_failed")
+        new_serial = self._move_serial
+        if user_input is not None:
+            from . import _async_realign_hub_unique_ids  # noqa: PLC0415
+
+            _LOGGER.warning(
+                "Moving %s to new hardware (%s -> %s); re-anchoring hub entities and reloading",
+                entry.data.get(CONF_INSTANCE_NAME),
+                entry.unique_id,
+                new_serial,
+            )
+            await _async_realign_hub_unique_ids(self.hass, entry, central_id=new_serial[-10:].lower())
+            changed = self.hass.config_entries.async_update_entry(entry, unique_id=new_serial, data=self.data)
+            if not (changed and entry.state is ConfigEntryState.LOADED):
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            return self.async_abort(reason="reconfigure_moved")
+        return self.async_show_form(
+            step_id="reconfigure_move",
+            description_placeholders={
+                CONF_NAME: entry.data.get(CONF_INSTANCE_NAME, ""),
+                "old_serial": entry.unique_id or "",
+                "new_serial": new_serial,
+            },
+        )
+
     async def async_step_reconfigure_port_config(self, port_input: ConfigType | None = None) -> ConfigFlowResult:
         """Handle reconfiguration - port configuration (shown on request or validation error)."""
         entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
@@ -2115,13 +2179,11 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
 
             # Validate configuration with updated ports
             try:
-                await _async_validate_config_and_get_system_information(
+                system_information = await _async_validate_config_and_get_system_information(
                     hass=self.hass, data=self.data, entry_id=entry.entry_id
                 )
                 # Validation successful - finish reconfiguration
-                return self._async_update_reload_and_abort_entry(
-                    entry=entry, data=self.data, reason="reconfigure_successful"
-                )
+                return await self._async_finish_ccu_reconfigure(entry=entry, system_information=system_information)
             except AuthFailure:
                 errors["base"] = "invalid_auth"
                 description_placeholders["invalid_items"] = self.data.get(CONF_HOST, "")
@@ -2185,13 +2247,12 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         """Pick the backend: direct CCU (aiohomematic) or openccu-loom daemon.
 
         Discovery and re-entry that already carry CCU data skip straight
-        to the central step. A fresh user-initiated setup gets the backend
-        menu only when the loom backend is relevant; otherwise it goes
-        straight to the direct-CCU setup.
+        to the central step. A fresh user-initiated setup always gets the
+        backend menu: a daemon that cannot announce itself over mDNS (Home
+        Assistant in a Docker bridge network) must still be reachable
+        through the loom backend's manual form.
         """
         if user_input is not None or self.data.get(CONF_HOST):
-            return await self.async_step_central(user_input=user_input)
-        if not self._loom_is_relevant():
             return await self.async_step_central(user_input=user_input)
         return self.async_show_menu(step_id="user", menu_options=["central", "loom"])
 
@@ -2216,8 +2277,10 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         txt = parse_txt_record(properties=props)
         instance = txt.instance or discovery_info.name.removesuffix(f".{ZEROCONF_TYPE}")
         base_path = txt.path or DEFAULT_LOOM_BASE_PATH
-        # The daemon listener is plain (TLS is terminated upstream), so tls is
-        # advertised as 0; honour the TXT but it is effectively always plain.
+        # ``tls=1`` means the daemon terminates TLS on the announced port and
+        # is binding. ``tls=0`` says nothing about the hop Home Assistant will
+        # use — on an openccu-lite box that is the box's web server, which may
+        # serve HTTPS — so the login-offer probe tries HTTPS first.
         tls = str(props.get("tls", "0")).lower() not in ("0", "", "false")
         loom_entries = [
             entry
@@ -2227,7 +2290,12 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         announced_id = _announced_instance_id(txt_id=txt.instance_id)
         if announced_serials := list(txt.ccus):
             entries_by_serial = {entry.unique_id: entry for entry in loom_entries if entry.unique_id}
-            for entry in (entries_by_serial[s] for s in announced_serials if s in entries_by_serial):
+            # A loom entry is keyed on its central's key anchor, which a central
+            # that moved to new hardware announces in ``keys`` beside its new
+            # live serial — so both lists identify configured centrals.
+            announced_identities = [*announced_serials, *(k for k in txt.keys if k not in announced_serials)]
+            matched = [entries_by_serial[s] for s in announced_identities if s in entries_by_serial]
+            for entry in matched:
                 if entry.data.get(CONF_HOST) == host and entry.data.get(CONF_LOOM_PORT) == port:
                     continue
                 stored_id = entry.data.get(CONF_LOOM_INSTANCE_ID)
@@ -2243,8 +2311,11 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self._async_offer_loom_move(
                     entry=entry, host=host, port=port, instance_id=announced_id, instance=instance
                 )
-            if all(s in entries_by_serial for s in announced_serials):
-                # Every announced CCU is already set up on the loom backend.
+            if len(matched) >= len(announced_serials):
+                # Every announced CCU is already set up on the loom backend. The
+                # record does not pair an anchor with its live serial, so this
+                # counts: each central announces one live serial and at most one
+                # anchor, and an entry carries one of the two as its unique_id.
                 return self.async_abort(
                     reason="already_configured",
                     description_placeholders={"serial": ", ".join(announced_serials)},
@@ -2321,7 +2392,20 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         sub_devices_enabled), so entities and history survive the switch.
         """
         disc = self._loom_discovery
+        # A central that moved to hardware with another serial keeps the serial
+        # it started with as key anchor (daemon api 20.3.0). An entry keyed on
+        # that anchor — the CCU entry of the system before the move — is the one
+        # to switch, and it keeps its unique_id: the loom client fills the
+        # central-id slot of the hub keys from it. Otherwise the entry is keyed on
+        # the live serial, as the direct-CCU setup and SSDP discovery key theirs.
         serial = ccu["serial"]
+        anchor = ccu.get("key_serial")
+        if (
+            anchor
+            and anchor != serial
+            and self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, anchor) is not None
+        ):
+            serial = anchor
         # A concurrent CCU discovery (e.g. SSDP) may hold an in-progress flow
         # with this serial; we have already committed to the loom backend here,
         # so do not abort our own flow. Finishing the flow below auto-aborts
@@ -2379,25 +2463,52 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_discovered_loom_offer(self) -> LoomLoginOffer:
         """Return the login offer for the discovered daemon in ``self._loom_discovery``.
 
-        The daemon's own answer is the authority; when the probe raises — on
-        an openccu-lite box the daemon's port is closed — the mDNS record's
-        self-description stands in for it.
+        The daemon's own answer is the authority; on an openccu-lite box the
+        daemon's port is closed, and the box's web server answers instead —
+        asked only when the record says the daemon runs on a box, since any
+        redirect on another host's port 80 reads as a box gate. Both are asked
+        over HTTPS first, and the scheme that answered becomes the flow's TLS
+        setting. When nothing answers, the mDNS record's self-description
+        stands in.
         """
         from openccu_loom_client.exceptions import BaseLoomException  # noqa: PLC0415
 
         disc = self._loom_discovery
+        host = disc[CONF_HOST]
+        daemon_port = disc.get(CONF_LOOM_PORT)
+        # Same as the discovered path's CCU listing, which leaves the client's
+        # certificate check on.
+        verify_tls = disc.get(CONF_VERIFY_TLS, True)
         try:
-            return await _async_probe_loom_offer(
-                host=disc[CONF_HOST],
-                port=disc.get(CONF_LOOM_PORT),
-                tls=disc[CONF_TLS],
-                # Same as the discovered path's CCU listing, which leaves the
-                # client's certificate check on.
-                verify_tls=disc.get(CONF_VERIFY_TLS, True),
+            offer, disc[CONF_TLS] = await _async_probe_loom_offer_tls_first(
+                host=host,
+                port_for=lambda _tls: daemon_port,
+                tls_required=disc[CONF_TLS],
+                verify_tls=verify_tls,
                 base_path=disc.get(CONF_LOOM_BASE_PATH) or DEFAULT_LOOM_BASE_PATH,
             )
         except BaseLoomException as exc:
-            _LOGGER.debug("Loom probe of %s failed, using its mDNS record: %s", disc[CONF_HOST], exc)
+            _LOGGER.debug("Loom probe of the daemon at %s failed: %s", host, exc)
+        else:
+            return offer
+        if disc.get(CONF_LOOM_DEPLOY) != LOOM_DEPLOY_LITE_ADDON:
+            return loom_login_offer(
+                deployment_kind=disc.get(CONF_LOOM_DEPLOY),
+                login_paths=frozenset(disc.get(CONF_LOOM_LOGIN_PATHS, ())),
+                box_gate=False,
+            )
+        try:
+            offer, disc[CONF_TLS] = await _async_probe_loom_offer_tls_first(
+                host=host,
+                port_for=lambda tls: _loom_box_probe_port(tls=tls),
+                tls_required=disc[CONF_TLS],
+                verify_tls=verify_tls,
+                base_path=_loom_box_probe_base_path(),
+            )
+        except BaseLoomException as exc:
+            _LOGGER.debug("Loom probe of %s failed, using its mDNS record: %s", host, exc)
+        else:
+            return offer
         return loom_login_offer(
             deployment_kind=disc.get(CONF_LOOM_DEPLOY),
             login_paths=frozenset(disc.get(CONF_LOOM_LOGIN_PATHS, ())),
@@ -2415,6 +2526,37 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         # The box token is the only credential behind the box.
         data.pop(CONF_LOOM_TOKEN, None)
         return self._async_update_reload_and_abort_entry(entry=entry, data=data, reason="reauth_successful")
+
+    async def _async_finish_ccu_reconfigure(
+        self, *, entry: ConfigEntry, system_information: SystemInformation | None
+    ) -> ConfigFlowResult:
+        """Save a validated direct-CCU reconfiguration, or ask first when it reached another system.
+
+        A serial that differs from the entry's is a move to new hardware and
+        needs the user's confirmation (:meth:`async_step_reconfigure_move`);
+        a serial another entry already carries is refused. A serial that does
+        not identify a system — none, ``unknown``, or the dummy serial of a
+        CUxD-only answer — is no move.
+        """
+        new_serial = system_information.serial if system_information is not None else None
+        if (
+            not new_serial
+            or not entry.unique_id
+            or new_serial.lower() == "unknown"
+            or new_serial.endswith(f"_{DUMMY_SERIAL}")
+            or new_serial.lower() == entry.unique_id.lower()
+        ):
+            return self._async_update_reload_and_abort_entry(
+                entry=entry, data=self.data, reason="reconfigure_successful"
+            )
+        if any(
+            other.unique_id == new_serial
+            for other in self._async_current_entries(include_ignore=False)
+            if other.entry_id != entry.entry_id
+        ):
+            return self.async_abort(reason="already_configured", description_placeholders={"serial": new_serial})
+        self._move_serial = new_serial
+        return await self.async_step_reconfigure_move()
 
     async def _async_loom_credentials(
         self, *, user_input: ConfigType, box: dict[str, str], offer: LoomLoginOffer
@@ -2443,31 +2585,34 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         """Return the login offer for the manually entered daemon, or ``None`` when nothing answered.
 
         Asks the daemon itself and, at the same time, the box path: the box's
-        web server (443 / 80 for the TLS flag) with its ingress prefix, where
-        an openccu-lite box's gate answers — on a box the daemon's own port
-        is closed. The daemon's own answer wins whenever it gives one; the
-        box path counts only when the daemon's port did not answer.
+        web server (443 / 80) with its ingress prefix, where an openccu-lite
+        box's gate answers — on a box the daemon's own port is closed. The
+        daemon's own answer wins whenever it gives one; the box path counts
+        only when the daemon's port did not answer. Both are asked over HTTPS
+        first; with the TLS switch on, only over HTTPS. The scheme that
+        answered becomes the flow's TLS setting.
         """
         from openccu_loom_client.exceptions import BaseLoomException  # noqa: PLC0415
 
         host = self.data[CONF_HOST]
         tls = self.data[CONF_TLS]
         verify_tls = self.data[CONF_VERIFY_TLS]
+        daemon_port = self.data.get(CONF_LOOM_PORT)
         direct = asyncio.create_task(
-            _async_probe_loom_offer(
+            _async_probe_loom_offer_tls_first(
                 host=host,
-                port=self.data.get(CONF_LOOM_PORT),
-                tls=tls,
+                port_for=lambda _tls: daemon_port,
+                tls_required=tls,
                 verify_tls=verify_tls,
                 base_path=DEFAULT_LOOM_BASE_PATH,
             ),
             name="loom-probe-daemon",
         )
         box_path = asyncio.create_task(
-            _async_probe_loom_offer(
+            _async_probe_loom_offer_tls_first(
                 host=host,
-                port=_loom_box_probe_port(tls=tls),
-                tls=tls,
+                port_for=lambda use_tls: _loom_box_probe_port(tls=use_tls),
+                tls_required=tls,
                 verify_tls=verify_tls,
                 base_path=_loom_box_probe_base_path(),
             ),
@@ -2475,13 +2620,17 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         try:
             try:
-                return await direct
+                offer, self.data[CONF_TLS] = await direct
             except BaseLoomException as exc:
                 _LOGGER.debug("Loom probe of the daemon at %s failed, using the box path: %s", host, exc)
+            else:
+                return offer
             try:
-                return await box_path
+                offer, self.data[CONF_TLS] = await box_path
             except BaseLoomException as exc:
                 _LOGGER.debug("Loom probe through a box at %s failed: %s", host, exc)
+            else:
+                return offer
             return None
         finally:
             # The daemon answered (or the flow went away): the box path's answer is not needed.
@@ -2659,24 +2808,6 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         configured = set(self.data.get(CONF_INTERFACE, {}).keys())
 
         return sorted(configured - detected, key=lambda i: i.value)
-
-    def _loom_is_relevant(self) -> bool:
-        """Return whether the openccu-loom backend should be offered.
-
-        The backend is surfaced only when there is evidence that it is in
-        use: a daemon currently announcing itself via mDNS (a discovery
-        flow is in progress) or an already configured loom entry. Setups
-        without a daemon never see a backend choice.
-        """
-        if any(
-            entry.data.get(CONF_BACKEND) == BACKEND_LOOM for entry in self._async_current_entries(include_ignore=False)
-        ):
-            return True
-        return bool(
-            self.hass.config_entries.flow.async_progress_by_handler(
-                DOMAIN, include_uninitialized=True, match_context={"source": SOURCE_ZEROCONF}
-            )
-        )
 
     def _pair_connection(self) -> dict[str, Any]:
         """Return host/port/tls knobs for the pairing ask, per origin."""

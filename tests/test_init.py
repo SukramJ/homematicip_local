@@ -533,6 +533,50 @@ async def test_cleanup_orphan_entries_skipped_on_loom_backend(
     assert entity_registry.async_get(orphan_disabled.entity_id) is not None
 
 
+async def test_cleanup_orphan_entries_keeps_hub_entities_when_loom_reports_no_hub(
+    hass: HomeAssistant,
+    mock_config_entry_v2: MockConfigEntry,
+) -> None:
+    """System variables and programs survive a loom backend that serves no hub.
+
+    openccu-lite without its Logic add-on reports no hub features, so no
+    sysvar or program data point exists. The entities of a CCU that moved
+    there must stay registered under their keys, so the hub picks them up
+    again once the add-on serves it.
+    """
+    mock_config_entry_v2.add_to_hass(hass)
+    entry_id = mock_config_entry_v2.entry_id
+
+    entity_registry = er.async_get(hass)
+    hub_entries = [
+        entity_registry.async_get_or_create(
+            domain=domain,
+            platform=HMIP_DOMAIN,
+            unique_id=f"{HMIP_DOMAIN}_{suffix}",
+            config_entry=mock_config_entry_v2,
+        )
+        for domain, suffix in (
+            ("sensor", "11a0001234_sysvar_1234"),
+            ("switch", "11a0001234_program_2345"),
+            ("button", "11a0001234_program_button_2345"),
+        )
+    ]
+    # Live device entities outnumber the hub ones, so the sweep's mass-deletion
+    # guard (ORPHAN_CLEANUP_MAX_DELETE_RATIO) does not hold it back: only the
+    # backend decides here.
+    device_dps = tuple(f"0008dd8997b338_{channel}_state" for channel in range(1, 5))
+    for dp in device_dps:
+        entity_registry.async_get_or_create(
+            domain="switch", platform=HMIP_DOMAIN, unique_id=f"{HMIP_DOMAIN}_{dp}", config_entry=mock_config_entry_v2
+        )
+
+    fake_self = _build_orphan_sweep_self(hass, entry_id, backend=BACKEND_LOOM, data_point_unique_ids=device_dps)
+    ControlUnit._async_cleanup_orphaned_entity_registry_entries(fake_self)
+
+    for hub_entry in hub_entries:
+        assert entity_registry.async_get(hub_entry.entity_id) is not None
+
+
 async def test_cleanup_orphan_entries_recognizes_hub_and_event_unique_ids(
     hass: HomeAssistant,
     mock_config_entry_v2: MockConfigEntry,
@@ -1245,6 +1289,9 @@ class TestRealignedHubUniqueId:
             f"{_D}_openccu_create_backup",  # synthetic native button — not a routing key
             f"{_D}_event_group_keypress_0008dd8997b338_1",  # device event group — no central slot
             f"{_D}_calculated_0008dd8997b338_1_dew_point",  # device-anchored calculated DP — no central slot
+            f"{_D}_cux2801001_1_state",  # unscoped CUxD key — the CUxD migration scopes it
+            f"{_D}_calculated_cux2801001_1_state",  # unscoped calculated CUxD key — likewise
+            f"{_D}_11a0001234_cux2801001_1_state",  # CUxD key already on the live anchor
             "other_integration_xyz",  # not ours
         ],
     )
@@ -1278,6 +1325,11 @@ class TestRealignedHubUniqueId:
                 f"{_D}_event_group_keypress_w78v4413eq_bidcos_rf_1",
                 f"{_D}_event_group_keypress_11a0001234_bidcos_rf_1",
             ),
+            # CUxD keys carry the same leading central-id slot (aiohomematic
+            # generate_unique_id); a move to new hardware must carry them along,
+            # or the CUxD migration nests the old slot under the new one.
+            (f"{_D}_3014f711a0_cux2801001_1_state", f"{_D}_11a0001234_cux2801001_1_state"),
+            (f"{_D}_3014f711a0_calculated_cux2801001_1_state", f"{_D}_11a0001234_calculated_cux2801001_1_state"),
         ],
     )
     def test_rewrites(self, old: str, expected: str) -> None:
