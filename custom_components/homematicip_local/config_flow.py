@@ -116,7 +116,13 @@ from .const import (
     LEGACY_LOOM_BOX_KEYS,
     LOOM_CREDENTIAL_KEYS,
 )
-from .control_unit import ControlConfig, ControlUnit, loom_box_kwargs, validate_config_and_get_system_information
+from .control_unit import (
+    ControlConfig,
+    ControlUnit,
+    is_loom_credential_refused,
+    loom_box_kwargs,
+    validate_config_and_get_system_information,
+)
 from .support import InvalidConfig
 
 if TYPE_CHECKING:
@@ -477,6 +483,7 @@ async def _async_loom_list_ccus(
     host: str,
     port: int | None,
     tls: bool,
+    verify_tls: bool,
     token: str | None,
     base_path: str | None,
     box: ConfigType | None = None,
@@ -495,15 +502,14 @@ async def _async_loom_list_ccus(
             host=host,
             port=port,
             tls=tls,
+            verify_tls=verify_tls,
             token=token,
             base_path=base_path,
             **loom_box_kwargs(data=box or {}),
         )
     except Exception as exc:  # normalise loom-client errors to aiohomematic ones
-        from openccu_loom_client import LoomAuthError, LoomBoxGateError  # noqa: PLC0415
-
-        # The box gate refusing the box token is a credential verdict too.
-        if isinstance(exc, (LoomAuthError, LoomBoxGateError)):
+        # The daemon (401/403) or the box gate refusing the token.
+        if is_loom_credential_refused(exc):
             raise AuthFailure(str(exc)) from exc
         # Not a connection failure, and mapping it to one sends the user off to
         # debug their network for a mismatch no network change can fix. It
@@ -1519,6 +1525,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                     host=self.data[CONF_HOST],
                     port=self.data.get(CONF_LOOM_PORT),
                     tls=self.data[CONF_TLS],
+                    verify_tls=self.data.get(CONF_VERIFY_TLS, True),
                     token=self.data.get(CONF_LOOM_TOKEN, ""),
                     base_path=None,
                     box=box,
@@ -1771,6 +1778,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                     host=disc[CONF_HOST],
                     port=disc.get(CONF_LOOM_PORT),
                     tls=disc[CONF_TLS],
+                    verify_tls=disc.get(CONF_VERIFY_TLS, True),
                     token=token,
                     base_path=disc.get(CONF_LOOM_BASE_PATH),
                     box=box,
@@ -1965,7 +1973,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             if token := user_input.get(CONF_LOOM_TOKEN):
                 data = {**self.data, CONF_LOOM_TOKEN: token}
                 if (
-                    failure := await _async_loom_sign_in_failure(hass=self.hass, entry_id=entry.entry_id, data=data)
+                    failure := await _async_loom_connection_failure(hass=self.hass, entry_id=entry.entry_id, data=data)
                 ) is None:
                     return self._async_update_reload_and_abort_entry(entry=entry, data=data, reason="reauth_successful")
                 errors["base"], description_placeholders["invalid_items"] = failure
@@ -2108,12 +2116,9 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             form_data = _merge_loom_connection_input(data=dict(entry.data), user_input=user_input)
             if (
-                invalid_items := await _async_check_loom_connection(
-                    hass=self.hass, entry_id=entry.entry_id, data=form_data
-                )
+                failure := await _async_loom_connection_failure(hass=self.hass, entry_id=entry.entry_id, data=form_data)
             ) is not None:
-                errors["base"] = "invalid_config"
-                description_placeholders["invalid_items"] = invalid_items
+                errors["base"], description_placeholders["invalid_items"] = failure
             else:
                 return self._async_update_reload_and_abort_entry(
                     entry=entry, data=form_data, reason="reconfigure_successful"
@@ -3131,12 +3136,11 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
         if user_input is not None:
             self.data = _merge_loom_connection_input(data=self.data, user_input=user_input)
             if (
-                invalid_items := await _async_check_loom_connection(
+                failure := await _async_loom_connection_failure(
                     hass=self.hass, entry_id=self.entry.entry_id, data=self.data
                 )
             ) is not None:
-                errors["base"] = "invalid_config"
-                description_placeholders["invalid_items"] = invalid_items
+                errors["base"], description_placeholders["invalid_items"] = failure
             else:
                 self.hass.config_entries.async_update_entry(entry=self.entry, data=self.data)
                 return self.async_create_entry(title="", data=dict(self.entry.options))
@@ -3300,26 +3304,30 @@ def _merge_loom_connection_input(*, data: ConfigType, user_input: ConfigType) ->
     return merged
 
 
-async def _async_check_loom_connection(*, hass: HomeAssistant, entry_id: str, data: ConfigType) -> str | None:
-    """Check a loom entry's connection data; return the failure's detail, or ``None`` when it passes."""
-    try:
-        await ControlConfig(hass=hass, entry_id=entry_id, data=data).check_config()
-    except (InvalidConfig, BaseHomematicException) as exc:
-        return str((exc.args[0] if exc.args else "") or data.get(CONF_HOST, ""))
-    return None
-
-
-async def _async_loom_sign_in_failure(
+async def _async_loom_connection_failure(
     *, hass: HomeAssistant, entry_id: str, data: ConfigType
 ) -> tuple[str, str] | None:
-    """Check a loom entry's data with a new credential; return ``(error key, invalid items)``, or ``None`` when it passes.
+    """Check a loom entry's data against its daemon; return ``(error key, invalid items)``, or ``None`` when it passes.
 
-    The error keys are the ones the loom setup's credentials step maps the
-    same failures to.
+    The client's ``check_config`` validates the data only, so the daemon is
+    asked for its CCUs with the connection the running entry will use
+    (``ControlConfig._create_loom_central``: no base path, verification
+    default off). The error keys are the ones the loom setup's credentials
+    step maps the same failures to.
     """
     host = str(data.get(CONF_HOST, ""))
     try:
         await ControlConfig(hass=hass, entry_id=entry_id, data=data).check_config()
+        await _async_loom_list_ccus(
+            hass,
+            host=host,
+            port=data.get(CONF_LOOM_PORT),
+            tls=data.get(CONF_TLS, False),
+            verify_tls=data.get(CONF_VERIFY_TLS, False),
+            token=data.get(CONF_LOOM_TOKEN),
+            base_path=None,
+            box=data,
+        )
     except AuthFailure:
         return "invalid_auth", host
     except InvalidConfig as exc:

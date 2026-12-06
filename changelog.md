@@ -4,6 +4,12 @@
 
 ### Integration
 
+- **Fix: openccu-loom connection changes are checked against the daemon.** Reauthentication with a pasted token,
+  reconfiguration and the connection options stored any token and any host as a success: the check never contacted
+  the daemon. They now ask the daemon first and show a rejected token, an unreachable daemon or an incompatible
+  daemon on the form, as the setup does.
+- **Fix: setting up openccu-loom with certificate verification off reaches a self-signed system.** The list of CCUs
+  the setup reads from the daemon or the openccu-lite box ignored the setting and always verified the certificate.
 - **Fix: an openccu-loom entry that cannot start says so.** A rejected token, a daemon that was not reachable at
   start-up, or a daemon this version cannot work with used to leave the entry loaded with no devices and only a
   warning in the log. Now a rejected token (401/403) opens reauthentication, an unreachable daemon is retried by Home
