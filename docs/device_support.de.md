@@ -1,7 +1,7 @@
 ---
 translation_source: docs/device_support.md
-translation_date: 2026-04-01
-translation_source_hash: e2126f6f5db7
+translation_date: 2026-12-06
+translation_source_hash: 263bf2fa2512
 ---
 
 # Geräteunterstützung

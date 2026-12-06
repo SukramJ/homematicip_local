@@ -1,7 +1,7 @@
 ---
 translation_source: docs/advanced/optional_settings.md
-translation_date: 2026-11-02
-translation_source_hash: 2a5b9e312cf7
+translation_date: 2026-12-06
+translation_source_hash: be58111bad35
 ---
 
 # Optionale Einstellungen (Experimentelle Funktionen)

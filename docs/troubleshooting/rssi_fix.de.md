@@ -1,7 +1,7 @@
 ---
 translation_source: docs/troubleshooting/rssi_fix.md
-translation_date: 2026-04-01
-translation_source_hash: d0cc2effe568
+translation_date: 2026-12-06
+translation_source_hash: 64363bc8884d
 ---
 
 # Über RSSI-Werte

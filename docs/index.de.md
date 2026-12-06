@@ -1,3 +1,9 @@
+---
+translation_source: docs/index.md
+translation_date: 2026-12-06
+translation_source_hash: 8ec876992aa7
+---
+
 # Homematic(IP) Local for OpenCCU
 
 Homematic(IP) Local for OpenCCU ist eine benutzerdefinierte [Integration](https://www.home-assistant.io/getting-started/concepts-terminology/#integrations) für Home Assistant. Sie bindet Homematic- und HomematicIP-Geräte lokal und ohne Cloud an, über eines von zwei Backends:

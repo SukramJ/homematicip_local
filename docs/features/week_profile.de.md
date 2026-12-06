@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/week_profile.md
-translation_date: 2026-04-01
-translation_source_hash: 48147676f86a
+translation_date: 2026-12-06
+translation_source_hash: 05dc6b7e9429
 ---
 
 # Wochenprofil / Zeitplanverwaltung
@@ -32,6 +32,14 @@ Geräte mit Wochenprofil-Fähigkeit unterstützen einen einzelnen Zeitplan mit b
 | ------------ | ---------------------------------------------------- |
 | **Einträge** | Bis zu 24 Zeitplaneinträge                           |
 | **Format**   | Generisches schedule_data-Dict mit time/level/target |
+
+### Geräte mit zwei Zeitplänen
+
+HmIP-WGT und HmIP-WGTC haben einen Heizzeitplan auf dem Thermostatkanal und einen Schaltzeitplan auf dem
+Kanal `SWITCH_WEEK_PROFILE`. Jeder Zeitplan hat einen eigenen Datenpunkt, daher haben diese Geräte zwei
+Wochenprofil-Sensoren. In der API liefert `Device.climate_week_profile_data_point` den Heizzeitplan und
+`Device.week_profile_data_point` den Schaltzeitplan. Bei allen anderen Geräten liefern beide Zugriffe den
+einzigen Zeitplan des Geräts; bei Geräten ohne Klimafunktion liefert `climate_week_profile_data_point` `None`.
 
 ### Wert des Wochenprofil-Sensors
 

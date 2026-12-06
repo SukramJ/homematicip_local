@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/homeassistant_actions.md
-translation_date: 2026-04-01
-translation_source_hash: 4e8e07accf4c
+translation_date: 2026-12-06
+translation_source_hash: 6eea16e2cf4e
 ---
 
 # Actions-Referenz

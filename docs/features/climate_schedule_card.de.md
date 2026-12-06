@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/climate_schedule_card.md
-translation_date: 2026-04-01
-translation_source_hash: 5cf78b313f3d
+translation_date: 2026-12-06
+translation_source_hash: e7a376ae4ec1
 ---
 
 # Climate Schedule Card

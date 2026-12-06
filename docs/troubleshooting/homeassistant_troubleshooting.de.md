@@ -1,7 +1,7 @@
 ---
 translation_source: docs/troubleshooting/homeassistant_troubleshooting.md
 translation_date: 2026-12-06
-translation_source_hash: f2a0b72d0934
+translation_source_hash: ce4d0e743e24
 ---
 
 # Häufige Probleme und Fehlerbehebung (Home Assistant)

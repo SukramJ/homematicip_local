@@ -31,7 +31,7 @@ HACS_IMAGE := ghcr.io/hacs/action:main
         sort-class-members translations translations-fix flow-translations \
         prek prek-manual \
         test test-fast test-cov test-cov-html test-file test-e2e test-ci \
-        docs-install docs docs-serve \
+        docs-install docs docs-serve docs-translations docs-translations-check \
         hassfest hacs validate \
         hass check ci version clean clean-all
 
@@ -167,6 +167,12 @@ docs-install: ## Install the MkDocs dependencies (requirements_docs.txt) via uv
 
 docs: ## Build the docs site strictly, like CI (output in ./site)
 	NO_MKDOCS_2_WARNING=1 $(RUN) mkdocs build --strict
+
+docs-translations: ## Show the translation status of the German doc pages
+	$(RUN) python script/translate_docs.py
+
+docs-translations-check: ## Exit 1 if a German doc page is outdated or missing
+	$(RUN) python script/translate_docs.py --check
 
 docs-serve: ## Serve the docs site with live reload on http://127.0.0.1:8000/homematicip_local/
 	NO_MKDOCS_2_WARNING=1 $(RUN) mkdocs serve
