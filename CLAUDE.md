@@ -105,11 +105,16 @@ homematicip_local/
 │   ├── Dockerfile.dev                    # Development container
 │   └── .devcontainer/                    # VS Code DevContainer setup
 │
-├── docs/                                 # Additional documentation
-│   ├── naming.md                         # Device and entity naming conventions
+├── docs/                                 # User documentation site (MkDocs, en + de), https://sukramj.dev/homematicip_local/
+│   ├── index.md, homeassistant_integration.md, device_support.md, faq.md   (+ .de.md each)
+│   ├── features/, advanced/, troubleshooting/                             # Feature, advanced and troubleshooting pages
+│   ├── hooks/, includes/, stylesheets/                                    # Build support, excluded from the site
+│   └── architecture-comparison-aiohomematic-vs-loom.md                    # Developer analysis, excluded from the site
+├── mkdocs.yml                            # Site config; built and deployed by .github/workflows/docs.yml
+├── requirements_docs.txt                 # MkDocs dependencies
 │
 ├── Documentation:
-│   ├── README.md                         # Comprehensive user documentation (1,295 lines)
+│   ├── README.md                         # Overview, installation, links into the docs site
 │   ├── CLAUDE.md                         # AI Assistant development guide
 │   ├── CONTRIBUTING.md                   # Contribution guidelines
 │   └── changelog.md                      # Release history
@@ -734,8 +739,8 @@ After any major feature, refactoring, or API change, check:
 | **Module/Class/Method docstrings** | Code behavior changes |
 | **CLAUDE.md** | Architecture, dependencies, dev processes |
 | **CONTRIBUTING.md** | Git workflow, contribution process |
-| **README.md** | User features, setup, troubleshooting |
-| **docs/naming.md** | Entity/device naming logic |
+| **README.md** | Overview, installation, links into the docs site |
+| **docs/** (en + de) | User-facing behaviour: setup flow, options, entities, actions, events, troubleshooting, naming — every change a user can notice, in the same PR; build locally with `mkdocs build --strict` |
 | **changelog.md** | Every release, every breaking change |
 
 #### When to Update Documentation

@@ -1,0 +1,165 @@
+site_name: Homematic(IP) Local for OpenCCU
+site_description: Home Assistant integration for Homematic and HomematicIP via OpenCCU, CCU and openccu-loom
+site_url: https://sukramj.dev/homematicip_local/
+repo_url: https://github.com/sukramj/homematicip_local
+repo_name: sukramj/homematicip_local
+edit_uri: edit/main/docs/
+
+copyright: Copyright &copy; 2021-2026 Homematic(IP) Local contributors
+
+exclude_docs: |
+  architecture-comparison-aiohomematic-vs-loom.md
+  hooks/
+  includes/
+
+theme:
+  name: material
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  font:
+    text: Roboto
+    code: Roboto Mono
+  features:
+    - navigation.instant.prefetch
+    - navigation.tracking
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.path
+    - navigation.indexes
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - search.share
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - toc.follow
+  icon:
+    repo: fontawesome/brands/github
+
+nav:
+  - Home: index.md
+  - User Guide:
+      - Overview: homeassistant_integration.md
+      - Device Support: device_support.md
+      - Features:
+          - Actions Reference: features/homeassistant_actions.md
+          - Events Reference: features/homeassistant_events.md
+          - Week Profiles: features/week_profile.md
+          - Device Configuration Panel: features/config_panel.md
+          - Climate Schedule Card: features/climate_schedule_card.md
+          - Schedule Card: features/schedule_card.md
+          - Status Cards: features/status_cards.md
+          - Optimistic Updates: features/optimistic_updates.md
+          - CCU Backup: features/backup.md
+          - Calculated Climate Sensors: features/calculated_climate_sensors.md
+      - Advanced:
+          - Naming Conventions: advanced/homeassistant_naming.md
+          - CUxD and CCU-Jack: advanced/cuxd_ccu_jack.md
+          - Optional Settings: advanced/optional_settings.md
+          - Unignore Parameters: advanced/unignore.md
+          - Security: advanced/security.md
+  - Troubleshooting:
+      - Troubleshooting Guide: troubleshooting/homeassistant_troubleshooting.md
+      - Troubleshooting Flowchart: troubleshooting/troubleshooting_flowchart.md
+      - RSSI Fix: troubleshooting/rssi_fix.md
+  - FAQ: faq.md
+  - Changelog: https://github.com/sukramj/homematicip_local/blob/main/changelog.md
+
+markdown_extensions:
+  # Python Markdown
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+
+  # Python Markdown Extensions
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.betterem:
+      smart_enable: all
+  - pymdownx.caret
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.magiclink:
+      normalize_issue_symbols: true
+      repo_url_shorthand: true
+      user: sukramj
+      repo: homematicip_local
+  - pymdownx.mark
+  - pymdownx.smartsymbols
+  - pymdownx.snippets:
+      base_path: docs
+      auto_append:
+        - includes/abbreviations.md
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+      combine_header_slug: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.tilde
+
+hooks:
+  - docs/hooks/i18n_alternate_filter.py
+
+plugins:
+  - search:
+      separator: '[\s\u200b\-_,:!=\[\]()"`/]+|\.(?!\d)|&[lg]t;|(?!\b)(?=[A-Z][a-z])'
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      languages:
+        - locale: en
+          name: English
+          default: true
+          build: true
+        - locale: de
+          name: Deutsch
+          build: true
+  - minify:
+      minify_html: true
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/sukramj/homematicip_local
+  generator: false
+
+extra_css:
+  - stylesheets/extra.css

@@ -54,13 +54,13 @@ DEFAULT_ANALYZER_MODEL: Final = "claude-sonnet-4-5"
 
 # Documentation links
 DOCS_LINKS: Final[dict[str, str]] = {
-    "main_readme": "https://sukramj.dev/aiohomematic/",
+    "main_readme": "https://sukramj.dev/homematicip_local/",
     "homematicip_local_readme": "https://github.com/sukramj/homematicip_local#homematicip_local",
-    "troubleshooting": "https://sukramj.dev/aiohomematic/user/troubleshooting/homeassistant_troubleshooting/",
+    "troubleshooting": "https://sukramj.dev/homematicip_local/troubleshooting/homeassistant_troubleshooting/",
     "releases": "https://github.com/sukramj/homematicip_local/releases",
     "architecture": "https://sukramj.dev/aiohomematic/architecture/",
-    "naming": "https://sukramj.dev/aiohomematic/contributor/coding/naming/",
-    "unignore": "https://sukramj.dev/aiohomematic/user/advanced/unignore/",
+    "naming": "https://sukramj.dev/homematicip_local/advanced/homeassistant_naming/",
+    "unignore": "https://sukramj.dev/homematicip_local/advanced/unignore/",
     "lifecycle": "https://sukramj.dev/aiohomematic/developer/homeassistant_lifecycle/",
     "glossary": "https://sukramj.dev/aiohomematic/reference/glossary/",
     "discussions": "https://github.com/sukramj/homematicip_local/discussions",

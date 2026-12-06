@@ -20,7 +20,7 @@ Homematic(IP) Local for OpenCCU is a custom [integration](https://www.home-assis
 
 | Resource | Link |
 |----------|------|
-| **Full Documentation** | [User Guide](https://sukramj.dev/aiohomematic/user/homeassistant_integration/) |
+| **Full Documentation** | [User Guide](https://sukramj.dev/homematicip_local/homeassistant_integration/) |
 | **Installation** | See [Installation](#installation) below |
 | **Alternative Setup (OpenCCU)** | [OpenCCU Wiki](https://github.com/OpenCCU/OpenCCU/wiki/HomeAssistant-Integration) |
 | **Changelog** | [changelog.md](changelog.md) |
@@ -84,26 +84,25 @@ After installation, add the integration via **Settings** > **Devices & Services*
 - Allowed password characters: `A-Z`, `a-z`, `0-9`, `.!$():;#-`
 - XML-RPC authentication recommended (Settings > Control Panel > Security)
 
-For complete requirements and configuration details, see the [Full Documentation](https://sukramj.dev/aiohomematic/user/homeassistant_integration/).
+For complete requirements and configuration details, see the [Full Documentation](https://sukramj.dev/homematicip_local/homeassistant_integration/).
 
 ## Documentation
 
-The complete documentation is available at **[sukramj.dev/aiohomematic](https://sukramj.dev/aiohomematic/)**:
+The complete documentation is available at **[sukramj.dev/homematicip_local](https://sukramj.dev/homematicip_local/)**:
 
 | Topic | Link |
 |-------|------|
-| **Home Assistant Integration** | [User Guide](https://sukramj.dev/aiohomematic/user/homeassistant_integration/) |
-| **Actions Reference** | [Actions](https://sukramj.dev/aiohomematic/user/features/homeassistant_actions/) |
-| **Events Reference** | [Events](https://sukramj.dev/aiohomematic/user/features/homeassistant_events/) |
-| **Troubleshooting** | [Troubleshooting Guide](https://sukramj.dev/aiohomematic/user/troubleshooting/homeassistant_troubleshooting/) |
-| **Week Profiles** | [Week Profiles](https://sukramj.dev/aiohomematic/user/features/week_profile/) |
-| **Naming Conventions** | [Naming](https://sukramj.dev/aiohomematic/user/advanced/homeassistant_naming/) |
+| **Home Assistant Integration** | [User Guide](https://sukramj.dev/homematicip_local/homeassistant_integration/) |
+| **Actions Reference** | [Actions](https://sukramj.dev/homematicip_local/features/homeassistant_actions/) |
+| **Events Reference** | [Events](https://sukramj.dev/homematicip_local/features/homeassistant_events/) |
+| **Troubleshooting** | [Troubleshooting Guide](https://sukramj.dev/homematicip_local/troubleshooting/homeassistant_troubleshooting/) |
+| **Week Profiles** | [Week Profiles](https://sukramj.dev/homematicip_local/features/week_profile/) |
+| **Naming Conventions** | [Naming](https://sukramj.dev/homematicip_local/advanced/homeassistant_naming/) |
 | **Glossary** | [Glossary](https://sukramj.dev/aiohomematic/reference/glossary/) |
 
 ### Additional Resources
 
 - **Contributing Guide**: See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and contribution guidelines
-- **Local Naming Documentation**: See [docs/naming.md](docs/naming.md)
 
 ## Device Configuration Panel
 
@@ -144,7 +143,7 @@ entity you have disabled or hidden cannot trigger the automation. They require H
 Assistant 2026.9 or newer.
 
 The remaining blueprints are driven by the integration's **events** — see the
-[Events Reference](https://sukramj.dev/aiohomematic/user/features/homeassistant_events/)
+[Events Reference](https://sukramj.dev/homematicip_local/features/homeassistant_events/)
 for which parameters trigger which event. Note that CCU service messages (`CONFIG_PENDING`,
 `UPDATE_PENDING`, …) are not events; they are available through the
 `sensor.<instance>_hub_service_messages` sensor.
@@ -159,7 +158,7 @@ Community blueprints are welcome via pull request in [blueprints/community](blue
 |----------|------|
 | **Report Issues** | [GitHub Issues](https://github.com/sukramj/homematicip_local/issues) |
 | **Discussions** | [GitHub Discussions](https://github.com/sukramj/homematicip_local/discussions) |
-| **Documentation** | [sukramj.dev/aiohomematic](https://sukramj.dev/aiohomematic/) |
+| **Documentation** | [sukramj.dev/homematicip_local](https://sukramj.dev/homematicip_local/) |
 | **Contributing** | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | **AI Contribution Policy** | [AI_POLICY.md](AI_POLICY.md) |
 | **Sponsor** | [GitHub Sponsors](https://github.com/sponsors/SukramJ) |

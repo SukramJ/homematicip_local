@@ -222,7 +222,7 @@ When suggesting documentation updates:
 - **CONTRIBUTING.md** - Human contributor guide
 - **README.md** - User documentation
 - **docs/BEHAVIORAL_COMPATIBILITY.md** - API stability guidelines
-- **docs/naming.md** - Entity/device naming conventions
+- **docs/** - User documentation site (MkDocs, en + de), published at https://sukramj.dev/homematicip_local/
 - **changelog.md** - Release history (update for every PR)
 
 ## Key Files

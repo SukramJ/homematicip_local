@@ -30,9 +30,9 @@ body:
     attributes:
       label: I agree to the following
       options:
-        - label: I have read the [documentation](https://sukramj.dev/aiohomematic/user/homeassistant_integration/)
+        - label: I have read the [documentation](https://sukramj.dev/homematicip_local/homeassistant_integration/)
           required: true
-        - label: I have read the [troubleshooting documentation](https://sukramj.dev/aiohomematic/user/troubleshooting/homeassistant_troubleshooting/), and tried to identify/solve the issue by myself.
+        - label: I have read the [troubleshooting documentation](https://sukramj.dev/homematicip_local/troubleshooting/homeassistant_troubleshooting/), and tried to identify/solve the issue by myself.
           required: true
         - label: I have read the [Glossary](https://sukramj.dev/aiohomematic/reference/glossary/) and understand the difference between Integration, App, and Backend
           required: true

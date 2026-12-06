@@ -31,6 +31,7 @@ HACS_IMAGE := ghcr.io/hacs/action:main
         sort-class-members translations translations-fix flow-translations \
         prek prek-manual \
         test test-fast test-cov test-cov-html test-file test-e2e test-ci \
+        docs-install docs docs-serve \
         hassfest hacs validate \
         hass check ci version clean clean-all
 
@@ -159,6 +160,17 @@ hacs: ## Validate the repository with the HACS action (requires Docker)
 
 validate: hassfest hacs ## Run hassfest and HACS validation
 
+##@ Documentation
+
+docs-install: ## Install the MkDocs dependencies (requirements_docs.txt) via uv
+	$(RUN) uv pip install -r requirements_docs.txt
+
+docs: ## Build the docs site strictly, like CI (output in ./site)
+	NO_MKDOCS_2_WARNING=1 $(RUN) mkdocs build --strict
+
+docs-serve: ## Serve the docs site with live reload on http://127.0.0.1:8000/homematicip_local/
+	NO_MKDOCS_2_WARNING=1 $(RUN) mkdocs serve
+
 ##@ Run
 
 hass: ## Start Home Assistant against the local ./config directory
@@ -176,7 +188,7 @@ ci: format-check lint mypy pylint test-ci ## Reproduce the CI checks locally
 ##@ Housekeeping
 
 clean: ## Remove caches, coverage data and build artifacts
-	rm -rf .mypy_cache .ruff_cache .pytest_cache htmlcov .coverage .coverage.*
+	rm -rf .mypy_cache .ruff_cache .pytest_cache htmlcov site .coverage .coverage.*
 	find . -path ./venv -prune -o -type d -name __pycache__ -print0 | xargs -0 rm -rf
 	find . -path ./venv -prune -o -type d -name "*.egg-info" -print0 | xargs -0 rm -rf
 
