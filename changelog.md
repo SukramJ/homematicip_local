@@ -2,6 +2,10 @@
 
 ## What's Changed
 
+> **Experimental, opt-in: system variable values arrive when they change** instead of every 30 seconds. How to enable
+> it, what it needs (currently only OpenCCU nightly builds) and where to give feedback:
+> [Discussion #1431](https://github.com/SukramJ/homematicip_local/discussions/1431).
+
 ### Integration
 
 - **Fix: openccu-loom connection changes are checked against the daemon.** Reauthentication with a pasted token,
