@@ -193,7 +193,7 @@ CONF_LOOM_LOGIN_PATHS = "loom_login_paths"
 LOOM_PROBE_TIMEOUT_SECONDS: Final = 5.0
 CONF_LOOM_CCU = "serial"  # CCU-selection form field
 CONF_LOOM_DAEMON = "daemon"  # daemon-selection form field (active browse)
-LOOM_MANUAL_DAEMON = "__manual__"  # sentinel select value for manual entry
+LOOM_MANUAL_DAEMON = "manual"  # sentinel select value for manual entry
 LOOM_BROWSE_SECONDS = 3.0  # active mDNS browse window in the user-initiated flow
 PORT_SELECTOR = vol.All(
     NumberSelector(NumberSelectorConfig(mode=NumberSelectorMode.BOX, min=1, max=65535)),
@@ -1715,7 +1715,9 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_LOOM_DAEMON): SelectSelector(
-                        SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN)
+                        SelectSelectorConfig(
+                            options=options, mode=SelectSelectorMode.DROPDOWN, translation_key=CONF_LOOM_DAEMON
+                        )
                     )
                 }
             ),
