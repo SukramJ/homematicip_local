@@ -1650,10 +1650,14 @@ async def test_async_reanchor_on_serial_change_rewrites_and_updates_entry(hass: 
     control.central.system_information.serial = new_serial
     control.central.state = CentralState.RUNNING
 
-    await _async_reanchor_hub_unique_ids_on_serial_change(hass, entry, control)
+    # The reload is the effect under test, not something to run: a real reload
+    # would set up this data-less mock entry in the background and outlive the test.
+    with patch.object(hass.config_entries, "async_schedule_reload") as scheduled:
+        await _async_reanchor_hub_unique_ids_on_serial_change(hass, entry, control)
 
     assert entry.unique_id == new_serial
     assert entity_registry.async_get(hub.entity_id).unique_id == f"{HMIP_DOMAIN}_{new_serial[-10:].lower()}_sysvar_x"
+    scheduled.assert_called_once_with(entry.entry_id)
 
 
 @pytest.mark.parametrize("connected", [None, "unknown", "3014F711A0001234"])

@@ -12,9 +12,9 @@
   "loggers": ["aiohomematic", "aiohomematic_config", "openccu_loom_client"],
   "requirements": [
     "openccu-data==2026.9.1",
-    "openccu-loom-client==2026.11.15",
+    "openccu-loom-client==2026.12.1",
     "aiohomematic-config==2026.11.1",
-    "aiohomematic==2026.11.11"
+    "aiohomematic==2026.12.2"
   ],
   "ssdp": [
     {
