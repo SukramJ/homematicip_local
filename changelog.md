@@ -57,6 +57,13 @@
   `reload_device_config` (or the WebSocket command `config/reload_device_config`), which stay; copying a
   paramset, master profiles and the hub data have no replacement (#1377).
 
+### Documentation
+
+- **The user documentation has its own site:** [sukramj.dev/homematicip_local](https://sukramj.dev/homematicip_local/),
+  in English and German. It used to live in aiohomematic's documentation, which could not cover the openccu-loom
+  backend; the old pages there redirect to the new ones. New: a page on setting up and running the openccu-loom
+  backend, with its own troubleshooting section (#1436).
+
 ### Dependencies
 
 #### Bump aiohomematic to [2026.12.2](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.2)
