@@ -629,6 +629,10 @@ class ControlUnit(BaseControlUnit):
             # install-mode data points), so the per-singleton accounting below
             # cannot be built. Skip the sweep until the loom adapter models the
             # full hub surface rather than risk deleting still-valid entries.
+            # It also keeps system variables and programs while the backend
+            # serves no hub (openccu-lite without its Logic add-on): a CCU that
+            # moved there gets them back under the same keys once the add-on
+            # runs. A sweep for the loom backend must keep that guarantee.
             _LOGGER.debug("Skipping orphan entity registry cleanup: not supported on the loom backend")
             return
 

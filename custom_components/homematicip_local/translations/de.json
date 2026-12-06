@@ -8,6 +8,7 @@
             "reauth_failed": "Der Konfigurationseintrag zur erneuten Authentifizierung konnte nicht gefunden werden", 
             "reauth_successful": "Erneute Authentifizierung erfolgreich. Verbindung wiederhergestellt.", 
             "reconfigure_failed": "Der zu ändernde Konfigurationseintrag konnte nicht gefunden werden", 
+            "reconfigure_moved": "Auf die neue Hardware umgezogen. Der Eintrag wird mit der neuen Seriennummer neu geladen.", 
             "reconfigure_successful": "Verbindungseinstellungen wurden erfolgreich aktualisiert"
         }, 
         "error": {
@@ -295,6 +296,10 @@
                 }, 
                 "description": "Verbindung zum OpenCCU-Loom-Daemon aktualisieren. Ein Eintrag, der sich über eine openccu-lite-Box verbindet, bearbeitet hier sein Box-Token, jeder andere sein API-Token; ein Wechsel zwischen Box und direkter Verbindung geschieht nicht hier.", 
                 "title": "Daemon-Verbindung neu konfigurieren"
+            }, 
+            "reconfigure_move": {
+                "description": "Die Verbindung erreicht eine CCU mit der Seriennummer {new_serial}, der Eintrag {name} gehört aber zur CCU mit der Seriennummer {old_serial}.\n\nWenn das dieselbe Installation auf neuer Hardware ist (zum Beispiel nach dem Einspielen eines Backups), bestätige, um den Eintrag dorthin umzuziehen. Geräte, Entitäten, Verlauf, Bereiche und Automationen bleiben erhalten; Systemvariablen, Programme und die übrigen Hub-Entitäten behalten ihre Entitäts-IDs und werden auf die neue Seriennummer umgeschlüsselt. Ist es eine andere CCU, schließe diesen Dialog und richte sie stattdessen als neuen Eintrag ein.", 
+                "title": "Auf neue Hardware umziehen?"
             }, 
             "reconfigure_port_config": {
                 "data": {

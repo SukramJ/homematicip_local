@@ -48,6 +48,11 @@ stands as written.
 > Setups without a daemon still go straight to the direct-CCU step. The
 > parity assessments below are unchanged and still describe the state as of
 > 2026-06-21.
+>
+> **Update (integration v2.14.0).** The relevance gate was removed too: every
+> user-initiated setup shows the backend menu, so a daemon that cannot announce
+> itself over mDNS (Home Assistant in a Docker bridge network) is reachable
+> through the manual form (#1425).
 
 > **Method note.** This document was produced by reading the installed package
 > sources (`venv/.../aiohomematic`, `.../openccu_loom_client`,
@@ -408,8 +413,9 @@ new DP class.
 
 - **`aiohomematic`:** the production default — 10/10 in this dimension.
 - **Loom:** bundled and, as of v2.9.0, reachable without a source-code change —
-  the flow surfaces it on daemon discovery or an existing loom entry (it was
-  gated behind `LOOM_BACKEND_SELECTABLE = False` when this section was written).
+  the flow surfaces it on daemon discovery or an existing loom entry, and from
+  v2.14.0 on in the backend menu of every setup (it was gated behind
+  `LOOM_BACKEND_SELECTABLE = False` when this section was written).
   UI/flow/i18n are fully prepared (zeroconf `_openccu-loom._tcp`, active mDNS
   browse, token flow, all strings in en/de).
 

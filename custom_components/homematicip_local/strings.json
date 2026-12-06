@@ -8,6 +8,7 @@
             "reauth_failed": "Could not find the configuration entry to reauthenticate", 
             "reauth_successful": "Reauthentication successful. Connection restored.", 
             "reconfigure_failed": "Could not find the configuration entry to reconfigure", 
+            "reconfigure_moved": "Moved to the new hardware. The entry reloads with the new serial.", 
             "reconfigure_successful": "Connection settings updated successfully"
         }, 
         "error": {
@@ -295,6 +296,10 @@
                 }, 
                 "description": "Update the connection to the OpenCCU-Loom daemon. An entry that connects through an openccu-lite box edits its box token here, any other entry its API token; switching an entry between the box and a direct connection is not done here.", 
                 "title": "Reconfigure the daemon connection"
+            }, 
+            "reconfigure_move": {
+                "description": "The connection reaches a CCU with the serial {new_serial}, but the entry {name} belongs to the CCU with the serial {old_serial}.\n\nIf this is the same installation on new hardware (for example after restoring a backup), confirm to move the entry there. Devices, entities, history, areas and automations stay; system variables, programs and the other hub entities keep their entity IDs and are re-keyed onto the new serial. If this is a different CCU, close this dialog and set it up as a new entry instead.", 
+                "title": "Move to new hardware?"
             }, 
             "reconfigure_port_config": {
                 "data": {

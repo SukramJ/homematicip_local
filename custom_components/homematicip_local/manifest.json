@@ -12,7 +12,7 @@
   "loggers": ["aiohomematic", "aiohomematic_config", "openccu_loom_client"],
   "requirements": [
     "openccu-data==2026.9.1",
-    "openccu-loom-client==2026.12.1",
+    "openccu-loom-client==2026.12.2",
     "aiohomematic-config==2026.11.1",
     "aiohomematic==2026.12.2"
   ],
@@ -22,6 +22,6 @@
       "manufacturerURL": "https://openccu.de"
     }
   ],
-  "version": "2.13.1",
+  "version": "2.14.0",
   "zeroconf": ["_openccu-loom._tcp.local."]
 }

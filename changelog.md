@@ -1,9 +1,29 @@
-# Version [2.13.1](https://github.com/SukramJ/homematicip_local/compare/2.13.0...2.13.1) (unreleased)
+# Version [2.14.0](https://github.com/SukramJ/homematicip_local/compare/2.13.0...2.14.0) (unreleased)
 
 ## What's Changed
 
 ### Integration
 
+- **Moving to new hardware keeps the entry.** Reconfiguring a CCU entry onto a system with another serial (for
+  example new hardware with a restored backup) now asks whether to move the entry there. Confirmed, the entry keeps
+  its devices, entities, history, areas and automations; system variables, programs, CUxD and the other hub entities
+  are re-keyed onto the new serial. A serial another entry already uses is refused. On the openccu-loom backend a
+  central that moved keeps the serial it started with as key anchor (openccu-loom 0.112.0 or later): setting it up
+  finds the entry of that serial and switches it in place instead of creating a second one, and discovery recognises
+  an entry by the anchor too (#1427).
+- **Fix: CUxD entities survive a change of the CCU serial.** When the serial changed (a replaced radio module, a
+  move to new hardware), the CUxD entities kept the old serial in their keys and were created a second time. They
+  now move with the other hub entities.
+- **The openccu-loom backend can be chosen without discovery.** Every new setup starts with the choice between the
+  direct CCU and openccu-loom, so a daemon Home Assistant cannot discover over mDNS (Home Assistant in a Docker
+  bridge network) can be set up through the manual form (#1425).
+- **openccu-loom connections prefer HTTPS.** For a discovered daemon and for an openccu-lite box's web server the
+  setup now tries HTTPS first and uses plain HTTP only when HTTPS does not answer; a daemon that announces TLS, or
+  a setup with TLS switched on, is never tried in plain. Before, a box discovered with `tls=0` was set up over
+  HTTP although it served HTTPS. A certificate the check rejects counts as no HTTPS answer (#1426).
+- **System variables and programs survive a backend that serves no hub.** On openccu-lite without its Logic
+  add-on, openccu-loom reports no system variables or programs; their entities stay registered (unavailable)
+  under their keys instead of being removed, so they return when the add-on runs. Pinned by a test (#1428).
 - **The panel's own device commands are refused on an openccu-loom entry.** On a loom entry the panel
   configures devices in openccu-loom's editor, so the 22 WebSocket commands of its own device pages
   (paramset sessions and writes, form schemas, direct links, import/export, change history, the schedule
@@ -26,7 +46,7 @@
   alone — as of 2026-12-04 only OpenCCU nightly builds have it
 - Routine dependency and tooling bumps
 
-#### Bump openccu-loom-client to [2026.12.1](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.1)
+#### Bump openccu-loom-client to [2026.12.2](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.2)
 
 - For the openccu-loom backend (Beta) only; no runtime effect on the direct-CCU backend, where the client is not loaded
 - **Hub entities keep their keys when the system moves to new hardware.** Since openccu-loom 0.112.0 the daemon
@@ -35,6 +55,9 @@
   now keys them the same way; before, it took the live serial, so after a move its keys no longer matched the
   daemon's. An older daemon reports no anchor, and the live serial is used as before
 - Wire bindings for openccu-loom 0.112.0 (API 20.4.0), including the new connection-recovery stages
+- **Fix:** the device editor finds the central by its key anchor, so it keeps working for an entry keyed on the
+  anchor after a move to new hardware
+- Discovery reads the key anchors a daemon announces (TXT `keys`), which recognise a moved central
 
 # Version [2.13.0](https://github.com/SukramJ/homematicip_local/compare/2.12.3...2.13.0) (unreleased)
 
