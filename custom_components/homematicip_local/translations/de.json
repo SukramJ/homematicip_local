@@ -904,6 +904,11 @@
         }
     }, 
     "selector": {
+        "daemon": {
+            "options": {
+                "manual": "Manuelle Eingabe"
+            }
+        }, 
         "display_alignment": {
             "options": {
                 "center": "Zentriert", 

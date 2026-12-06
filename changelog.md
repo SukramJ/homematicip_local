@@ -9,7 +9,7 @@
 ### Integration
 
 - **Fix: openccu-loom setup offers the manual form when the search finds a single daemon**, so a second daemon and a
-  self-signed certificate can be set up there too.
+  self-signed certificate can be set up there too. The **Manual entry** option is translated.
 - **Fix: openccu-loom connection changes are checked against the daemon.** Reauthentication with a pasted token,
   reconfiguration and the connection options stored any token and any host as a success: the check never contacted
   the daemon. They now ask the daemon first and show a rejected token, an unreachable daemon or an incompatible

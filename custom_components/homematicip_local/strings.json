@@ -904,6 +904,11 @@
         }
     }, 
     "selector": {
+        "daemon": {
+            "options": {
+                "manual": "Manual entry"
+            }
+        }, 
         "display_alignment": {
             "options": {
                 "center": "Center", 

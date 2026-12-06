@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from ipaddress import ip_address
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -4386,6 +4388,12 @@ class TestLoomActiveBrowse:
         assert pick["step_id"] == "loom_pick"
         options = pick["data_schema"].schema[CONF_LOOM_DAEMON].config["options"]
         assert [o["value"] for o in options] == ["h1:8080", LOOM_MANUAL_DAEMON]
+        # The frontend localises an option through the selector's translation_key.
+        assert pick["data_schema"].schema[CONF_LOOM_DAEMON].config["translation_key"] == CONF_LOOM_DAEMON
+        strings = json.loads(
+            (Path(__file__).parent.parent / "custom_components/homematicip_local/strings.json").read_text()
+        )
+        assert strings["selector"][CONF_LOOM_DAEMON]["options"][LOOM_MANUAL_DAEMON] == "Manual entry"
 
     async def test_single_daemon_pick_daemon_goes_to_token(self, hass: HomeAssistant) -> None:
         with patch(_BROWSE, return_value=[_loom_daemon("h1", 8080, "D1")]):

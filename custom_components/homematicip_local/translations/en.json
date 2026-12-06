@@ -971,6 +971,11 @@
         "white": "White",
         "yellow": "Yellow"
       }
+    },
+    "daemon": {
+      "options": {
+        "manual": "Manual entry"
+      }
     }
   },
   "services": {

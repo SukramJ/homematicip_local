@@ -98,7 +98,7 @@ An entry never follows a daemon to a new address on its own. If a daemon serving
 > A daemon serving {serial} announced itself at {new}. The entry {name} talks to {old}.
 > Switch only if you moved the daemon there yourself: the entry's sign-in token is sent to the new address.
 
-Confirming updates host and port and reloads the entry. Ignore the card if you did not move the daemon. An entry that knows its daemon's installation id ignores announcements from another daemon serving the same CCU.
+Confirming updates host and port and reloads the entry. Ignore the card if you did not move the daemon. An entry that knows its daemon's installation id ignores announcements from another daemon serving the same CCU. If that other daemon serves only CCUs that are already set up, no card appears for it at all.
 
 ---
 
