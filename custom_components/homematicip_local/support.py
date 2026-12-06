@@ -456,7 +456,8 @@ async def get_aiohomematic_version(hass: HomeAssistant, domain: str, package_nam
 LOOM_ADMIN_ROLE_HINT = (
     "the daemon refused this action for the configured token (operator role). "
     "Create an admin token on the daemon's web UI (Settings → API tokens) "
-    "and update the token in this integration's options"
+    "and update the token in this integration's options; for an entry through an "
+    "openccu-lite box, enter a box token with Full access there instead"
 )
 
 

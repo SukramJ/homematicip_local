@@ -36,8 +36,7 @@ Erkennungskarten überspringen dieses Menü: Eine per SSDP gefundene CCU führt 
 Nach der Wahl von openccu-loom sucht Home Assistant drei Sekunden lang im lokalen Netz nach Daemons:
 
 - **Keiner gefunden** → das manuelle Formular (nächster Abschnitt).
-- **Genau einer gefunden** → direkt auf die Anmeldeseite dieses Daemons. Das manuelle Formular wird dann nicht angeboten — auch wenn dieser Daemon schon eingerichtet ist.
-- **Mehrere gefunden** → **Daemon auswählen**, eine Liste von Einträgen `<Name> (<Host>:<Port>)` plus **Manuelle Eingabe**.
+- **Einer oder mehrere gefunden** → **Daemon auswählen**, eine Liste von Einträgen `<Name> (<Host>:<Port>)` plus **Manuelle Eingabe**.
 
 Ein Daemon, der sich nicht per mDNS ankündigen kann — etwa wenn Home Assistant in einem Docker-Bridge-Netz läuft —, wird über das manuelle Formular eingerichtet.
 
@@ -59,7 +58,7 @@ Ein Daemon, der sich nicht per mDNS ankündigen kann — etwa wenn Home Assistan
 
 Ab Werk spricht der Daemon unverschlüsseltes HTTP auf Port 8119. Bleibt **TLS verwenden** eingeschaltet, antwortet ein solcher Daemon nicht und das Formular meldet *Verbindung zur CCU … nicht möglich* — TLS ausschalten und erneut absenden.
 
-Ein Zertifikat, das die Prüfung nicht besteht, zählt als „keine HTTPS-Antwort“; die Anfrage wird nie ohne Prüfung wiederholt. Für ein selbstsigniertes Zertifikat **TLS-Zertifikat prüfen** ausschalten. Bei der Einrichtung gibt es diesen Schalter nur im manuellen Formular; ein über seine Erkennungskarte oder die Netzwerksuche eingerichteter Daemon prüft das Zertifikat. Danach lässt er sich unter **Konfigurieren → Daemon-Verbindung** ändern.
+Ein Zertifikat, das die Prüfung nicht besteht, zählt als „keine HTTPS-Antwort“; die Anfrage wird nie ohne Prüfung wiederholt. Für ein selbstsigniertes Zertifikat **TLS-Zertifikat prüfen** ausschalten. Bei der Einrichtung gibt es diesen Schalter nur im manuellen Formular; ein über seine Erkennungskarte eingerichteter oder aus der Netzwerksuche gewählter Daemon prüft das Zertifikat. Um einen gefundenen Daemon mit selbstsigniertem Zertifikat einzurichten, **Manuelle Eingabe** wählen und seine Adresse eintragen. Danach lässt er sich unter **Konfigurieren → Daemon-Verbindung** ändern.
 
 ### Anmelden
 
@@ -75,7 +74,7 @@ Die nächste Seite — **Am OpenCCU-Loom-Daemon anmelden (Beta)** — zeigt nur 
 Über eine openccu-lite-Box ist das Box-Token die **einzige** Anmeldeinformation: Der Host ist die Box, TLS bezieht sich auf den Webserver der Box, und das API-Token bleibt leer.
 
 !!! info "Operator- und Admin-Tokens"
-    Gekoppelte Tokens — vom Daemon wie von der Box — haben **Operator**-Rechte. Das reicht für die Gerätesteuerung. Eine CCU-Sicherung erstellen, ein Systemupdate installieren, den Cache leeren, eine Sitzung aufzeichnen und ein Gerät löschen erfordern ein **Admin**-Token. Bei einem Eintrag, der sich direkt mit dem Daemon verbindet: in der Weboberfläche des Daemons anlegen (**Einstellungen → API-Tokens**) und in den [Verbindungseinstellungen](#changing-the-connection) des Eintrags einfügen. Ein Eintrag über eine openccu-lite-Box hat kein Feld für ein API-Token — das Box-Token ist seine einzige Anmeldeinformation. Ohne Admin-Rechte schlagen diese Aktionen mit einem entsprechenden Hinweis fehl; beim Löschen eines Geräts steht der Hinweis im Log von Home Assistant.
+    Gekoppelte Tokens — vom Daemon wie von der Box — haben **Operator**-Rechte. Das reicht für die Gerätesteuerung. Eine CCU-Sicherung erstellen, ein Systemupdate installieren, den Cache leeren, eine Sitzung aufzeichnen und ein Gerät löschen erfordern ein **Admin**-Token. Bei einem Eintrag, der sich direkt mit dem Daemon verbindet: in der Weboberfläche des Daemons anlegen (**Einstellungen → API-Tokens**) und in den [Verbindungseinstellungen](#changing-the-connection) des Eintrags einfügen. Ein Eintrag über eine openccu-lite-Box hat kein Feld für ein API-Token — das Box-Token ist seine einzige Anmeldeinformation: auf der Token-Seite der Box ein Box-API-Token mit **Vollzugriff** anlegen und in den Verbindungseinstellungen als Box-Token des Eintrags einfügen. Ohne Admin-Rechte schlagen diese Aktionen mit einem entsprechenden Hinweis fehl; beim Löschen eines Geräts steht der Hinweis im Log von Home Assistant.
 
 Nach der Anmeldung fragt Home Assistant den Daemon nach den CCUs, die er bedient.
 

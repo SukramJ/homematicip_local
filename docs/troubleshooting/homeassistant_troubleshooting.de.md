@@ -745,11 +745,11 @@ Den Eintrag neu laden: Der Start scheitert dann am abgelehnten Token, und Home A
 
 **„the daemon refused this action for the configured token (operator role)“**
 
-Gekoppelte Tokens haben Operator-Rechte. Eine CCU-Sicherung erstellen, ein Systemupdate installieren, den Cache leeren, eine Sitzung aufzeichnen und ein Gerät löschen erfordern ein Admin-Token. Bei einem Eintrag, der sich direkt mit dem Daemon verbindet: in der Weboberfläche des Daemons anlegen (**Einstellungen → API-Tokens**) und unter **Konfigurieren** → **Daemon-Verbindung** eintragen. Ein Eintrag über eine openccu-lite-Box hat kein Feld für ein API-Token; sein Box-Token ist die einzige Anmeldeinformation. Beim Löschen eines Geräts steht der Hinweis im Log von Home Assistant.
+Gekoppelte Tokens haben Operator-Rechte. Eine CCU-Sicherung erstellen, ein Systemupdate installieren, den Cache leeren, eine Sitzung aufzeichnen und ein Gerät löschen erfordern ein Admin-Token. Bei einem Eintrag, der sich direkt mit dem Daemon verbindet: in der Weboberfläche des Daemons anlegen (**Einstellungen → API-Tokens**) und unter **Konfigurieren** → **Daemon-Verbindung** eintragen. Ein Eintrag über eine openccu-lite-Box hat kein Feld für ein API-Token; sein Box-Token ist die einzige Anmeldeinformation: auf der Token-Seite der Box ein Box-API-Token mit **Vollzugriff** anlegen und als Box-Token unter **Konfigurieren** → **Daemon-Verbindung** eintragen. Beim Löschen eines Geräts steht der Hinweis im Log von Home Assistant.
 
 **Keine Erkennungskarte für den Daemon**
 
-Home Assistant in einem Docker-Bridge-Netz sieht keine mDNS-Ankündigungen. Die Integration hinzufügen, **Mit einem openccu-loom-Daemon verbinden (Beta)** wählen und das manuelle Formular nutzen. Antwortet bei der Netzwerksuche genau ein Daemon, geht der Ablauf direkt auf dessen Anmeldeseite, und das manuelle Formular wird nicht angeboten; **Manuelle Eingabe** erscheint nur, wenn mehrere Daemons antworten.
+Home Assistant in einem Docker-Bridge-Netz sieht keine mDNS-Ankündigungen. Die Integration hinzufügen, **Mit einem openccu-loom-Daemon verbinden (Beta)** wählen und das manuelle Formular nutzen. Findet die Netzwerksuche andere Daemons, am Ende der Liste **Manuelle Eingabe** wählen.
 
 **Dialog „OpenCCU-Loom umgezogen?“**
 
