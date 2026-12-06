@@ -9,6 +9,7 @@ copyright: Copyright &copy; 2021-2026 Homematic(IP) Local contributors
 
 exclude_docs: |
   architecture-comparison-aiohomematic-vs-loom.md
+  glossary_terms.yml
   hooks/
   includes/
 

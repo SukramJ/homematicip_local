@@ -1,7 +1,7 @@
 ---
 translation_source: docs/loom.md
 translation_date: 2026-12-06
-translation_source_hash: 98240536ddca
+translation_source_hash: 975e4426ee7a
 ---
 
 # openccu-loom-Backend (Beta)

@@ -1,7 +1,7 @@
 ---
 translation_source: docs/advanced/security.md
-translation_date: 2026-04-01
-translation_source_hash: ac73bbffae1e
+translation_date: 2026-12-06
+translation_source_hash: a618c66ec609
 ---
 
 # Bewertete Sicherheitspraktiken

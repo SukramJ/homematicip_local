@@ -1,7 +1,7 @@
 ---
 translation_source: docs/advanced/unignore.md
-translation_date: 2026-04-01
-translation_source_hash: c03ecfa1bb90
+translation_date: 2026-12-06
+translation_source_hash: 9de5340796d8
 ---
 
 # Parameter sichtbar machen (Unignore)

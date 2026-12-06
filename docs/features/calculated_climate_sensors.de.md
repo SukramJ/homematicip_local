@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/calculated_climate_sensors.md
-translation_date: 2026-04-01
-translation_source_hash: 5cb55feb4879
+translation_date: 2026-12-06
+translation_source_hash: 3e14d6637b27
 ---
 
 # Kurzbeschreibung der berechneten Sensoren

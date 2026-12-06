@@ -1,0 +1,105 @@
+# Glossary terms for consistent German translations.
+#
+# This file defines how technical terms should be translated (or kept)
+# in the German documentation. Translators follow it; script/translate_docs.py only tracks
+# whether a translation is current.
+#
+# Format:
+#   english_term: german_translation
+#   english_term: ""  (empty = keep English term unchanged)
+
+# --- Homematic-specific terms (NEVER translate) ---
+CCU: ""
+CCU2: ""
+CCU3: ""
+RaspberryMatic: ""
+Homematic: ""
+HomematicIP: ""
+HmIP: ""
+BidCos-RF: ""
+BidCos-Wired: ""
+CUxD: ""
+CCU-Jack: ""
+godevccu: ""
+OpenCCU: ""
+openccu-loom: ""
+openccu-lite: ""
+ReGa: ""
+UNREACH: ""
+STICKY_UNREACH: ""
+CONFIG_PENDING: ""
+LOW_BAT: ""
+RSSI: ""
+
+# --- Home Assistant terms (NEVER translate) ---
+Home Assistant: ""
+Dashboard: ""
+Entity: ""
+Service: ""
+Action: ""
+Automation: ""
+Blueprint: ""
+Add-on: ""
+Marketplace: ""
+YAML: ""
+
+# --- Programming terms (NEVER translate) ---
+Python: ""
+async: ""
+asyncio: ""
+EventBus: ""
+DataPoint: ""
+Channel: ""
+Device: ""
+Paramset: ""
+callback: ""
+XML-RPC: ""
+JSON-RPC: ""
+MQTT: ""
+TLS: ""
+API: ""
+
+# --- UI elements (translate) ---
+Quick Start: Schnellstart
+Getting Started: Erste Schritte
+User Guide: Benutzerhandbuch
+Developer Guide: Entwicklerhandbuch
+Troubleshooting: Fehlerbehebung
+FAQ: "Häufige Fragen"
+Features: Funktionen
+Settings: Einstellungen
+Configuration: Konfiguration
+Overview: "Übersicht"
+
+# --- Common terms (translate) ---
+device: "Gerät"
+devices: "Geräte"
+interface: Schnittstelle
+parameter: Parameter
+value: Wert
+temperature: Temperatur
+switch: Schalter
+sensor: Sensor
+button: Taste
+dimmer: Dimmer
+blind: Jalousie
+cover: Abdeckung
+thermostat: Thermostat
+firmware: Firmware
+battery: Batterie
+signal strength: "Signalstärke"
+connection: Verbindung
+subscription: Abonnement
+event: Ereignis
+backup: Sicherung
+restore: Wiederherstellung
+
+# --- Section headings (translate) ---
+Prerequisites: Voraussetzungen
+Installation: Installation
+Usage: Verwendung
+Examples: Beispiele
+Notes: Hinweise
+Warning: Warnung
+See also: Siehe auch
+Next steps: "Nächste Schritte"

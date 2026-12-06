@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/optimistic_updates.md
-translation_date: 2026-04-01
-translation_source_hash: f4e4052cce49
+translation_date: 2026-12-06
+translation_source_hash: 59c97345c1d2
 ---
 
 # Optimistische Aktualisierungen & Rollback

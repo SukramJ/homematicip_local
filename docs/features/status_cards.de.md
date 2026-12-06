@@ -1,6 +1,7 @@
 ---
 translation_source: docs/features/status_cards.md
-translation_date: 2026-04-08
+translation_date: 2026-12-06
+translation_source_hash: be4d4905fadc
 ---
 
 # Status-Karten
