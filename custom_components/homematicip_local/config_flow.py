@@ -1096,9 +1096,9 @@ def get_loom_advanced_settings_schema(data: ConfigType) -> vol.Schema:
     toggles remain configurable here. Callbacks, MQTT, command pacing and
     interface/parameter options are the daemon's concern and are omitted.
 
-    The config-panel toggle is omitted too: the panel is not registered
-    for loom entries at all, so the switch would offer a choice that does
-    not exist. Device pages link at the daemon's own Config UI instead.
+    The config-panel toggle is omitted too: on a loom entry the panel hosts
+    the daemon's device editor (``loom_editor``) instead of this
+    integration's own device pages, which answer ``not_supported`` there.
     """
     advanced_config = data.get(CONF_ADVANCED_CONFIG, {})
     return vol.Schema(
