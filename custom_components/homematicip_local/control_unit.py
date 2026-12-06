@@ -1729,7 +1729,11 @@ class ControlConfig:
             verify_tls=self._verify_tls,
             token=self._loom_token,
             serial=self._serial,
-            client_session=aiohttp_client.async_get_clientsession(self.hass),
+            # HA's shared session verifies certificates; an entry with the
+            # check off (an openccu-lite box serves a self-signed one) needs
+            # the shared session that does not, or every request fails while
+            # the setup probe, which builds its own session, succeeded.
+            client_session=aiohttp_client.async_get_clientsession(self.hass, verify_ssl=self._verify_tls),
             # Sysvar/program marker filtering and enabled-by-default are
             # resolved daemon-side, so this backend threads no markers
             # through the way the direct-CCU path does. The versions that

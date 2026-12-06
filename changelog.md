@@ -21,6 +21,10 @@
   setup now tries HTTPS first and uses plain HTTP only when HTTPS does not answer; a daemon that announces TLS, or
   a setup with TLS switched on, is never tried in plain. Before, a box discovered with `tls=0` was set up over
   HTTP although it served HTTPS. A certificate the check rejects counts as no HTTPS answer (#1426).
+- **Fix: an openccu-loom entry with certificate verification off reaches a self-signed system.** With TLS on and
+  verification off, the setup check reached an openccu-lite box or daemon with a self-signed certificate, but the
+  running entry used Home Assistant's shared session, which verifies, and every request failed with
+  `CERTIFICATE_VERIFY_FAILED`. The entry now uses the shared session that matches its setting.
 - **System variables and programs survive a backend that serves no hub.** On openccu-lite without its Logic
   add-on, openccu-loom reports no system variables or programs; their entities stay registered (unavailable)
   under their keys instead of being removed, so they return when the add-on runs. Pinned by a test (#1428).
@@ -46,7 +50,7 @@
   alone — as of 2026-12-04 only OpenCCU nightly builds have it
 - Routine dependency and tooling bumps
 
-#### Bump openccu-loom-client to [2026.12.2](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.2)
+#### Bump openccu-loom-client to [2026.12.3](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.3)
 
 - For the openccu-loom backend (Beta) only; no runtime effect on the direct-CCU backend, where the client is not loaded
 - **Hub entities keep their keys when the system moves to new hardware.** Since openccu-loom 0.112.0 the daemon
@@ -58,6 +62,8 @@
 - **Fix:** the device editor finds the central by its key anchor, so it keeps working for an entry keyed on the
   anchor after a move to new hardware
 - Discovery reads the key anchors a daemon announces (TXT `keys`), which recognise a moved central
+- **Fix:** with certificate verification switched off, requests and the event stream skip the check also over
+  the session Home Assistant hands in; before, they verified anyway and failed against a self-signed certificate
 
 # Version [2.13.0](https://github.com/SukramJ/homematicip_local/compare/2.12.3...2.13.0) (unreleased)
 

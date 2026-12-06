@@ -28,6 +28,7 @@ from custom_components.homematicip_local.const import (
     CONF_LOOM_BOX_USERNAME,
     CONF_LOOM_TOKEN,
     CONF_TLS,
+    CONF_VERIFY_TLS,
 )
 from custom_components.homematicip_local.control_unit import (
     BaseControlUnit,
@@ -119,6 +120,28 @@ class TestControlConfigLoomBox:
         kwargs = loom_central_config.call_args.kwargs
         assert {k: v for k, v in kwargs.items() if k.startswith("box_")} == expected
         assert kwargs["host"] == "box.local"
+
+
+class TestLoomSessionVerifiesAsTheEntrySays:
+    """The session handed to the loom client follows the entry's certificate check."""
+
+    @pytest.mark.parametrize("verify_tls", [True, False])
+    async def test_create_central_takes_the_session_matching_verify_tls(
+        self, hass: HomeAssistant, verify_tls: bool
+    ) -> None:
+        loom_central_config = MagicMock()
+        loom_central_config.return_value.create_central = AsyncMock(return_value=MagicMock())
+        session = MagicMock()
+        with (
+            patch(f"{_CU}._import_loom_central_config", return_value=loom_central_config),
+            patch(f"{_CU}.aiohttp_client.async_get_clientsession", return_value=session) as get_session,
+        ):
+            data = _loom_data(**_BOX_DATA, **{CONF_VERIFY_TLS: verify_tls})
+            await ControlConfig(hass=hass, entry_id="entry", data=data).create_central()
+        get_session.assert_called_once_with(hass, verify_ssl=verify_tls)
+        kwargs = loom_central_config.call_args.kwargs
+        assert kwargs["client_session"] is session
+        assert kwargs["verify_tls"] is verify_tls
 
 
 class TestBoxGateError:
