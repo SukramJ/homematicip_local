@@ -739,11 +739,11 @@ Reload the entry: the start then fails with the rejected token and Home Assistan
 
 **"The daemon refused this action for the configured token (operator role)"**
 
-Paired tokens carry operator rights. Creating a CCU backup, installing a system update, clearing the cache, recording a session and removing a device need an admin token. For an entry that connects to the daemon directly: create one on the daemon's web UI (**Settings → API tokens**) and enter it under **Configure** → **Daemon connection**. An entry through an openccu-lite box has no API-token field; its box token is the only credential. For a device removal the hint appears in the Home Assistant log.
+Paired tokens carry operator rights. Creating a CCU backup, installing a system update, clearing the cache, recording a session and removing a device need an admin token. For an entry that connects to the daemon directly: create one on the daemon's web UI (**Settings → API tokens**) and enter it under **Configure** → **Daemon connection**. An entry through an openccu-lite box has no API-token field; its box token is the only credential: create a box API token with **Full access** on the box's token page and enter it as the box token under **Configure** → **Daemon connection**. For a device removal the hint appears in the Home Assistant log.
 
 **No discovery card for the daemon**
 
-Home Assistant in a Docker bridge network does not see mDNS announcements. Add the integration, choose **Connect to an openccu-loom daemon (Beta)** and use the manual form. If exactly one daemon answers the network search, the flow goes straight to its sign-in page and the manual form is not offered; **Manual entry** appears only when several daemons answer.
+Home Assistant in a Docker bridge network does not see mDNS announcements. Add the integration, choose **Connect to an openccu-loom daemon (Beta)** and use the manual form. If the network search finds other daemons, choose **Manual entry** at the end of the list.
 
 **"OpenCCU-Loom moved?" dialog**
 

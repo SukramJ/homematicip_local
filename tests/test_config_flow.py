@@ -3813,7 +3813,11 @@ class TestLoomZeroconfDiscovery:
             user = await hass.config_entries.flow.async_init(
                 HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER}
             )
-            token = await hass.config_entries.flow.async_configure(user["flow_id"], {"next_step_id": "loom"})
+            pick = await hass.config_entries.flow.async_configure(user["flow_id"], {"next_step_id": "loom"})
+            assert pick["step_id"] == "loom_pick"
+            token = await hass.config_entries.flow.async_configure(
+                pick["flow_id"], {CONF_LOOM_DAEMON: "192.168.1.50:8080"}
+            )
             assert token["step_id"] == "loom_token"
             done = await hass.config_entries.flow.async_configure(token["flow_id"], {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
@@ -4374,11 +4378,31 @@ class TestLoomActiveBrowse:
         assert manual["type"] == FlowResultType.FORM
         assert manual["step_id"] == "loom"
 
-    async def test_single_daemon_auto_selects_to_token(self, hass: HomeAssistant) -> None:
+    async def test_single_daemon_offers_pick_with_manual_entry(self, hass: HomeAssistant) -> None:
+        """One found daemon still gets the pick list, so the manual form stays reachable."""
         with patch(_BROWSE, return_value=[_loom_daemon("h1", 8080, "D1")]):
-            step = await self._init_loom(hass)
-        assert step["type"] == FlowResultType.FORM
-        assert step["step_id"] == "loom_token"
+            pick = await self._init_loom(hass)
+        assert pick["type"] == FlowResultType.FORM
+        assert pick["step_id"] == "loom_pick"
+        options = pick["data_schema"].schema[CONF_LOOM_DAEMON].config["options"]
+        assert [o["value"] for o in options] == ["h1:8080", LOOM_MANUAL_DAEMON]
+
+    async def test_single_daemon_pick_daemon_goes_to_token(self, hass: HomeAssistant) -> None:
+        with patch(_BROWSE, return_value=[_loom_daemon("h1", 8080, "D1")]):
+            pick = await self._init_loom(hass)
+            token = await hass.config_entries.flow.async_configure(pick["flow_id"], {CONF_LOOM_DAEMON: "h1:8080"})
+        assert token["step_id"] == "loom_token"
+
+    async def test_single_daemon_pick_manual_shows_manual_form(self, hass: HomeAssistant) -> None:
+        """A second, unannounced daemon is reachable while one other daemon announces itself."""
+        with patch(_BROWSE, return_value=[_loom_daemon("h1", 8080, "D1")]):
+            pick = await self._init_loom(hass)
+            manual = await hass.config_entries.flow.async_configure(
+                pick["flow_id"], {CONF_LOOM_DAEMON: LOOM_MANUAL_DAEMON}
+            )
+        assert manual["type"] == FlowResultType.FORM
+        assert manual["step_id"] == "loom"
+        assert CONF_VERIFY_TLS in manual["data_schema"].schema
 
     async def _init_loom(self, hass: HomeAssistant) -> dict:
         """Reach the loom step via the backend menu (always shown, see :class:`TestLoomBackendMenu`)."""
@@ -4467,6 +4491,10 @@ class TestLoomPairing:
                 HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER}
             )
             result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "loom"})
+            assert result["step_id"] == "loom_pick"
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"], {CONF_LOOM_DAEMON: "daemon.local:8119"}
+            )
             assert result["step_id"] == "loom_token"
             result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_LOOM_PAIR: True})
             result = await self._drain_progress(hass, result)

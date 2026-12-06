@@ -488,7 +488,7 @@ async def _async_loom_list_ccus(
     base_path: str | None,
     box: ConfigType | None = None,
 ) -> list[dict[str, Any]]:
-    """Return a daemon's CCUs for the discovery flow's CCU-selection step.
+    """Return a daemon's CCUs for the CCU-selection step and the daemon check of reauth, reconfigure and options.
 
     Surfaces the loom client's connection failures as the aiohomematic
     exceptions the config flow already maps (``AuthFailure`` → invalid_auth,
@@ -1688,12 +1688,12 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_loom_credentials(pending)
 
     async def async_step_loom_pick(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
-        """Pick a discovered openccu-loom daemon (or choose manual entry)."""
+        """Pick a discovered openccu-loom daemon (or choose manual entry).
+
+        Shown for a single found daemon too: the manual form is the only way to
+        a daemon that does not announce itself and to the certificate switch.
+        """
         daemons = self._loom_discovered_daemons
-        if len(daemons) == 1:
-            self._loom_discovery = daemons[0]
-            self._loom_offer = None
-            return await self.async_step_loom_token()
         if user_input is not None:
             choice = user_input[CONF_LOOM_DAEMON]
             if choice == LOOM_MANUAL_DAEMON:
@@ -2265,8 +2265,9 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle an openccu-loom daemon discovered via mDNS.
 
         Daemons that announce their served CCU serials (TXT key ``ccus``)
-        are deduplicated per CCU: configured loom entries follow the
-        daemon's announced host/port, and the card is suppressed once every
+        are deduplicated per CCU: when a configured loom entry's CCU is
+        announced at another host/port, the flow asks before the entry moves
+        there (an announcement is unauthenticated), and the card is suppressed once every
         announced CCU is set up on the loom backend. A serial configured on
         the direct-CCU backend keeps the card as the discovery path to the
         in-place backend switch. Pre-``ccus`` daemons fall back to a
@@ -2481,8 +2482,8 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         disc = self._loom_discovery
         host = disc[CONF_HOST]
         daemon_port = disc.get(CONF_LOOM_PORT)
-        # Same as the discovered path's CCU listing, which leaves the client's
-        # certificate check on.
+        # Same default as the discovered path's CCU listing: a discovered
+        # daemon carries no verification setting, so its certificate is checked.
         verify_tls = disc.get(CONF_VERIFY_TLS, True)
         try:
             offer, disc[CONF_TLS] = await _async_probe_loom_offer_tls_first(

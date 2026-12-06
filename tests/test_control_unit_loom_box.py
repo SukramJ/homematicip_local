@@ -183,7 +183,7 @@ class TestStartCentralLoomFailures:
         )
 
     async def test_other_start_failure_is_logged(self, caplog: pytest.LogCaptureFixture) -> None:
-        """A failure outside the loom client keeps its treatment: logged, not raised."""
+        """A start failure that is no refused credential, transport error or version mismatch is logged, not raised."""
         from aiohomematic.exceptions import NoConnectionException
 
         with caplog.at_level(logging.WARNING, logger=_CU):

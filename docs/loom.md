@@ -30,8 +30,7 @@ Discovery cards skip this menu: a CCU found over SSDP goes straight to the CCU s
 After choosing openccu-loom, Home Assistant looks for daemons on the local network for three seconds:
 
 - **None found** → the manual form (next section).
-- **Exactly one found** → straight to the sign-in page of that daemon. The manual form is not offered then — also when that daemon is already set up.
-- **Several found** → **Select daemon**, a list of `<name> (<host>:<port>)` entries plus **Manual entry**.
+- **One or more found** → **Select daemon**, a list of `<name> (<host>:<port>)` entries plus **Manual entry**.
 
 A daemon that cannot announce itself over mDNS — for example when Home Assistant runs in a Docker bridge network — is set up through the manual form.
 
@@ -53,7 +52,7 @@ A daemon that cannot announce itself over mDNS — for example when Home Assista
 
 Out of the box the daemon serves plain HTTP on port 8119. With **Use TLS** left on, such a daemon does not answer and the form shows *Cannot connect to CCU …* — switch TLS off and submit again.
 
-A certificate that fails verification counts as "no HTTPS answer"; the check is never repeated without verification. For a self-signed certificate switch **Verify TLS certificate** off. During setup that switch exists only on the manual form; a daemon set up from its discovery card or from the network search verifies the certificate. Afterwards it can be changed under **Configure → Daemon connection**.
+A certificate that fails verification counts as "no HTTPS answer"; the check is never repeated without verification. For a self-signed certificate switch **Verify TLS certificate** off. During setup that switch exists only on the manual form; a daemon set up from its discovery card or picked from the network search verifies the certificate. To set up a found daemon with a self-signed certificate, choose **Manual entry** and enter its address. Afterwards it can be changed under **Configure → Daemon connection**.
 
 ### Signing in
 
@@ -69,7 +68,7 @@ The next page — **Sign in to the OpenCCU-Loom daemon (Beta)** — shows only t
 Through an openccu-lite box the box token is the **only** credential: the host is the box, TLS refers to the box's web server, and the API token stays empty.
 
 !!! info "Operator and admin tokens"
-    Paired tokens — from the daemon or from the box — carry **operator** rights. That covers device control. Creating a CCU backup, installing a system update, clearing the cache, recording a session and removing a device need an **admin** token. For an entry that connects to the daemon directly: create one on the daemon's web UI (**Settings → API tokens**) and paste it in the entry's [connection settings](#changing-the-connection). An entry through an openccu-lite box has no API-token field — the box token is its only credential. Without admin rights these actions fail with a hint saying so; for a device removal the hint is in the Home Assistant log.
+    Paired tokens — from the daemon or from the box — carry **operator** rights. That covers device control. Creating a CCU backup, installing a system update, clearing the cache, recording a session and removing a device need an **admin** token. For an entry that connects to the daemon directly: create one on the daemon's web UI (**Settings → API tokens**) and paste it in the entry's [connection settings](#changing-the-connection). An entry through an openccu-lite box has no API-token field — the box token is its only credential: create a box API token with **Full access** on the box's token page and paste it as the entry's box token in the connection settings. Without admin rights these actions fail with a hint saying so; for a device removal the hint is in the Home Assistant log.
 
 After signing in, Home Assistant asks the daemon for the CCUs it serves.
 
