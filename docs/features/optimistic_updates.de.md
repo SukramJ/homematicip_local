@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/features/optimistic_updates.md
+translation_source: docs/features/optimistic_updates.md
 translation_date: 2026-04-01
 translation_source_hash: f4e4052cce49
 ---

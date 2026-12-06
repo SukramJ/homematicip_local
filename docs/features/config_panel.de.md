@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/features/config_panel.md
+translation_source: docs/features/config_panel.md
 translation_date: 2026-04-01
 translation_source_hash: dd3410609095
 ---

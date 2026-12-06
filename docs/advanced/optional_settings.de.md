@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/advanced/optional_settings.md
+translation_source: docs/advanced/optional_settings.md
 translation_date: 2026-11-02
 translation_source_hash: 2a5b9e312cf7
 ---

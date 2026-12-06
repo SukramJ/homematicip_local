@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/device_support.md
+translation_source: docs/device_support.md
 translation_date: 2026-04-01
 translation_source_hash: e2126f6f5db7
 ---

@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/features/schedule_card.md
+translation_source: docs/features/schedule_card.md
 translation_date: 2026-04-01
 translation_source_hash: 413105916eb9
 ---

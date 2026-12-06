@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/features/homeassistant_actions.md
+translation_source: docs/features/homeassistant_actions.md
 translation_date: 2026-04-01
 translation_source_hash: 4e8e07accf4c
 ---

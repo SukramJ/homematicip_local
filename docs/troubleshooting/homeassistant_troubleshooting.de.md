@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/troubleshooting/homeassistant_troubleshooting.md
+translation_source: docs/troubleshooting/homeassistant_troubleshooting.md
 translation_date: 2026-04-01
 translation_source_hash: 8e9eba4a4876
 ---

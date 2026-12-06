@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/features/homeassistant_events.md
+translation_source: docs/features/homeassistant_events.md
 translation_date: 2026-08-02
 translation_source_hash: d144149088e1
 ---

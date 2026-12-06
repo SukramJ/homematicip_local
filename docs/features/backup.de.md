@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/features/backup.md
+translation_source: docs/features/backup.md
 translation_date: 2026-11-10
 translation_source_hash: b8e55de3017f
 ---

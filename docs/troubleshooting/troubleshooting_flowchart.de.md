@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/troubleshooting/troubleshooting_flowchart.md
+translation_source: docs/troubleshooting/troubleshooting_flowchart.md
 translation_date: 2026-04-01
 translation_source_hash: 7f9005cf352d
 ---

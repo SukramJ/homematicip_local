@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/advanced/homeassistant_naming.md
+translation_source: docs/advanced/homeassistant_naming.md
 translation_date: 2026-04-01
 translation_source_hash: 6b9c1c39f516
 ---

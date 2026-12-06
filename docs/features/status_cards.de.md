@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/features/status_cards.md
+translation_source: docs/features/status_cards.md
 translation_date: 2026-04-08
 ---
 

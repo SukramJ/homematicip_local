@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/advanced/unignore.md
+translation_source: docs/advanced/unignore.md
 translation_date: 2026-04-01
 translation_source_hash: c03ecfa1bb90
 ---

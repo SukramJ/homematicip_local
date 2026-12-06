@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/features/week_profile.md
+translation_source: docs/features/week_profile.md
 translation_date: 2026-04-01
 translation_source_hash: 48147676f86a
 ---

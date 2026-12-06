@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/advanced/security.md
+translation_source: docs/advanced/security.md
 translation_date: 2026-04-01
 translation_source_hash: ac73bbffae1e
 ---

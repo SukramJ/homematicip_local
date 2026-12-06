@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/advanced/cuxd_ccu_jack.md
+translation_source: docs/advanced/cuxd_ccu_jack.md
 translation_date: 2026-04-01
 translation_source_hash: 753ba50627ff
 ---

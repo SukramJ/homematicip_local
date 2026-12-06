@@ -1,5 +1,5 @@
 ---
-translation_source: docs/user/features/calculated_climate_sensors.md
+translation_source: docs/features/calculated_climate_sensors.md
 translation_date: 2026-04-01
 translation_source_hash: 5cb55feb4879
 ---
