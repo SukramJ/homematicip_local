@@ -3471,7 +3471,10 @@ class TestOptionsFlowLoom:
         entry.add_to_hass(hass)
         result = await hass.config_entries.options.async_init(entry.entry_id)
 
-        with patch("custom_components.homematicip_local.config_flow.ControlConfig") as control_config:
+        with (
+            patch(_LOOM_LIST, AsyncMock(return_value=[])),
+            patch("custom_components.homematicip_local.config_flow.ControlConfig") as control_config,
+        ):
             control_config.return_value.check_config = AsyncMock(return_value=None)
             menu = await hass.config_entries.options.async_configure(
                 result["flow_id"], {"next_step_id": "loom_connection"}
@@ -4105,7 +4108,9 @@ class TestAsyncLoomListCcus:
             patch(_LOOM_LIST.replace("_async_loom_list_ccus", "_import_loom_list_ccus"), return_value=fake),
             pytest.raises(LoomIncompatibleVersionError),
         ):
-            await _async_loom_list_ccus(hass, host="h", port=1, tls=False, token="t", base_path="/api/v1")
+            await _async_loom_list_ccus(
+                hass, host="h", port=1, tls=False, verify_tls=False, token="t", base_path="/api/v1"
+            )
 
     async def test_maps_auth_error(self, hass: HomeAssistant) -> None:
         from openccu_loom_client import LoomAuthError
@@ -4115,7 +4120,9 @@ class TestAsyncLoomListCcus:
             patch(_LOOM_LIST.replace("_async_loom_list_ccus", "_import_loom_list_ccus"), return_value=fake),
             pytest.raises(AuthFailure),
         ):
-            await _async_loom_list_ccus(hass, host="h", port=1, tls=False, token="t", base_path="/api/v1")
+            await _async_loom_list_ccus(
+                hass, host="h", port=1, tls=False, verify_tls=False, token="t", base_path="/api/v1"
+            )
 
     async def test_maps_other_error(self, hass: HomeAssistant) -> None:
         fake = AsyncMock(side_effect=RuntimeError("boom"))
@@ -4123,12 +4130,16 @@ class TestAsyncLoomListCcus:
             patch(_LOOM_LIST.replace("_async_loom_list_ccus", "_import_loom_list_ccus"), return_value=fake),
             pytest.raises(NoConnectionException),
         ):
-            await _async_loom_list_ccus(hass, host="h", port=1, tls=False, token="t", base_path="/api/v1")
+            await _async_loom_list_ccus(
+                hass, host="h", port=1, tls=False, verify_tls=False, token="t", base_path="/api/v1"
+            )
 
     async def test_returns_result(self, hass: HomeAssistant) -> None:
         fake = AsyncMock(return_value=[{"serial": "X", "name": "n", "host": "h", "model": "m", "available": True}])
         with patch(_LOOM_LIST.replace("_async_loom_list_ccus", "_import_loom_list_ccus"), return_value=fake):
-            result = await _async_loom_list_ccus(hass, host="h", port=1, tls=False, token="t", base_path="/api/v1")
+            result = await _async_loom_list_ccus(
+                hass, host="h", port=1, tls=False, verify_tls=False, token="t", base_path="/api/v1"
+            )
         assert result == [{"serial": "X", "name": "n", "host": "h", "model": "m", "available": True}]
 
 
@@ -4554,15 +4565,22 @@ class TestLoomBoxIngress:
         """A direct daemon listing carries no box_* keyword at all."""
         fake = AsyncMock(return_value=_BOX_CCUS)
         with patch(_LOOM_LIST.replace("_async_loom_list_ccus", "_import_loom_list_ccus"), return_value=fake):
-            await _async_loom_list_ccus(hass, host="h", port=1, tls=False, token="t", base_path="/api/v1")
+            await _async_loom_list_ccus(
+                hass, host="h", port=1, tls=False, verify_tls=False, token="t", base_path="/api/v1"
+            )
         assert not any(key.startswith("box_") for key in fake.await_args.kwargs)
 
     async def test_async_loom_list_ccus_forwards_box_kwargs(self, hass: HomeAssistant) -> None:
         """The box token reaches the client's list_ccus as its box_* keyword."""
         fake = AsyncMock(return_value=_BOX_CCUS)
         with patch(_LOOM_LIST.replace("_async_loom_list_ccus", "_import_loom_list_ccus"), return_value=fake):
-            await _async_loom_list_ccus(hass, host="box", port=None, tls=True, token="", base_path=None, box=_BOX)
-        fake.assert_awaited_once_with(host="box", port=None, tls=True, token="", base_path=None, **_BOX_KWARGS)
+            await _async_loom_list_ccus(
+                hass, host="box", port=None, tls=True, verify_tls=False, token="", base_path=None, box=_BOX
+            )
+        # verify_tls reaches the client: its default verifies, which fails against a self-signed box.
+        fake.assert_awaited_once_with(
+            host="box", port=None, tls=True, verify_tls=False, token="", base_path=None, **_BOX_KWARGS
+        )
 
     async def test_box_gate_refusal_lists_as_invalid_auth(self, hass: HomeAssistant) -> None:
         """The box refusing the box token is a credential verdict, not a connection failure."""
@@ -4573,7 +4591,9 @@ class TestLoomBoxIngress:
             patch(_LOOM_LIST.replace("_async_loom_list_ccus", "_import_loom_list_ccus"), return_value=fake),
             pytest.raises(AuthFailure),
         ):
-            await _async_loom_list_ccus(hass, host="box", port=None, tls=True, token="", base_path=None, box=_BOX)
+            await _async_loom_list_ccus(
+                hass, host="box", port=None, tls=True, verify_tls=False, token="", base_path=None, box=_BOX
+            )
 
     @pytest.mark.parametrize(
         ("code", "key"),
@@ -4672,7 +4692,10 @@ class TestLoomBoxIngress:
         entry = TestOptionsFlowLoom()._loom_entry(box=True)
         entry.add_to_hass(hass)
         result = await hass.config_entries.options.async_init(entry.entry_id)
-        with patch("custom_components.homematicip_local.config_flow.ControlConfig") as control_config:
+        with (
+            patch(_LOOM_LIST, AsyncMock(return_value=[])),
+            patch("custom_components.homematicip_local.config_flow.ControlConfig") as control_config,
+        ):
             control_config.return_value.check_config = AsyncMock(return_value=None)
             await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "loom_connection"})
             done = await hass.config_entries.options.async_configure(
@@ -4691,7 +4714,10 @@ class TestLoomBoxIngress:
         entry.add_to_hass(hass)
         result = await hass.config_entries.options.async_init(entry.entry_id)
         new_token = "olt_" + "e" * 32
-        with patch("custom_components.homematicip_local.config_flow.ControlConfig") as control_config:
+        with (
+            patch(_LOOM_LIST, AsyncMock(return_value=[])),
+            patch("custom_components.homematicip_local.config_flow.ControlConfig") as control_config,
+        ):
             control_config.return_value.check_config = AsyncMock(return_value=None)
             form = await hass.config_entries.options.async_configure(
                 result["flow_id"], {"next_step_id": "loom_connection"}
@@ -5513,6 +5539,7 @@ class TestLoomReauth:
         session = _FakePairingSession(result=_pair_result("approved", token="tok-paired"))
         probe = _daemon_probe(kind="ccu-addon", paths=frozenset({"pairing"}))
         with (
+            patch(_LOOM_LIST, AsyncMock(return_value=[])),
             patch(_PROBE, AsyncMock(return_value=probe)),
             patch(_START_PAIRING, AsyncMock(return_value=session)) as start,
             patch(_CHECK_CONFIG, AsyncMock(return_value=None)),
@@ -5533,6 +5560,7 @@ class TestLoomReauth:
         entry.add_to_hass(hass)
         probe = AsyncMock(return_value=_daemon_probe(kind="standalone", paths=frozenset({"bearer"})))
         with (
+            patch(_LOOM_LIST, AsyncMock(return_value=[])),
             patch(_PROBE, probe),
             patch("custom_components.homematicip_local.config_flow.ControlConfig") as control_config,
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
@@ -5548,16 +5576,6 @@ class TestLoomReauth:
         assert entry.data[CONF_LOOM_TOKEN] == "new-token"
         assert control_config.call_args.kwargs["data"][CONF_LOOM_TOKEN] == "new-token"
         probe.assert_awaited_once_with(host="daemon.local", port=8119, tls=False, verify_tls=False, base_path="/api/v1")
-
-    async def test_refused_token_shows_invalid_auth(self, hass: HomeAssistant) -> None:
-        entry = _direct_loom_entry()
-        entry.add_to_hass(hass)
-        with patch(_CHECK_CONFIG, AsyncMock(side_effect=AuthFailure("refused"))):
-            form = await entry.start_reauth_flow(hass)
-            result = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_TOKEN: "bad"})
-        assert result["step_id"] == "reauth_loom"
-        assert result["errors"] == {"base": "invalid_auth"}
-        assert entry.data[CONF_LOOM_TOKEN] == "old-token"
 
     @pytest.mark.parametrize("unreachable", [False, True], ids=["daemon without self-description", "probe failure"])
     async def test_undescribed_or_unreachable_daemon_gets_token_and_pairing(
@@ -5580,6 +5598,7 @@ class TestLoomReconfigure:
         entry = TestOptionsFlowLoom()._loom_entry(box=True)
         entry.add_to_hass(hass)
         with (
+            patch(_LOOM_LIST, AsyncMock(return_value=[])),
             patch(_CHECK_CONFIG, AsyncMock(return_value=None)),
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
@@ -5599,6 +5618,7 @@ class TestLoomReconfigure:
         entry = TestOptionsFlowLoom()._loom_entry()
         entry.add_to_hass(hass)
         with (
+            patch(_LOOM_LIST, AsyncMock(return_value=[])),
             patch("custom_components.homematicip_local.config_flow.ControlConfig") as control_config,
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
@@ -5836,3 +5856,95 @@ class TestMoveToNewHardware:
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "already_configured"
         assert entry.unique_id == _OLD_SERIAL
+
+
+_LOOM_LIST_IMPORT = "custom_components.homematicip_local.config_flow._import_loom_list_ccus"
+
+
+def _loom_client_error(kind: str) -> Exception:
+    """Return the loom-client error a daemon answer of ``kind`` raises."""
+    import openccu_loom_client as loom
+
+    return {
+        "401": lambda: loom.LoomAuthError(status=401, method="GET", url="/system/ccu"),
+        "403": lambda: loom.LoomForbiddenError(status=403, method="GET", url="/system/ccu"),
+        "unreachable": lambda: loom.LoomTransportError("connection refused"),
+        "incompatible": lambda: loom.LoomIncompatibleVersionError("daemon lacks capability"),
+    }[kind]()
+
+
+_LOOM_ANSWERS = [
+    pytest.param("401", "invalid_auth", id="token-unknown"),
+    pytest.param("403", "invalid_auth", id="token-lacks-role"),
+    pytest.param("unreachable", "cannot_connect", id="daemon-unreachable"),
+    pytest.param("incompatible", "incompatible_version", id="daemon-incompatible"),
+]
+
+
+class TestLoomConnectionCheckReachesDaemon:
+    """Reauth, reconfigure and the options connection step ask the daemon before they store anything.
+
+    The loom client's ``check_config`` validates the data only, so without a
+    daemon round trip every token and host was stored as a success.
+    """
+
+    async def test_check_uses_the_connection_the_entry_will_use(self, hass: HomeAssistant) -> None:
+        """Same keywords as the running entry's central: no base path, the entry's verification setting."""
+        entry = TestOptionsFlowLoom()._loom_entry()
+        entry.add_to_hass(hass)
+        fake = AsyncMock(return_value=[])
+        with (
+            patch(_LOOM_LIST_IMPORT, return_value=fake),
+            patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
+        ):
+            form = await entry.start_reconfigure_flow(hass)
+            result = await hass.config_entries.flow.async_configure(
+                form["flow_id"],
+                {CONF_HOST: "daemon2.local", CONF_LOOM_PORT: 8120, CONF_TLS: True, CONF_VERIFY_TLS: False},
+            )
+            await hass.async_block_till_done()
+        assert result["reason"] == "reconfigure_successful"
+        fake.assert_awaited_once_with(
+            host="daemon2.local", port=8120, tls=True, verify_tls=False, token="old-token", base_path=None
+        )
+
+    @pytest.mark.parametrize(("answer", "error"), _LOOM_ANSWERS)
+    async def test_options_connection(self, hass: HomeAssistant, answer: str, error: str) -> None:
+        entry = TestOptionsFlowLoom()._loom_entry()
+        entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        with patch(_LOOM_LIST_IMPORT, return_value=AsyncMock(side_effect=_loom_client_error(answer))):
+            await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "loom_connection"})
+            failed = await hass.config_entries.options.async_configure(
+                result["flow_id"], {CONF_HOST: "daemon2.local", CONF_TLS: True, CONF_VERIFY_TLS: True}
+            )
+        assert failed["step_id"] == "loom_connection"
+        assert failed["errors"] == {"base": error}
+        assert entry.data[CONF_HOST] == const.HOST
+
+    @pytest.mark.parametrize(("answer", "error"), _LOOM_ANSWERS)
+    async def test_reauth_token(self, hass: HomeAssistant, answer: str, error: str) -> None:
+        entry = _direct_loom_entry()
+        entry.add_to_hass(hass)
+        fake = AsyncMock(side_effect=_loom_client_error(answer))
+        probe = AsyncMock(return_value=_daemon_probe(kind="standalone", paths=frozenset({"bearer"})))
+        with patch(_PROBE, probe), patch(_LOOM_LIST_IMPORT, return_value=fake):
+            form = await entry.start_reauth_flow(hass)
+            result = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_TOKEN: "new-token"})
+        assert result["step_id"] == "reauth_loom"
+        assert result["errors"] == {"base": error}
+        assert entry.data[CONF_LOOM_TOKEN] == "old-token"
+        assert fake.await_args.kwargs["token"] == "new-token"
+
+    @pytest.mark.parametrize(("answer", "error"), _LOOM_ANSWERS)
+    async def test_reconfigure(self, hass: HomeAssistant, answer: str, error: str) -> None:
+        entry = TestOptionsFlowLoom()._loom_entry()
+        entry.add_to_hass(hass)
+        with patch(_LOOM_LIST_IMPORT, return_value=AsyncMock(side_effect=_loom_client_error(answer))):
+            form = await entry.start_reconfigure_flow(hass)
+            result = await hass.config_entries.flow.async_configure(
+                form["flow_id"], {CONF_HOST: "daemon2.local", CONF_TLS: True, CONF_VERIFY_TLS: True}
+            )
+        assert result["step_id"] == "reconfigure_loom"
+        assert result["errors"] == {"base": error}
+        assert entry.data[CONF_HOST] == const.HOST
