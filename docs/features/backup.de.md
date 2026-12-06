@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/backup.md
-translation_date: 2026-11-10
-translation_source_hash: b8e55de3017f
+translation_date: 2026-12-06
+translation_source_hash: 8d7f3f831efc
 ---
 
 # CCU-Sicherung
@@ -9,7 +9,7 @@ translation_source_hash: b8e55de3017f
 Die Homematic(IP) Local-Integration bietet zwei Sicherungsmechanismen: einen **Backup Agent**, der in das Home Assistant-Sicherungssystem integriert ist, und eine **manuelle Sicherungsschaltfläche** für CCU-Systemsicherungen bei Bedarf.
 
 !!! note "Nur OpenCCU"
-CCU-Systemsicherungen sind nur für **OpenCCU** (ehemals RaspberryMatic) verfügbar, einschließlich der OpenCCU Home Assistant App. Auf CCU2, CCU3, Debmatic, piVCCU und Homegear werden Sicherungsschaltfläche und Backup Agent nicht angeboten. Siehe die [Backend-Funktionsmatrix](../homeassistant_integration.de.md#backend-funktionsmatrix).
+CCU-Systemsicherungen sind nur für **OpenCCU** (ehemals RaspberryMatic) verfügbar, einschließlich der OpenCCU Home Assistant App. Auf CCU2, CCU3, Debmatic und piVCCU werden Sicherungsschaltfläche und Backup Agent nicht angeboten. Siehe die [Backend-Funktionsmatrix](../homeassistant_integration.de.md#backend-funktionsmatrix).
 
 ---
 

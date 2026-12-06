@@ -1,27 +1,27 @@
 # Homematic(IP) Local for OpenCCU
 
-This is the comprehensive user guide for the **Homematic(IP) Local for OpenCCU** Home Assistant integration, which uses aiohomematic as its core library.
+This is the comprehensive user guide for the **Homematic(IP) Local for OpenCCU** Home Assistant integration, which connects either directly to the CCU (through aiohomematic) or through an [openccu-loom](loom.md) daemon (Beta).
 
 ## Quick Start
 
-- **Installation**: Via HACS (recommended) or manual
+- **Installation**: Via the Marketplace (recommended) or manual
 - **Documentation**: This guide + [aiohomematic docs](https://sukramj.dev/aiohomematic/)
 - **Issues**: [GitHub Issues](https://github.com/sukramj/homematicip_local/issues)
 - **Discussions**: [GitHub Discussions](https://github.com/sukramj/homematicip_local/discussions)
 
 ## At a Glance
 
-- Local Home Assistant integration for Homematic(IP) hubs (CCU2/3, OpenCCU, Debmatic, Homegear)
+- Local Home Assistant integration for Homematic(IP) hubs (CCU2/3, OpenCCU, OpenCCU Lite, Debmatic)
 - No cloud required - fully local communication
-- XML-RPC for control and push state updates; JSON-RPC for names and rooms
+- Two backends: direct CCU connection (XML-RPC for control and push state updates, JSON-RPC for names and rooms) or the [openccu-loom backend (Beta)](loom.md)
 - Auto-discovery supported for CCU and compatible hubs
-- Minimum requirements: Home Assistant 2025.10.0+
+- Minimum requirements: Home Assistant 2026.11.0+
 
 ## Related Integrations
 
 | Integration                                                                         | Use Case                               |
 | ----------------------------------------------------------------------------------- | -------------------------------------- |
-| **Homematic(IP) Local for OpenCCU**                                                 | Local control via CCU/OpenCCU/Homegear |
+| **Homematic(IP) Local for OpenCCU**                                                 | Local control via CCU/OpenCCU          |
 | [Homematic(IP) Cloud](https://www.home-assistant.io/integrations/homematicip_cloud) | Cloud control via Access Point         |
 | [Homematic IP Local (HCU)](https://github.com/Ediminator/hacs-homematicip-hcu)      | Local control via HmIP-HCU1            |
 
@@ -29,11 +29,13 @@ This is the comprehensive user guide for the **Homematic(IP) Local for OpenCCU**
 
 ## Installation
 
-### HACS (Recommended)
+### Marketplace (Recommended)
 
-1. In Home Assistant, go to **HACS** → **Integrations** → **Explore & Download Repositories**
-2. Search for "Homematic(IP) Local for OpenCCU"
-3. Install and restart Home Assistant when prompted
+From Home Assistant 2026.11 on, use the Home Assistant **Marketplace**. On earlier versions, the same steps apply in [HACS](https://hacs.xyz).
+
+1. In Home Assistant, open the **Marketplace** and browse the integrations
+2. Search for "Homematic(IP) Local for OpenCCU" and install it
+3. Restart Home Assistant when prompted
 
 ### Manual Installation
 
@@ -48,13 +50,14 @@ This is the comprehensive user guide for the **Homematic(IP) Local for OpenCCU**
 
 ### Hardware
 
-This integration works with any CCU-compatible Homematic hub:
-
 - CCU2/CCU3
 - OpenCCU (formerly RaspberryMatic)
+- [OpenCCU Lite](https://github.com/hobbyquaker/openccu-lite) (CCU platform without ReGaHSS; supported through the [openccu-loom backend](loom.md))
 - Debmatic
-- Homegear
 - Home Assistant OS/Supervised with suitable app + communication device
+
+!!! note
+    This list is exhaustive. Third-party hubs that reimplement the CCU interfaces (XML-RPC, JSON-RPC, ReGa) are not supported, even if they appear to work. Issues reported against such a setup are closed without further assessment.
 
 **Minimum CCU Firmware:**
 
@@ -63,22 +66,24 @@ This integration works with any CCU-compatible Homematic hub:
 
 ### Backend Feature Matrix {#backend-feature-matrix}
 
-Device control and state updates work on every supported backend. Some hub-level features depend on the backend type, because they rely on the CCU's ReGa/JSON-RPC API or on OpenCCU-specific system functions:
+Device control and state updates work on every supported hub. On the direct CCU connection, some hub-level features depend on the hub type, because they rely on the CCU's ReGa/JSON-RPC API or on OpenCCU-specific system functions. For entries on the openccu-loom backend see [Differences from the direct CCU connection](loom.md#differences-from-the-direct-ccu-connection).
 
-| Feature                                        | CCU2/CCU3, Debmatic, piVCCU | OpenCCU | OpenCCU (HA App) | Homegear |
-| ---------------------------------------------- | :-------------------------: | :-----: | :--------------: | :------: |
-| Programs & system variables                    |             ✅              |   ✅    |        ✅        |    ❌    |
-| Rooms, functions, device/channel names         |             ✅              |   ✅    |        ✅        |    ❌    |
-| Service & alarm messages, inbox, install mode  |             ✅              |   ✅    |        ✅        |    ❌    |
-| Device firmware updates                        |             ✅              |   ✅    |        ✅        |    ❌    |
-| Ping/Pong connection check                     |             ✅              |   ✅    |        ✅        |    ❌    |
-| **CCU system backup** (button, agent, service) |             ❌              |   ✅    |        ✅        |    ❌    |
-| **CCU system update** (firmware update entity) |             ❌              |   ✅    |        ❌        |    ❌    |
+| Feature                                        | CCU2/CCU3, Debmatic, piVCCU | OpenCCU | OpenCCU (HA App) |
+| ---------------------------------------------- | :-------------------------: | :-----: | :--------------: |
+| Programs & system variables                    |             ✅              |   ✅    |        ✅        |
+| Rooms, functions, device/channel names         |             ✅              |   ✅    |        ✅        |
+| Service & alarm messages, inbox, install mode  |             ✅              |   ✅    |        ✅        |
+| Device firmware updates                        |             ✅              |   ✅    |        ✅        |
+| Ping/Pong connection check                     |             ✅              |   ✅    |        ✅        |
+| **CCU system backup** (button, agent, service) |             ❌              |   ✅    |        ✅        |
+| **CCU system update** (firmware update entity) |             ❌              |   ✅    |        ❌        |
 
 - **CCU system backup** uses OpenCCU's backup script functions; CCU2/CCU3 and their clones do not expose them. See [CCU Backup](features/backup.md).
 - **CCU system update** is additionally disabled for the OpenCCU Home Assistant App, because the Supervisor manages app updates.
 
 ### Firewall and Ports
+
+The ports below apply to the direct CCU connection. An openccu-loom entry only needs the daemon's port (default 8119) or, through an openccu-lite box, the box's web server (443/80).
 
 | Interface       | Purpose                  | Default Port | TLS Port |
 | --------------- | ------------------------ | ------------ | -------- |
@@ -123,8 +128,17 @@ Or manually:
 ### Configuration Flow
 
 ```
-Step 1: CCU Connection → Backend Detection → Step 2: TLS & Interfaces → Finish or Configure Advanced
+Step 0: Select Backend → Step 1: CCU Connection → Hub Detection → Step 2: TLS & Interfaces → Finish or Configure Advanced
 ```
+
+#### Step 0: Select Backend
+
+Adding the integration always opens the menu **Select backend**:
+
+- **Connect directly to a CCU (aiohomematic)** — the steps below.
+- **Connect to an openccu-loom daemon (Beta)** — see [openccu-loom Backend](loom.md#setting-up).
+
+A CCU found by discovery skips this menu and starts at Step 1.
 
 #### Step 1: CCU Connection
 
@@ -148,7 +162,7 @@ The instance name is a unique identifier for your HA installation when communica
 
 After entering credentials, the integration automatically detects:
 
-- Backend type (CCU2, CCU3, OpenCCU, Debmatic, Homegear)
+- Backend type (CCU2, CCU3, OpenCCU, Debmatic)
 - Available interfaces (HmIP-RF, BidCos-RF, BidCos-Wired, Virtual Devices, CUxD, CCU-Jack)
 - TLS configuration
 
@@ -512,6 +526,7 @@ System variables are imported as disabled entities. Enable them in Settings → 
 
 ## See Also
 
+- [openccu-loom Backend](loom.md)
 - [Actions Reference](features/homeassistant_actions.md)
 - [Device Configuration Panel](features/config_panel.md)
 - [Climate Schedule Card](features/climate_schedule_card.md)

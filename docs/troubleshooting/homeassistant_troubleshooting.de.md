@@ -1,12 +1,12 @@
 ---
 translation_source: docs/troubleshooting/homeassistant_troubleshooting.md
-translation_date: 2026-04-01
-translation_source_hash: 8e9eba4a4876
+translation_date: 2026-12-06
+translation_source_hash: f2a0b72d0934
 ---
 
 # Häufige Probleme und Fehlerbehebung (Home Assistant)
 
-Dieses Dokument hilft bei der schnellen Analyse und Behebung typischer Probleme bei der Verwendung von aiohomematic mit Home Assistant (Integration: Homematic(IP) Local). Die Hinweise gelten für CCU (CCU2/3, OpenCCU, piVCCU/Debmatic) und Homegear, sofern nicht anders angegeben.
+Dieses Dokument hilft bei der schnellen Analyse und Behebung typischer Probleme bei der Verwendung von aiohomematic mit Home Assistant (Integration: Homematic(IP) Local). Die Hinweise gelten für die direkte CCU-Verbindung (CCU2/3, OpenCCU, piVCCU/Debmatic), sofern nicht anders angegeben; Einträge mit dem openccu-loom-Backend haben einen eigenen [Abschnitt O](#o-openccu-loom-backend).
 
 !!! note
 Falls Begriffe wie Integration, App, Backend, Interface oder Channel unbekannt sind, bitte zuerst das [Glossar](https://sukramj.dev/aiohomematic/de/reference/glossary/) lesen.
@@ -40,6 +40,7 @@ Dieser Abschnitt bietet eine schnelle Übersicht über häufige Symptome und der
 | Warnung "Error fetching initial data"                        | CCU-REGA-Skript hat ungültige Daten zurückgegeben, CCU überlastet                                                                         | [3L](#l-error-fetching-initial-data)                                       |
 | Reparaturmeldung "Incomplete device data"                    | Paramset-Beschreibungen für Geräte fehlen, CCU-Datenkorruption oder Kommunikationsproblem                                                 | [3M](#m-unvollstandige-geratedaten)                                        |
 | "GET_ALL_DEVICE_DATA failed" + JSONDecodeError               | Geräte-/Channel-Name enthält ungültige Zeichen, die die JSON-Ausgabe beschädigen                                                          | [3N](#n-get_all_device_data-fehlgeschlagen-json-parse-fehler)              |
+| openccu-loom-Eintrag startet nicht oder fragt nach einem Token | Daemon nicht erreichbar, Token abgelehnt, TLS-Einstellung oder Daemon und Integration passen nicht zusammen | [3O](#o-openccu-loom-backend) |
 
 ---
 
@@ -51,7 +52,7 @@ Bei Problemen diese Schritte systematisch durchgehen, um die Ursache zu identifi
 
 Bevor integrationsspezifische Probleme untersucht werden, die grundlegende Verbindung prüfen:
 
-- **CCU/Homegear-Erreichbarkeit**: Ist die CCU-Weboberfläche im Browser erreichbar? Falls nicht, hat möglicherweise die CCU selbst ein Problem.
+- **CCU-Erreichbarkeit**: Ist die CCU-Weboberfläche im Browser erreichbar? Falls nicht, hat möglicherweise die CCU selbst ein Problem.
 - **Uhrzeit und Datum**: Ist die Uhrzeit/das Datum auf der CCU korrekt? Eine falsche Uhrzeit kann Authentifizierungsprobleme verursachen.
 - **Ressourcen**: Hat die CCU genügend CPU/RAM? Die Systemdiagnose der CCU prüfen.
 - **Netzwerkverbindung**: Kann Home Assistant die CCU erreichen? Versuchen, die CCU-IP vom Home Assistant Host aus anzupingen:
@@ -701,6 +702,65 @@ Anders als bei anderen Problemen erfordert dies direktes JSON-RPC-Debugging, da 
 
 ---
 
+### O) openccu-loom-Backend {#o-openccu-loom-backend}
+
+Dieser Abschnitt gilt nur für Einträge mit dem [openccu-loom-Backend (Beta)](../loom.md). Callback-Ports, XML-RPC und ReGa spielen dort keine Rolle — der Daemon hält die CCU-Verbindung, Home Assistant spricht nur mit dem Daemon.
+
+**Fehler in den Einrichtungs- und Verbindungsformularen**
+
+Einige Texte sprechen von der „CCU“; bei einem openccu-loom-Eintrag ist der Daemon gemeint.
+
+| Meldung | Ursache | Lösung |
+| --- | --- | --- |
+| *Verbindung zur CCU … nicht möglich* | Daemon unter Host/Port nicht erreichbar, falsche TLS-Einstellung oder Zertifikat abgelehnt | Host und Port prüfen (Vorgabe 8119). Ein Daemon ab Werk spricht unverschlüsseltes HTTP: **TLS verwenden** ausschalten. Selbstsigniertes Zertifikat: **TLS-Zertifikat prüfen** ausschalten (manuelles Formular, Verbindungseinstellungen) |
+| *Authentifizierung bei CCU … fehlgeschlagen* | Der Daemon oder die openccu-lite-Box hat das Token abgelehnt | Gültiges Token einfügen oder erneut koppeln |
+| *… passen nicht zusammen …* | Dem Daemon fehlt eine Fähigkeit, die diese Integration braucht | Daemon und Integration aktualisieren |
+| *Der Daemon meldet keine CCUs.* | Der Daemon bedient noch keine CCU | Die CCU zuerst im Daemon einrichten |
+| *… bietet weder ein API-Token noch das Koppeln als Anmeldung an …* | Die Anmelde-Einstellungen des Daemons lassen Home Assistant keinen Weg | Tokens oder Kopplung am Daemon einschalten |
+| *Kopplung ist auf diesem Daemon deaktiviert.* | Kopplung am Daemon ausgeschaltet | Token in der Weboberfläche des Daemons anlegen und einfügen |
+| *Der Daemon erlaubt Kopplung nur aus dem lokalen Netz.* | Home Assistant liegt nicht im lokalen Netz des Daemons | Stattdessen ein Token einfügen |
+| *Die Kopplung wurde abgelehnt …* / *… ist abgelaufen.* | Code nicht innerhalb von fünf Minuten bestätigt, abgelehnt oder falsch eingetippt | Abgelaufen: neu beginnen. Abgelehnt oder falsch eingetippt: Der Daemon weist eine neue Anfrage von Home Assistant zehn Minuten lang ab (das Formular zeigt dann *Verbindung zur CCU … nicht möglich*) — warten oder stattdessen ein Token einfügen |
+| *Kopplung abgebrochen: Das vom Daemon gemeldete Zertifikat …* | Das Zertifikat, das der Daemon meldet, ist nicht das, das die Verbindung gesehen hat | Netzwerkweg prüfen (Proxy?), bevor du es erneut versuchst |
+| *Die openccu-lite-Box erlaubt Programmen nicht, Zugriff anzufragen.* | Kopplung an der Box ausgeschaltet | Auf der API-Token-Seite der Box einschalten oder dort ein Token mit dem Scope `addon:openccu-loom` anlegen und einfügen |
+
+**Zustand des Eintrags nach einem Start**
+
+| Zustand in Home Assistant | Ursache | Was passiert / was tun |
+| --- | --- | --- |
+| *Einrichtungsfehler, wird erneut versucht* — „openccu-loom daemon not reachable: …“ | Der Daemon war beim Start nicht erreichbar | Home Assistant versucht es selbst erneut. Prüfen, ob der Daemon läuft und der Host stimmt |
+| Reparatur *Authentifizierung für <Name> abgelaufen* (der Eintrag muss erneut authentifiziert werden) | Der Daemon (401/403) oder die Box hat die gespeicherte Anmeldeinformation abgelehnt | Der Karte folgen: neues Token einfügen oder erneut koppeln — siehe [Erneut anmelden](../loom.md#signing-in-again) |
+| *Einrichtungsfehler* — „daemon at … is missing required capabilities“ | Daemon und Integration passen nicht zusammen | Daemon und Integration aktualisieren, dann den Eintrag neu laden. Home Assistant wiederholt das nicht selbst |
+
+Ist der Daemon erreichbar, beantwortet den Start aber mit einem HTTP-Fehler (5xx, 429, 404), wird der Eintrag ohne funktionierende Verbindung geladen, und im Log steht *START_CENTRAL: Failed to start central unit …*. Den Eintrag neu laden, sobald der Daemon bereit ist.
+
+**Token während des Betriebs widerrufen**
+
+Ein Token, das der Daemon nicht mehr annimmt, während der Eintrag läuft, startet keine erneute Authentifizierung. Im Log steht:
+
+```
+central <name>: the daemon rejected this client's credential — push has stopped until it is replaced
+```
+
+Den Eintrag neu laden: Der Start scheitert dann am abgelehnten Token, und Home Assistant fragt nach einem neuen.
+
+**„the daemon refused this action for the configured token (operator role)“**
+
+Gekoppelte Tokens haben Operator-Rechte. Eine CCU-Sicherung erstellen, ein Systemupdate installieren, den Cache leeren, eine Sitzung aufzeichnen und ein Gerät löschen erfordern ein Admin-Token. Bei einem Eintrag, der sich direkt mit dem Daemon verbindet: in der Weboberfläche des Daemons anlegen (**Einstellungen → API-Tokens**) und unter **Konfigurieren** → **Daemon-Verbindung** eintragen. Ein Eintrag über eine openccu-lite-Box hat kein Feld für ein API-Token; sein Box-Token ist die einzige Anmeldeinformation. Beim Löschen eines Geräts steht der Hinweis im Log von Home Assistant.
+
+**Keine Erkennungskarte für den Daemon**
+
+Home Assistant in einem Docker-Bridge-Netz sieht keine mDNS-Ankündigungen. Die Integration hinzufügen, **Mit einem openccu-loom-Daemon verbinden (Beta)** wählen und das manuelle Formular nutzen. Antwortet bei der Netzwerksuche genau ein Daemon, geht der Ablauf direkt auf dessen Anmeldeseite, und das manuelle Formular wird nicht angeboten; **Manuelle Eingabe** erscheint nur, wenn mehrere Daemons antworten.
+
+**Dialog „OpenCCU-Loom umgezogen?“**
+
+Eine Erkennungskarte, die wie die eines neuen Daemons aussieht, öffnet diesen Dialog, wenn ein Daemon, der die CCU des Eintrags bedient, sich unter einer anderen Adresse angekündigt hat. Nur bestätigen, wenn du den Daemon selbst verlegt hast — das Token des Eintrags wird an die neue Adresse gesendet. Siehe [OpenCCU-Loom umgezogen?](../loom.md#openccu-loom-moved).
+
+**Systemvariablen und Programme auf openccu-lite nicht verfügbar**
+
+openccu-lite ohne sein Logic-Add-on bedient keinen Hub. Die Entitäten bleiben unter ihren Schlüsseln registriert und werden wieder aufgenommen, sobald das Add-on läuft; bleiben sie nicht verfügbar, den Eintrag neu laden.
+
+---
+
 ## 4) Netzwerk, Ports und Container
 
 ### Erforderliche Ports
@@ -851,7 +911,7 @@ Beim Melden von Problemen auf GitHub die folgenden Informationen für eine besse
 
 ### Umgebungsinformationen
 
-- **CCU-Typ und Firmware-Version**: CCU3 Firmware 3.x.x, OpenCCU-Version, piVCCU/Debmatic-Version, Homegear-Version usw.
+- **CCU-Typ und Firmware-Version**: CCU3 Firmware 3.x.x, OpenCCU-Version, piVCCU/Debmatic-Version, openccu-loom-Version usw.
 - **Home Assistant Version**: Core-Version (z.B. 2024.1.0)
 - **Integrationsversion**: Homematic(IP) Local Version
 - **Python-Version** (falls relevant): Entspricht normalerweise der Python-Version von Home Assistant

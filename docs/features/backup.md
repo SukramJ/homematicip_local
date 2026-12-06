@@ -3,7 +3,7 @@
 The Homematic(IP) Local integration provides two backup mechanisms: a **Backup Agent** that integrates with the Home Assistant backup system, and a **manual backup button** for on-demand CCU system backups.
 
 !!! note "OpenCCU only"
-CCU system backups are only available for **OpenCCU** (formerly RaspberryMatic), including the OpenCCU Home Assistant App. On CCU2, CCU3, Debmatic, piVCCU and Homegear the backup button and the backup agent are not offered. See the [backend feature matrix](../homeassistant_integration.md#backend-feature-matrix).
+CCU system backups are only available for **OpenCCU** (formerly RaspberryMatic), including the OpenCCU Home Assistant App. On CCU2, CCU3, Debmatic and piVCCU the backup button and the backup agent are not offered. See the [backend feature matrix](../homeassistant_integration.md#backend-feature-matrix).
 
 ---
 

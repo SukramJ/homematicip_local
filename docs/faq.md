@@ -8,7 +8,7 @@ This page answers common questions about aiohomematic and the Homematic(IP) Loca
 
 ### What is aiohomematic?
 
-aiohomematic is a modern, async Python library for controlling Homematic and HomematicIP devices. It handles the low-level communication with CCU/Homegear backends via XML-RPC and JSON-RPC protocols.
+aiohomematic is a modern, async Python library for controlling Homematic and HomematicIP devices. It handles the low-level communication with the CCU via XML-RPC and JSON-RPC and is the backend of the direct CCU connection.
 
 ### What is the difference between aiohomematic and Homematic(IP) Local?
 
@@ -19,17 +19,23 @@ aiohomematic is a modern, async Python library for controlling Homematic and Hom
 | **Can be used standalone** | Yes                                                     | No (requires HA)                                                  |
 | **Repository**             | [aiohomematic](https://github.com/sukramj/aiohomematic) | [homematicip_local](https://github.com/sukramj/homematicip_local) |
 
-### Which backends are supported?
+### Which hubs are supported?
 
 - CCU3 / CCU2
 - OpenCCU (formerly RaspberryMatic)
+- [OpenCCU Lite](https://github.com/hobbyquaker/openccu-lite), through the openccu-loom backend
 - piVCCU / Debmatic
-- Homegear
+
+The list is exhaustive. Homegear and other third-party hubs that reimplement the CCU interfaces are not supported.
+
+### What is the openccu-loom backend?
+
+A second way to connect, next to the direct CCU connection: Home Assistant talks to an [openccu-loom](https://sukramj.dev/openccu-loom/) daemon, which owns the CCU connection. OpenCCU Lite is supported through this backend only; it is still in Beta; for every other hub the direct CCU connection remains the recommended setup. See [openccu-loom Backend](loom.md).
 
 ### What are the minimum requirements?
 
 - **Python**: 3.14+ (for standalone library use)
-- **Home Assistant**: 2025.10.0+ (for integration)
+- **Home Assistant**: 2026.11.0+ (for integration)
 - **CCU Firmware**: CCU2 ≥2.53.27, CCU3 ≥3.53.26 (for HomematicIP devices)
 
 ---
@@ -38,9 +44,9 @@ aiohomematic is a modern, async Python library for controlling Homematic and Hom
 
 ### How do I install the integration?
 
-**Via HACS (Recommended):**
+**Via the Marketplace (Recommended):**
 
-1. Open HACS in Home Assistant
+1. Open the **Marketplace** in Home Assistant (before Home Assistant 2026.11: HACS)
 2. Search for "Homematic(IP) Local for OpenCCU"
 3. Install and restart Home Assistant
 4. Add integration via Settings → Devices & Services
@@ -58,7 +64,7 @@ There are multiple Homematic-related integrations:
 | -------------------------------------------------------------------------------------- | ----------- | -------------------- | --------------- |
 | **[Homematic](https://www.home-assistant.io/integrations/homematic/)**                 | HA Core     | CCU (local)          | ⚠️ Unmaintained |
 | **[HomematicIP Cloud](https://www.home-assistant.io/integrations/homematicip_cloud/)** | HA Core     | Access Point (cloud) | Active          |
-| **Homematic(IP) Local**                                                                | HACS Custom | CCU (local)          | ✅ Active       |
+| **Homematic(IP) Local**                                                                | Marketplace | CCU (local)          | ✅ Active       |
 
 **Why is the Homematic core integration unmaintained?**
 
@@ -322,7 +328,8 @@ Always attach diagnostics when reporting issues.
 
 ## See Also
 
-- [Troubleshooting Guide](https://sukramj.dev/aiohomematic/troubleshooting/)
+- [Troubleshooting Guide](troubleshooting/homeassistant_troubleshooting.md)
+- [openccu-loom Backend](loom.md)
 - [Getting Started](https://sukramj.dev/aiohomematic/getting_started/)
 - [User Guide](homeassistant_integration.md)
 - [Glossary](https://sukramj.dev/aiohomematic/reference/glossary/)

@@ -1,7 +1,7 @@
 ---
 translation_source: docs/faq.md
-translation_date: 2026-04-01
-translation_source_hash: c3cb478f6702
+translation_date: 2026-12-06
+translation_source_hash: 309b1cf1ebfa
 ---
 
 # Häufige Fragen
@@ -14,7 +14,7 @@ Diese Seite beantwortet häufig gestellte Fragen zu aiohomematic und der Homemat
 
 ### Was ist aiohomematic?
 
-aiohomematic ist eine moderne, async Python-Bibliothek zur Steuerung von Homematic- und HomematicIP-Geräten. Sie übernimmt die Low-Level-Kommunikation mit CCU/Homegear-Backends über XML-RPC- und JSON-RPC-Protokolle.
+aiohomematic ist eine moderne, async Python-Bibliothek zur Steuerung von Homematic- und HomematicIP-Geräten. Sie übernimmt die Low-Level-Kommunikation mit der CCU über XML-RPC und JSON-RPC und ist das Backend der direkten CCU-Verbindung.
 
 ### Was ist der Unterschied zwischen aiohomematic und Homematic(IP) Local?
 
@@ -25,17 +25,23 @@ aiohomematic ist eine moderne, async Python-Bibliothek zur Steuerung von Homemat
 | **Eigenständig verwendbar** | Ja                                                      | Nein (erfordert HA)                                               |
 | **Repository**              | [aiohomematic](https://github.com/sukramj/aiohomematic) | [homematicip_local](https://github.com/sukramj/homematicip_local) |
 
-### Welche Backends werden unterstützt?
+### Welche Zentralen werden unterstützt?
 
 - CCU3 / CCU2
 - OpenCCU (ehemals RaspberryMatic)
+- [OpenCCU Lite](https://github.com/hobbyquaker/openccu-lite), über das openccu-loom-Backend
 - piVCCU / Debmatic
-- Homegear
+
+Die Liste ist abschließend. Homegear und andere Zentralen von Drittanbietern, die die CCU-Schnittstellen nachbauen, werden nicht unterstützt.
+
+### Was ist das openccu-loom-Backend?
+
+Ein zweiter Verbindungsweg neben der direkten CCU-Verbindung: Home Assistant spricht mit einem [openccu-loom](https://sukramj.dev/openccu-loom/)-Daemon, der die CCU-Verbindung übernimmt. OpenCCU Lite wird nur über dieses Backend unterstützt; es befindet sich noch in der Beta; für alle anderen Zentralen bleibt die direkte CCU-Verbindung der empfohlene Weg. Siehe [openccu-loom-Backend](loom.md).
 
 ### Was sind die Mindestanforderungen?
 
 - **Python**: 3.14+ (für eigenständige Bibliotheksnutzung)
-- **Home Assistant**: 2025.10.0+ (für die Integration)
+- **Home Assistant**: 2026.11.0+ (für die Integration)
 - **CCU Firmware**: CCU2 ≥2.53.27, CCU3 ≥3.53.26 (für HomematicIP-Geräte)
 
 ---
@@ -44,9 +50,9 @@ aiohomematic ist eine moderne, async Python-Bibliothek zur Steuerung von Homemat
 
 ### Wie installiere ich die Integration?
 
-**Über HACS (empfohlen):**
+**Über den Marketplace (empfohlen):**
 
-1. HACS in Home Assistant öffnen
+1. Den **Marketplace** in Home Assistant öffnen (vor Home Assistant 2026.11: HACS)
 2. Nach "Homematic(IP) Local for OpenCCU" suchen
 3. Installieren und Home Assistant neu starten
 4. Integration hinzufügen über Einstellungen → Geräte & Dienste
@@ -64,7 +70,7 @@ Es gibt mehrere Homematic-bezogene Integrationen:
 | -------------------------------------------------------------------------------------- | ----------- | -------------------- | ----------------- |
 | **[Homematic](https://www.home-assistant.io/integrations/homematic/)**                 | HA Core     | CCU (lokal)          | ⚠️ Nicht gepflegt |
 | **[HomematicIP Cloud](https://www.home-assistant.io/integrations/homematicip_cloud/)** | HA Core     | Access Point (Cloud) | Aktiv             |
-| **Homematic(IP) Local**                                                                | HACS Custom | CCU (lokal)          | ✅ Aktiv          |
+| **Homematic(IP) Local**                                                                | Marketplace | CCU (lokal)          | ✅ Aktiv          |
 
 **Warum wird die Homematic-Core-Integration nicht mehr gepflegt?**
 
@@ -328,7 +334,8 @@ Diagnosedaten immer anhängen, wenn Probleme gemeldet werden.
 
 ## Siehe auch
 
-- [Fehlerbehebung](https://sukramj.dev/aiohomematic/de/troubleshooting/)
+- [Fehlerbehebung](troubleshooting/homeassistant_troubleshooting.md)
+- [openccu-loom-Backend](loom.md)
 - [Erste Schritte](https://sukramj.dev/aiohomematic/de/getting_started/)
 - [Benutzerhandbuch](homeassistant_integration.md)
 - [Glossar](https://sukramj.dev/aiohomematic/de/reference/glossary/)
