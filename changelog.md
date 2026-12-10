@@ -58,6 +58,10 @@
   device's configuration through them can use the services `get_paramset`, `get_link_paramset` and
   `reload_device_config` (or the WebSocket command `config/reload_device_config`), which stay; copying a
   paramset, master profiles and the hub data have no replacement (#1377).
+- **Fix: the climate schedule editor is readable on phones.** Below 768 px start and end time of a period were
+  drawn on top of each other and some temperatures were cut off, in the climate schedule card and in the panel's
+  schedule page. Each row now has one column per value, and the column headings sit above their values
+  (SukramJ/homematicip-local-frontend#124).
 
 ### Documentation
 
