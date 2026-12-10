@@ -146,6 +146,15 @@ class BackendStack:
         """Return the daemon REST base URL."""
         return f"http://127.0.0.1:{self.daemon_rest_port}"
 
+    def ccu_device_firmware(self, *, address: str) -> tuple[str, str]:
+        """Return FIRMWARE and AVAILABLE_FIRMWARE of a godevccu device description."""
+        import xmlrpc.client
+
+        with xmlrpc.client.ServerProxy(f"http://127.0.0.1:{self.ccu_xml_rpc_port}") as proxy:
+            description = proxy.getDeviceDescription(address)
+        assert isinstance(description, dict)
+        return str(description.get("FIRMWARE", "")), str(description.get("AVAILABLE_FIRMWARE", ""))
+
     def parent_device_count(self) -> int:
         """Return the number of parent devices godevccu currently exposes.
 
@@ -160,6 +169,28 @@ class BackendStack:
             devices = proxy.listDevices()
         assert isinstance(devices, list)
         return sum(1 for device in devices if ":" not in str(device.get("ADDRESS", "")))
+
+    def refresh_daemon_firmware(self) -> None:
+        """Make the daemon re-read the device firmware data from godevccu (``POST /api/v1/devices/firmware/refresh``)."""
+        req = urllib.request.Request(  # noqa: S310 - loopback only
+            f"{self.daemon_url}/api/v1/devices/firmware/refresh",
+            headers={"Authorization": f"Bearer {DAEMON_TOKEN}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=30.0):  # noqa: S310 - loopback only
+            pass
+
+    def set_ccu_firmware(self, *, address: str, installed: str, available: str) -> None:
+        """Stage a device firmware change in godevccu; an empty field stays as it is."""
+        body = json.dumps({"address": address, "installed": installed, "available": available}).encode()
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.ccu_control_port}/set_firmware",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5.0):  # noqa: S310 - loopback only
+            pass
 
     def set_ccu_value(self, *, address: str, value_key: str, value: object) -> None:
         """Drive a CCU-side state change via the godevccu control API."""

@@ -15,17 +15,20 @@ parity assertion is simply "all planes produced the same trace".
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from inspect import isawaitable
 import json
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import urllib.request
 
 from homeassistant.core import HomeAssistant
 
 from .parity import Snapshot
+
+if TYPE_CHECKING:
+    from .stack import BackendStack
 
 PROBE_TIMEOUT = 30.0
 _POLL = 0.25
@@ -187,6 +190,62 @@ async def _probe_ccu_push(
         out.append(ActionResult(key=key, step=f"push.{step}", outcome=want if ok else "timeout"))
 
 
+# A version godevccu's embedded descriptions never carry, so an update entity
+# that shows it got it from the staged change.
+_INSTALLED_FIRMWARE = "99.9.9"
+
+
+def _pick_update(snap: Snapshot) -> tuple[str, str, str] | None:
+    """Return (canonical key, entity_id, device address) of the first HmIP device update entity."""
+    for key in sorted(snap.entities):
+        entity = snap.entities[key]
+        if (match := re.fullmatch(r"update:(vcu\d+)", key)) and entity.model and entity.model.startswith("HmIP-"):
+            return key, entity.entity_id, match.group(1).upper()
+    return None
+
+
+def _firmware_shown(hass: HomeAssistant, entity_id: str) -> str:
+    """Return state, installed and latest version of an update entity as one comparable string."""
+    return (
+        f"{_state(hass, entity_id)} "
+        f"{_attr(hass, entity_id, 'installed_version')}->{_attr(hass, entity_id, 'latest_version')}"
+    )
+
+
+async def _probe_firmware(
+    hass: HomeAssistant,
+    *,
+    key: str,
+    entity_id: str,
+    address: str,
+    backend: BackendStack,
+    refresh_firmware: Callable[[], Awaitable[object]],
+    out: list[ActionResult],
+) -> None:
+    """Change a device's installed firmware in godevccu and back — the update entity must follow both steps.
+
+    godevccu only changes the device description; each step reaches the plane
+    through the plane's firmware refresh. An offered firmware is not probed:
+    godevccu stages no FIRMWARE_UPDATE_STATE, and aiohomematic shows an HmIP
+    device's available firmware only in a ready update state.
+    """
+    installed, available = await asyncio.to_thread(backend.ccu_device_firmware, address=address)
+    initial = _firmware_shown(hass, entity_id)
+    steps = (
+        ("install", _INSTALLED_FIRMWARE, "", f"off {_INSTALLED_FIRMWARE}->{_INSTALLED_FIRMWARE}"),
+        ("restore", installed, available, initial),
+    )
+    for step, set_installed, set_available, want in steps:
+        await asyncio.to_thread(
+            backend.set_ccu_firmware, address=address, installed=set_installed, available=set_available
+        )
+        await refresh_firmware()
+        ok = await _wait_for(hass, predicate=lambda want=want: _firmware_shown(hass, entity_id) == want)
+        if not ok:
+            print(f"firmware.{step}@{key}: want {want!r}, shown {_firmware_shown(hass, entity_id)!r}")
+        out.append(ActionResult(key=key, step=f"firmware.{step}", outcome=want if ok else "timeout"))
+
+
 async def probe_config_surface(*, control: Any, key: str) -> list[ActionResult]:
     """Fetch the VALUES paramset description for the probed switch channel.
 
@@ -215,8 +274,15 @@ async def probe_config_surface(*, control: Any, key: str) -> list[ActionResult]:
     return [ActionResult(key=key, step="config.paramset", outcome=parameters)]
 
 
-async def run_action_probes(hass: HomeAssistant, *, snap: Snapshot, control_port: int) -> list[ActionResult]:
+async def run_action_probes(
+    hass: HomeAssistant,
+    *,
+    snap: Snapshot,
+    backend: BackendStack,
+    refresh_firmware: Callable[[], Awaitable[object]],
+) -> list[ActionResult]:
     """Run every service + push probe against one plane and return its trace."""
+    control_port = backend.ccu_control_port
     out: list[ActionResult] = []
     if switch := _pick(snap, domain="switch"):
         await _probe_switch(hass, key=switch[0], entity_id=switch[1], out=out)
@@ -225,4 +291,14 @@ async def run_action_probes(hass: HomeAssistant, *, snap: Snapshot, control_port
         await _probe_cover(hass, key=cover[0], entity_id=cover[1], out=out)
     if climate := _pick(snap, domain="climate"):
         await _probe_climate(hass, key=climate[0], entity_id=climate[1], control_port=control_port, out=out)
+    if update := _pick_update(snap):
+        await _probe_firmware(
+            hass,
+            key=update[0],
+            entity_id=update[1],
+            address=update[2],
+            backend=backend,
+            refresh_firmware=refresh_firmware,
+            out=out,
+        )
     return out
