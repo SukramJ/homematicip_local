@@ -50,7 +50,7 @@ HISTORY_REPOS: Final[tuple[str, ...]] = ("SukramJ/aiohomematic",)
 MAX_RELEASES_TO_SCAN: Final = 100
 
 # Claude model used for the triage summary (override via the ANALYZER_MODEL env var)
-DEFAULT_ANALYZER_MODEL: Final = "claude-sonnet-4-5"
+DEFAULT_ANALYZER_MODEL: Final = "claude-sonnet-5-5"
 
 # Documentation links
 DOCS_LINKS: Final[dict[str, str]] = {
