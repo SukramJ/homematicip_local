@@ -8,6 +8,9 @@
 
 ### Integration
 
+- **Fix: the `firmware_update_state` attribute of a firmware update entity shows the current state.** It kept the
+  state from when the entity was created, for example `READY_FOR_UPDATE` after the update was installed
+  ([#1443](https://github.com/SukramJ/homematicip_local/issues/1443)).
 - **Fix: openccu-loom setup offers the manual form when the search finds a single daemon**, so a second daemon and a
   self-signed certificate can be set up there too. The **Manual entry** option is translated.
 - **Fix: openccu-loom connection changes are checked against the daemon.** Reauthentication with a pasted token,
