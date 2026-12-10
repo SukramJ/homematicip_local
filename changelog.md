@@ -80,7 +80,7 @@
   alone — as of 2026-12-04 only OpenCCU nightly builds have it
 - Routine dependency and tooling bumps
 
-#### Bump openccu-loom-client to [2026.12.3](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.3)
+#### Bump openccu-loom-client to [2026.12.4](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.4)
 
 - For the openccu-loom backend (Beta) only; no runtime effect on the direct-CCU backend, where the client is not loaded
 - **Hub entities keep their keys when the system moves to new hardware.** Since openccu-loom 0.112.0 the daemon
@@ -94,6 +94,9 @@
 - Discovery reads the key anchors a daemon announces (TXT `keys`), which recognise a moved central
 - **Fix:** with certificate verification switched off, requests and the event stream skip the check also over
   the session Home Assistant hands in; before, they verified anyway and failed against a self-signed certificate
+- **Firmware updates show up right away.** When the daemon reports a changed firmware record (openccu-loom 0.114.0
+  or newer), the device's update entity shows a newly offered version, a running installation or the installed
+  version at once instead of at its next poll. A manual refresh of the entity updates it the same way
 
 # Version [2.13.0](https://github.com/SukramJ/homematicip_local/compare/2.12.3...2.13.0) (unreleased)
 
