@@ -391,9 +391,37 @@ async def async_remove_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -
 
 
 async def async_remove_config_entry_device(
-    hass: HomeAssistant, entry: HomematicConfigEntry, device_entry: dr.DeviceEntry
+    hass: HomeAssistant, entry: HomematicConfigEntry, device_entry: dr.DeviceEntry | dr.ChildDeviceEntry
 ) -> bool:
-    """Remove a config entry from a device."""
+    """
+    Remove a config entry from a device.
+
+    A sub device (a channel group or the schedule) is a grouping in Home
+    Assistant only; the backend has nothing to delete for it. Home Assistant
+    hands the hook the child entry itself and removes just that child when the
+    hook returns True, so the device and its other sub devices stay. Calling
+    delete_device for it removed the whole Homematic device with all its
+    entities, and on the openccu-loom backend unpaired it from the CCU.
+    """
+    if isinstance(device_entry, dr.ChildDeviceEntry):
+        _LOGGER.debug("Removing sub device %s from Home Assistant only", device_entry.id)
+        return True
+
+    # A legacy sub device not yet converted to a child is a main entry whose
+    # identifier ends in -<group_no> or -schedule. Treat it the same way; when
+    # the identifier cannot be split unambiguously, refuse rather than risk
+    # deleting (or unpairing) the whole device.
+    match _sub_device_suffix(identifiers=device_entry.identifiers):
+        case None:
+            _LOGGER.warning(
+                "Device %s not removed: its identifier does not say whether it is a sub device", device_entry.id
+            )
+            return False
+        case "":
+            pass
+        case _:
+            _LOGGER.debug("Removing legacy sub device %s from Home Assistant only", device_entry.id)
+            return True
 
     if (device_address := get_device_address_from_identifiers(identifiers=device_entry.identifiers)) is None:
         return False
@@ -425,6 +453,23 @@ async def async_remove_config_entry_device(
 async def update_listener(hass: HomeAssistant, entry: HomematicConfigEntry) -> None:
     """Handle options update."""
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+def _sub_device_suffix(*, identifiers: set[tuple[str, str]]) -> str | None:
+    """
+    Return the sub-device suffix of a device's own identifier.
+
+    ``""`` for a device itself or one without an identifier of this
+    integration, ``-<group_no>`` or ``-schedule`` for a sub device, ``None``
+    when the identifier cannot be split unambiguously (see
+    ``_split_device_identifier``).
+    """
+    for domain, identifier in identifiers:
+        if domain == DOMAIN and IDENTIFIER_SEPARATOR in identifier:
+            if (parts := _split_device_identifier(identifier)) is None:
+                return None
+            return parts[2]
+    return ""
 
 
 def _split_device_identifier(identifier: str) -> tuple[str, str, str] | None:
