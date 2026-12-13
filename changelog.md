@@ -79,7 +79,16 @@
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.5](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.5)
+#### Bump aiohomematic to [2026.12.6](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.6)
+
+- **Breaking for HmIP-WGT, HmIP-WGT-A, HmIP-WGTC and HmIP-WGTC-A with sub devices enabled:** a channel joins a
+  channel group only if its type fits, as on the openccu-loom backend. The key and switch channels of these displays
+  are no longer part of the backlight's dimmer group, so the device has no sub devices any more and their entities
+  belong to the device itself. The then empty sub device stays in the device list and can be deleted
+- **HmIP-WGT, HmIP-WGT-A, HmIP-WGTC, HmIP-WGTC-A:** the switch on channel 4 loses "ch4" in its name, with or without
+  sub devices
+- **HmIP-LSC (direct-CCU backend):** the three schedule switches of the week profile channel 2 are no longer created
+  and are removed with the other entities the device no longer has
 
 - **Fix: the firmware update entity follows a firmware change again.** After a device firmware update the entity kept
   the old installed version and "update available" until it was updated by hand or the integration was reloaded
