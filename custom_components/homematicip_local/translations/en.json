@@ -524,6 +524,9 @@
       "last_event_age": {
         "name": "Last Event Age"
       },
+      "last_seen": {
+        "name": "Last seen"
+      },
       "light_level": {
         "name": "Light level"
       },

@@ -52,12 +52,14 @@ from aiohomematic.model.hub import ProgramDpSwitch, SysvarDpSwitch
 
 if TYPE_CHECKING:
     from openccu_loom_client.compat.aiohomematic.model.alarm_panel import LoomDpAlarmControlPanel
+    from openccu_loom_client.compat.aiohomematic.model.last_seen import LoomDpLastSeen
 
 _g: object | None
 _c: object | None
 _h: object | None
 _a: object | None
 _e: object | None
+_ls: object | None
 try:
     from openccu_loom_client.compat.aiohomematic.model import (
         alarm_panel as _loom_alarm_panel,
@@ -65,15 +67,17 @@ try:
         event as _loom_event,
         generic as _loom_generic,
         hub as _loom_hub,
+        last_seen as _loom_last_seen,
     )
 except ImportError:  # pragma: no cover - CCU-only install
-    _g = _c = _h = _a = _e = None
+    _g = _c = _h = _a = _e = _ls = None
 else:
     _g = _loom_generic
     _c = _loom_custom
     _h = _loom_hub
     _a = _loom_alarm_panel
     _e = _loom_event
+    _ls = _loom_last_seen
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -139,6 +143,9 @@ PROGRAM_DP_SWITCH = _pair(ProgramDpSwitch, "ProgramDpSwitch", _h)
 
 # ---- loom-only (no aiohomematic class) ----
 LOOM_DP_ALARM_CONTROL_PANEL: tuple[type[LoomDpAlarmControlPanel], ...] = _loom_only("LoomDpAlarmControlPanel", _a)
+# The daemon's per-device "last seen" time (openccu-loom#1266), announced as a
+# sensor data point next to the device's firmware-update data point.
+LOOM_DP_LAST_SEEN: tuple[type[LoomDpLastSeen], ...] = _loom_only("LoomDpLastSeen", _ls)
 
 # ---- custom ----
 CUSTOM_DP_SWITCH = _pair(CustomDpSwitch, "CustomDpSwitch", _c)

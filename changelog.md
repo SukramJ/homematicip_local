@@ -8,6 +8,10 @@
 
 ### Integration
 
+- **New on the openccu-loom backend: a "Last seen" sensor per device.** A diagnostic timestamp sensor, disabled by
+  default, shows when openccu-loom last received data from the device, whether or not a value changed. The time comes
+  from openccu-loom and survives a restart of openccu-loom and of Home Assistant
+  ([#1454](https://github.com/SukramJ/homematicip_local/issues/1454)).
 - **Fix: deleting a sub device in Home Assistant removes only that sub device.** Deleting a channel group or schedule
   sub device deleted the whole Homematic device with all its entities; on the openccu-loom backend with an admin token
   it also unpaired the device from the CCU. The sub device is created again on the next reload. A sub device whose
@@ -102,9 +106,10 @@
   alone — as of 2026-12-04 only OpenCCU nightly builds have it
 - Routine dependency and tooling bumps
 
-#### Bump openccu-loom-client to [2026.12.6](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.6)
+#### Bump openccu-loom-client to [2026.12.7](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.7)
 
 - Wire bindings for openccu-loom 0.115.0 (API 21.1.0); no change in behaviour
+- A "last seen" data point per device, for the sensor above
 
 - **Fix:** the `update_device_firmware_data` action re-reads the firmware on the openccu-loom backend; before, it
   changed nothing there

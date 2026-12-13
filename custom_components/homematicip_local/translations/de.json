@@ -524,6 +524,9 @@
             "last_event_age": {
                 "name": "Alter letztes Ereignis"
             }, 
+            "last_seen": {
+                "name": "Zuletzt gesehen"
+            }, 
             "light_level": {
                 "name": "Helligkeit"
             }, 
