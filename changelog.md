@@ -72,7 +72,13 @@
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.2](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.2)
+#### Bump aiohomematic to [2026.12.5](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.5)
+
+- **Fix: the firmware update entity follows a firmware change again.** After a device firmware update the entity kept
+  the old installed version and "update available" until it was updated by hand or the integration was reloaded
+- **Fix: a failed bulk value fetch no longer leaves all devices unavailable.** One value the CCU returns in an
+  unexpected form (e.g. an ENUM stored by name) made the whole bulk result invalid; the values are now read one by one
+  instead (#1448)
 
 - **Experimental, opt-in: system variable values arrive when they change** instead of with the next scan. The new
   optional setting `SYSVAR_VALUE_CHANGE` (advanced options → optional settings, direct-CCU backend) long-polls the
@@ -80,7 +86,10 @@
   alone — as of 2026-12-04 only OpenCCU nightly builds have it
 - Routine dependency and tooling bumps
 
-#### Bump openccu-loom-client to [2026.12.4](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.4)
+#### Bump openccu-loom-client to [2026.12.5](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.5)
+
+- **Fix:** the `update_device_firmware_data` action re-reads the firmware on the openccu-loom backend; before, it
+  changed nothing there
 
 - For the openccu-loom backend (Beta) only; no runtime effect on the direct-CCU backend, where the client is not loaded
 - **Hub entities keep their keys when the system moves to new hardware.** Since openccu-loom 0.112.0 the daemon
@@ -97,6 +106,14 @@
 - **Firmware updates show up right away.** When the daemon reports a changed firmware record (openccu-loom 0.114.0
   or newer), the device's update entity shows a newly offered version, a running installation or the installed
   version at once instead of at its next poll. A manual refresh of the entity updates it the same way
+
+#### Bump aiohomematic-config to [2026.12.0](https://github.com/SukramJ/aiohomematic-config/compare/2026.11.1...2026.12.0)
+
+- Raises its aiohomematic floor to 2026.12.5; no functional change
+
+#### Bump openccu-data to `2026.12.0`
+
+- No data change
 
 # Version [2.13.0](https://github.com/SukramJ/homematicip_local/compare/2.12.3...2.13.0) (unreleased)
 
