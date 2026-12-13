@@ -128,21 +128,21 @@ homematicip_local/
 
 ### Runtime Dependencies
 
-- **aiohomematic** (v2026.12.2) - Core async library for Homematic device communication
-- **aiohomematic-config** (v2026.11.1) - Device configuration metadata
-- **openccu-data** (v2026.9.1) - CCU configuration metadata (translations, easymodes, link profiles); pulled in by aiohomematic and pinned in the manifest, not imported here
-- **openccu-loom-client** (v2026.12.4) - Client for the openccu-loom backend (Beta)
+- **aiohomematic** (v2026.12.5) - Core async library for Homematic device communication
+- **aiohomematic-config** (v2026.12.0) - Device configuration metadata
+- **openccu-data** (v2026.12.0) - CCU configuration metadata (translations, easymodes, link profiles); pulled in by aiohomematic and pinned in the manifest, not imported here
+- **openccu-loom-client** (v2026.12.5) - Client for the openccu-loom backend (Beta)
 - **Home Assistant Core** - Minimum version: 2026.11.0+
 - **Python 3.14+** (target version for development)
 
 ### Development Dependencies
 
-- **pytest-homeassistant** (2026.12.0) - Home Assistant's official pytest plugin for custom integrations (HA core `packages/pytest-homeassistant`, pinned to the matching HA release)
+- **pytest-homeassistant** (2026.12.2) - Home Assistant's official pytest plugin for custom integrations (HA core `packages/pytest-homeassistant`, pinned to the matching HA release)
 - **mypy** (`<=2.4.1`, a ceiling rather than a pin) - Static type checker (strict mode)
-- **pylint** (4.1.5) - Code linting
-- **ruff** (0.17.6) - Fast Python linter and formatter
-- **prek** (0.6.0) - Git hooks manager (Rust-based pre-commit alternative)
-- **aiohomematic-test-support** (2026.12.2) - Mock test data
+- **pylint** (4.2.0) - Code linting
+- **ruff** (0.17.7) - Fast Python linter and formatter
+- **prek** (0.6.1) - Git hooks manager (Rust-based pre-commit alternative)
+- **aiohomematic-test-support** (2026.12.5) - Mock test data
 - **async-upnp-client** (0.49.1) - UPnP discovery
 - **uv** - Fast Python package installer (preferred over pip)
 
@@ -1379,8 +1379,8 @@ make hass
 - **Current Version:** 2.14.0
 - **Minimum HA Version:** 2026.11.0+
 - **Python Target:** 3.14+ (CI tests on 3.14)
-- **aiohomematic Version:** 2026.12.2
-- **openccu-loom-client Version:** 2026.12.4. Its wire layer is generated against daemon API `20.5.0`
+- **aiohomematic Version:** 2026.12.5
+- **openccu-loom-client Version:** 2026.12.5. Its wire layer is generated against daemon API `20.5.0`
   (`openccu_loom_client.wire.const.DAEMON_API_VERSION`), but that number no longer gates the
   connection: `_report_api_version` **logs and never raises** — a warning when the majors differ,
   an info line when only the minors do. Refusing on it was wrong in both directions, because the
