@@ -114,7 +114,6 @@ class AioHomematicUpdate(UpdateEntity):
             identifiers={(DOMAIN, control_unit.device_identifier(device=data_point.device))},
             suggested_area=data_point.device.room,
         )
-        self._attr_extra_state_attributes = {ATTR_FIRMWARE_UPDATE_STATE: data_point.device.firmware_update_state}
         self._subscription_group: Final[SubscriptionGroup] = control_unit.central.event_bus.create_subscription_group(
             name=f"update_{data_point.unique_id}"
         )
@@ -125,6 +124,12 @@ class AioHomematicUpdate(UpdateEntity):
     def available(self) -> bool:
         """Return if data point is available."""
         return self._data_point.available
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the device's current firmware update state."""
+        return {ATTR_FIRMWARE_UPDATE_STATE: self._data_point.device.firmware_update_state}
 
     @property
     @override

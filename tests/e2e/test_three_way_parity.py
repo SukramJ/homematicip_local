@@ -7,6 +7,8 @@ card attributes across all three. Opt-in: ``pytest -m e2e -n0``.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 import shutil
 from typing import Any
@@ -69,6 +71,7 @@ async def _setup_settle_scrape(
     strip_tokens: tuple[str, ...],
     backend: BackendStack,
     action_results: dict[str, Any],
+    refresh_firmware: Callable[[], Awaitable[object]] | None = None,
     probe_config: bool = False,
 ) -> Snapshot:
     """Set up an entry, settle, scrape, run the action probes, unload cleanly."""
@@ -100,7 +103,17 @@ async def _setup_settle_scrape(
     # Behavioral parity: identical service calls + a CCU-side push, while the
     # entry is live. Every probe restores the state it found so the shared
     # godevccu is unchanged for the next plane.
-    action_results[plane] = await run_action_probes(hass, snap=snap, control_port=backend.ccu_control_port)
+    # The firmware probe needs the plane's own refresh: the integration's
+    # update_device_firmware_data action on both homematicip_local backends;
+    # the mqtt plane is driven by the daemon, which is asked directly.
+    if refresh_firmware is None:
+
+        async def refresh_firmware() -> None:
+            await hass.services.async_call(
+                DOMAIN, "update_device_firmware_data", {"entry_id": entry.entry_id}, blocking=True
+            )
+
+    action_results[plane] = await run_action_probes(hass, snap=snap, backend=backend, refresh_firmware=refresh_firmware)
     if probe_config and (switch := next((k for k in sorted(snap.entities) if k.startswith("switch:vcu")), None)):
         action_results[f"{plane}:config"] = await probe_config_surface(control=entry.runtime_data, key=switch)
     try:
@@ -226,6 +239,7 @@ async def test_plane_mqtt(
         strip_tokens=("ccu-e2e", "ccu_e2e"),
         backend=backend,
         action_results=action_results,
+        refresh_firmware=lambda: asyncio.to_thread(backend.refresh_daemon_firmware),
     )
     _dump(snap)
     parity_results["mqtt"] = snap
@@ -332,7 +346,8 @@ def test_action_parity(parity_results: dict[str, Any], action_results: dict[str,
     """Identical HA service calls and CCU-side pushes behave identically on every plane.
 
     Each plane ran the same probe sequence against the same godevccu (switch
-    toggle + CCU push, cover position, climate target temperature), restoring
+    toggle + CCU push, cover position, climate target temperature, a device
+    firmware installed and restored), restoring
     every value it changed. The traces must match step for step — a timeout on
     one plane while another converged is a behavioral parity break (e.g. a
     command path that silently drops writes, or a push pipeline that never

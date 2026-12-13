@@ -71,7 +71,6 @@ def create_mock_update(
     update._data_point = mock_data_point
     update._attr_unique_id = f"homematicip_local_{unique_id}"
     update._attr_device_info = {"identifiers": {("homematicip_local", device_identifier)}}
-    update._attr_extra_state_attributes = {ATTR_FIRMWARE_UPDATE_STATE: firmware_update_state}
     update._subscription_group = _create_mock_subscription_group()
 
     return update
@@ -331,6 +330,19 @@ class TestAioHomematicUpdateCallbacks:
 class TestAioHomematicUpdateInit:
     """Tests for AioHomematicUpdate initialization."""
 
+    def test_extra_state_attributes_follow_firmware_update_state(self) -> None:
+        """Test the firmware_update_state attribute reflects the device's current state, not the one at creation."""
+        mock_data_point = MagicMock()
+        mock_data_point.unique_id = "test_123"
+        mock_data_point.device.firmware_update_state = "READY_FOR_UPDATE"
+
+        with patch("custom_components.homematicip_local.update._LOGGER"):
+            update = AioHomematicUpdate(control_unit=MagicMock(), data_point=mock_data_point)
+
+        assert update.extra_state_attributes == {ATTR_FIRMWARE_UPDATE_STATE: "READY_FOR_UPDATE"}
+        mock_data_point.device.firmware_update_state = "UP_TO_DATE"
+        assert update.extra_state_attributes == {ATTR_FIRMWARE_UPDATE_STATE: "UP_TO_DATE"}
+
     def test_has_entity_name(self) -> None:
         """Test has_entity_name attribute."""
         update = create_mock_update()
@@ -352,7 +364,7 @@ class TestAioHomematicUpdateInit:
         assert update._cu == mock_cu
         assert update._data_point == mock_data_point
         assert update._attr_unique_id == "homematicip_local_test_123"
-        assert ATTR_FIRMWARE_UPDATE_STATE in update._attr_extra_state_attributes
+        assert ATTR_FIRMWARE_UPDATE_STATE in update.extra_state_attributes
         assert update._subscription_group is not None
 
     def test_should_poll(self) -> None:
