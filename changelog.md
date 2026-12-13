@@ -8,6 +8,10 @@
 
 ### Integration
 
+- **Fix: deleting a sub device in Home Assistant removes only that sub device.** Deleting a channel group or schedule
+  sub device deleted the whole Homematic device with all its entities; on the openccu-loom backend with an admin token
+  it also unpaired the device from the CCU. The sub device is created again on the next reload. A sub device whose
+  identifier cannot be read unambiguously is not deleted
 - **Fix: the `firmware_update_state` attribute of a firmware update entity shows the current state.** It kept the
   state from when the entity was created, for example `READY_FOR_UPDATE` after the update was installed
   ([#1443](https://github.com/SukramJ/homematicip_local/issues/1443)).

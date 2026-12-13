@@ -13,11 +13,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 import tempfile
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 import custom_components.homematicip_local as hm_init
+from custom_components.homematicip_local.const import DOMAIN
+from homeassistant.helpers import device_registry as dr
 
 
 @dataclass
@@ -81,6 +83,41 @@ class TestAsyncSetupEntry:
 class TestAsyncRemoveConfigEntryDevice:
     """Tests for async_remove_config_entry_device."""
 
+    @staticmethod
+    def _entry_with_device() -> tuple[_MockEntry, MagicMock]:
+        coordinator = MagicMock()
+        coordinator.get_device = MagicMock(return_value=SimpleNamespace(interface_id="ccu-HmIP-RF"))
+        coordinator.delete_device = AsyncMock()
+        entry = _MockEntry(entry_id="4", data={})
+        entry.runtime_data = SimpleNamespace(central=SimpleNamespace(device_coordinator=coordinator))
+        return entry, coordinator
+
+    @pytest.mark.asyncio
+    async def test_ambiguous_identifier_is_refused(self, hass) -> None:
+        """An identifier that cannot be split unambiguously is refused rather than deleted."""
+        entry, coordinator = self._entry_with_device()
+        device = SimpleNamespace(id="amb", identifiers={(DOMAIN, "VCU0000001@ccu-BidCos-RF-HmIP-RF")})
+        assert await hm_init.async_remove_config_entry_device(hass, entry, device) is False  # type: ignore[arg-type]
+        coordinator.delete_device.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_child_device_is_removed_from_ha_only(self, hass) -> None:
+        """A sub device (child entry) is removed without deleting the Homematic device."""
+        entry, coordinator = self._entry_with_device()
+        child = MagicMock(spec=dr.ChildDeviceEntry)
+        child.id = "child"
+        child.identifiers = {(DOMAIN, "VCU0000001@ccu-HmIP-RF-2")}
+        assert await hm_init.async_remove_config_entry_device(hass, entry, child) is True  # type: ignore[arg-type]
+        coordinator.delete_device.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_device_itself_is_deleted_in_the_backend(self, hass) -> None:
+        """The physical device is deleted through the backend as before."""
+        entry, coordinator = self._entry_with_device()
+        device = SimpleNamespace(id="dev", identifiers={(DOMAIN, "VCU0000001@ccu-HmIP-RF")})
+        assert await hm_init.async_remove_config_entry_device(hass, entry, device) is True  # type: ignore[arg-type]
+        coordinator.delete_device.assert_awaited_once_with(interface_id="ccu-HmIP-RF", device_address="VCU0000001")
+
     @pytest.mark.asyncio
     async def test_false_without_identifiers(self, hass) -> None:
         """If no identifiers present, device removal should return False."""
@@ -91,6 +128,15 @@ class TestAsyncRemoveConfigEntryDevice:
 
         res = await hm_init.async_remove_config_entry_device(hass, entry, device_entry)  # type: ignore[arg-type]
         assert res is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("suffix", ["-2", "-schedule"])
+    async def test_legacy_sub_device_is_removed_from_ha_only(self, hass, suffix: str) -> None:
+        """A not yet converted sub device (main entry with a suffix) is not deleted in the backend."""
+        entry, coordinator = self._entry_with_device()
+        legacy = SimpleNamespace(id="legacy", identifiers={(DOMAIN, f"VCU0000001@ccu-HmIP-RF{suffix}")})
+        assert await hm_init.async_remove_config_entry_device(hass, entry, legacy) is True  # type: ignore[arg-type]
+        coordinator.delete_device.assert_not_awaited()
 
 
 class TestAsyncRemoveEntry:
