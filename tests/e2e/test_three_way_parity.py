@@ -295,13 +295,16 @@ def _is_by_design_residual(*, plane: str, key: str) -> bool:
       has no such aggregate. Its smoke class exists because the fast set holds
       an HmIP-SWSD.
     * The per-device ``<address>_last_seen`` timestamp sensor the daemon
-      announces over mqtt discovery (openccu-loom #1268); the ccu plane has no
-      per-device last-seen entity.
+      announces over mqtt discovery (openccu-loom #1268) and the loom backend
+      maps from openccu-loom-client's ``LoomDpLastSeen`` (#1454); the ccu plane
+      has no per-device last-seen entity.
     """
     if key == "update:system":
         return True
     _, _, object_id = key.partition(":")
     if plane in ("loom", "mqtt") and (object_id == "security" or object_id.startswith("security_")):
+        return True
+    if plane in ("loom", "mqtt") and key.startswith("sensor:") and key.endswith("_last_seen"):
         return True
     if plane == "loom":
         return key in {"binary_sensor:daemon_connection", "sensor:daemon_latency"}
@@ -311,7 +314,6 @@ def _is_by_design_residual(*, plane: str, key: str) -> bool:
             or key == "button:create_backup"
             or "install_mode" in key
             or key == "binary_sensor:daemon_status"
-            or (key.startswith("sensor:") and key.endswith("_last_seen"))
         )
     return False
 
