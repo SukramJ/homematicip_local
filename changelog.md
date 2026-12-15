@@ -79,7 +79,7 @@
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.6](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.6)
+#### Bump aiohomematic to [2026.12.7](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.7)
 
 - **Breaking for HmIP-WGT, HmIP-WGT-A, HmIP-WGTC and HmIP-WGTC-A with sub devices enabled:** a channel joins a
   channel group only if its type fits, as on the openccu-loom backend. The key and switch channels of these displays
@@ -95,6 +95,10 @@
 - **Fix: a failed bulk value fetch no longer leaves all devices unavailable.** One value the CCU returns in an
   unexpected form (e.g. an ENUM stored by name) made the whole bulk result invalid; the values are now read one by one
   instead (#1448)
+- **Fix: a whole number written to a FLOAT configuration parameter is stored.** The configuration panel sent `32` as
+  an integer, which the CCU did not store for a FLOAT parameter such as `REFERENCE_RUNNING_TIME_TOP_BOTTOM`; the value
+  fell back after saving, while `32.1` was stored
+  ([#1456](https://github.com/SukramJ/homematicip_local/issues/1456))
 
 - **Experimental, opt-in: system variable values arrive when they change** instead of with the next scan. The new
   optional setting `SYSVAR_VALUE_CHANGE` (advanced options → optional settings, direct-CCU backend) long-polls the
