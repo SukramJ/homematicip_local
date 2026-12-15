@@ -7,6 +7,7 @@ from decimal import Decimal
 import logging
 from typing import TYPE_CHECKING, Any, Final, cast, override
 
+from aiohomematic.central.events import DataPointStateChangedEvent, SubscriptionGroup
 from aiohomematic.const import DEFAULT_MULTIPLIER, DataPointCategory, DataPointType, HubValueType, ParameterType
 from aiohomematic.interfaces import (
     CalculatedDataPointProtocol,
@@ -19,12 +20,13 @@ from aiohomematic.model.week_profile_data_point import WeekProfileDataPoint
 from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import ATTR_CONFIG_ENTRY_ID, EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from . import HomematicConfigEntry
-from .backend_types import LOOM_DP_ALARM_CONTROL_PANEL
+from .backend_types import LOOM_DP_ALARM_CONTROL_PANEL, LOOM_DP_LAST_SEEN
 from .const import CLIMATE_SCHEDULE_API_VERSION, DOMAIN, SCHEDULE_API_VERSION, HmEntityState
 from .control_unit import ControlUnit, signal_new_data_point
 from .entity_helpers import HmSensorEntityDescription
@@ -42,7 +44,9 @@ if TYPE_CHECKING:
     # Typing-only: the loom twin is absent on a CCU-only install, where the
     # dispatch tuple is empty and this entity is never constructed.
     from openccu_loom_client.compat.aiohomematic.model.alarm_panel import LoomDpAlarmControlPanel
+    from openccu_loom_client.compat.aiohomematic.model.last_seen import LoomDpLastSeen
 
+    from aiohomematic.interfaces import DeviceProtocol
     from aiohomematic.interfaces.model import GenericHubDataPointProtocol
     from homeassistant.helpers.typing import Undefined
 
@@ -73,20 +77,31 @@ async def async_setup_entry(
     @callback
     def async_add_sensor(
         data_points: tuple[
-            GenericDataPointProtocol[Any] | CalculatedDataPointProtocol | CombinedDataPointProtocol, ...
+            GenericDataPointProtocol[Any] | CalculatedDataPointProtocol | CombinedDataPointProtocol | LoomDpLastSeen,
+            ...,
         ],
     ) -> None:
         """Add sensor from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_SENSOR: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicSensor(
-                control_unit=control_unit,
-                data_point=data_point,
+        entities: list[SensorEntity] = []
+        for data_point in data_points:
+            if isinstance(data_point, CombinedDataPointProtocol):
+                continue
+            # The loom "last seen" data point rides the sensor category but is
+            # no generic data point: AioHomematicSensor would fail on it, and
+            # with it every sensor of the same announce.
+            if isinstance(data_point, LOOM_DP_LAST_SEEN):
+                entities.append(AioHomematicLastSeenSensor(control_unit=control_unit, data_point=data_point))
+                continue
+            # mypy cannot narrow away a variable-length isinstance tuple.
+            entities.append(
+                AioHomematicSensor(
+                    control_unit=control_unit,
+                    data_point=cast("GenericDataPointProtocol[Any] | CalculatedDataPointProtocol", data_point),
+                )
             )
-            for data_point in data_points
-            if not isinstance(data_point, CombinedDataPointProtocol)
-        ]:
+        if entities:
             async_add_entities(entities)
 
     @callback
@@ -449,3 +464,82 @@ class AioHomematicAlarmTriggeredMotionSensor(AioHomematicAlarmEntity, SensorEnti
     def native_value(self) -> int:
         """Return how many detectors are currently latched."""
         return self._panel.triggered_motion_count
+
+
+class AioHomematicLastSeenSensor(SensorEntity):
+    """
+    When the daemon last observed a device from the CCU (openccu-loom).
+
+    Any report of the device's values counts, changed or not, at the
+    telegram's receive time. The daemon persists the time, so it survives a
+    daemon and a Home Assistant restart. Diagnostic and disabled by default:
+    it moves on every report, which is noise for most installations.
+    """
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "last_seen"
+
+    def __init__(self, control_unit: ControlUnit, data_point: LoomDpLastSeen) -> None:
+        """Initialize the last-seen sensor."""
+        self._data_point: Final = data_point
+        self._attr_unique_id = f"{DOMAIN}_{data_point.unique_id}"
+        # suggested_area only applies at device creation — see event.py.
+        self._attr_device_info = DeviceInfo(
+            # The loom Device duck-types aiohomematic's device protocol.
+            identifiers={(DOMAIN, control_unit.device_identifier(device=cast("DeviceProtocol", data_point.device)))},
+            suggested_area=data_point.device.room,
+        )
+        self._subscription_group: Final[SubscriptionGroup] = control_unit.central.event_bus.create_subscription_group(
+            name=f"last_seen_{data_point.unique_id}"
+        )
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the device is available."""
+        return self._data_point.available
+
+    @property
+    @override
+    def name(self) -> str | Undefined | None:
+        """Return the daemon's label for the entity, else the local translation."""
+        if daemon_name := self._data_point.name:
+            return daemon_name
+        return super().name
+
+    @property
+    @override
+    def native_value(self) -> datetime | None:
+        """Return when the device was last seen."""
+        return self._data_point.value
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Register the data point and follow its pushes."""
+        self._data_point.register()
+        self._subscription_group.subscribe(
+            event_type=DataPointStateChangedEvent,
+            event_key=self._data_point.unique_id,
+            handler=self._async_last_seen_changed,
+        )
+
+    @callback
+    @override
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Take an entity_id change in place; nothing here is keyed on the entity_id."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @override
+    async def async_will_remove_from_hass(self) -> None:
+        """Unregister the data point and stop following it."""
+        self._data_point.unregister()
+        self._subscription_group.unsubscribe_all()
+
+    @callback
+    def _async_last_seen_changed(self, *, event: DataPointStateChangedEvent) -> None:
+        """Write the moved time."""
+        self.async_write_ha_state()
