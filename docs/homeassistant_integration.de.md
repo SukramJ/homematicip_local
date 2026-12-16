@@ -1,7 +1,7 @@
 ---
 translation_source: docs/homeassistant_integration.md
-translation_date: 2026-12-06
-translation_source_hash: 9b9fbc125d17
+translation_date: 2026-12-16
+translation_source_hash: 87a85dd5f14d
 ---
 
 # Homematic(IP) Local for OpenCCU
@@ -72,20 +72,16 @@ Ab Home Assistant 2026.11 den **Marketplace** von Home Assistant verwenden. In �
 
 ### Backend-Funktionsmatrix {#backend-funktionsmatrix}
 
-Gerätesteuerung und Statusaktualisierungen funktionieren auf jeder unterstützten Zentrale. Bei direkter CCU-Verbindung hängen einige Hub-Funktionen vom Typ der Zentrale ab, weil sie auf die ReGa/JSON-RPC-API der CCU oder auf OpenCCU-spezifische Systemfunktionen angewiesen sind. Für Einträge mit dem openccu-loom-Backend siehe [Unterschiede zur direkten CCU-Verbindung](loom.md#differences-from-the-direct-ccu-connection).
+Was ein Backend bietet, hängt vom System dahinter ab und vom Weg, auf dem die Integration es erreicht. Die Tabellen werden aus dem Funktionskatalog von [openccu-data](https://github.com/sukramj/openccu-data) erzeugt, derselben Quelle, die die Integration zur Laufzeit liest: Die Diagnosedaten eines Eintrags enthalten die Übersicht seines eigenen Systems (`feature_overview`). **Lieferung** sagt, wie ein Wert zu Home Assistant kommt: vom System gepusht, von der Integration abgefragt oder bei Bedarf geholt.
 
-| Funktion                                            | CCU2/CCU3, Debmatic, piVCCU | OpenCCU | OpenCCU (HA App) |
-| --------------------------------------------------- | :-------------------------: | :-----: | :--------------: |
-| Programme & Systemvariablen                         |             ✅              |   ✅    |        ✅        |
-| Räume, Gewerke, Geräte-/Kanalnamen                  |             ✅              |   ✅    |        ✅        |
-| Service- & Alarmmeldungen, Posteingang, Anlernmodus |             ✅              |   ✅    |        ✅        |
-| Geräte-Firmware-Updates                             |             ✅              |   ✅    |        ✅        |
-| Ping/Pong-Verbindungsprüfung                        |             ✅              |   ✅    |        ✅        |
-| **CCU-Systemsicherung** (Taste, Agent, Service)     |             ❌              |   ✅    |        ✅        |
-| **CCU-Systemupdate** (Firmware-Update-Entity)       |             ❌              |   ✅    |        ❌        |
+**Direkte Verbindung** (aiohomematic):
 
-- **CCU-Systemsicherung** nutzt die Backup-Skriptfunktionen von OpenCCU; CCU2/CCU3 und ihre Klone stellen diese nicht bereit. Siehe [CCU-Sicherung](features/backup.de.md).
-- **CCU-Systemupdate** ist zusätzlich für die OpenCCU Home Assistant App deaktiviert, da der Supervisor App-Updates verwaltet.
+--8<-- "includes/feature_matrix_direct_de.md"
+
+Für Einträge mit dem openccu-loom-Backend siehe die [openccu-loom-Funktionsmatrix](loom.md#feature-matrix).
+
+- **Backup erstellen** nutzt die Backup-Skriptfunktionen von OpenCCU; CCU2/CCU3 und ihre Klone stellen diese nicht bereit. Siehe [CCU-Sicherung](features/backup.de.md).
+- **Prüfung auf Systemupdates** und **Systemupdate installieren** sind für die OpenCCU Home Assistant App deaktiviert, da der Supervisor App-Updates verwaltet.
 
 ### Firewall und Ports
 

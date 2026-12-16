@@ -66,20 +66,16 @@ From Home Assistant 2026.11 on, use the Home Assistant **Marketplace**. On earli
 
 ### Backend Feature Matrix {#backend-feature-matrix}
 
-Device control and state updates work on every supported hub. On the direct CCU connection, some hub-level features depend on the hub type, because they rely on the CCU's ReGa/JSON-RPC API or on OpenCCU-specific system functions. For entries on the openccu-loom backend see [Differences from the direct CCU connection](loom.md#differences-from-the-direct-ccu-connection).
+What a backend offers depends on the system behind it and on the path the integration takes to it. The tables are generated from the feature catalog of [openccu-data](https://github.com/sukramj/openccu-data), the same source the integration reads at runtime: the diagnostics of an entry contain the overview of its own system (`feature_overview`). **Delivery** says how a value reaches Home Assistant: pushed by the system, polled by the integration, or fetched on demand.
 
-| Feature                                        | CCU2/CCU3, Debmatic, piVCCU | OpenCCU | OpenCCU (HA App) |
-| ---------------------------------------------- | :-------------------------: | :-----: | :--------------: |
-| Programs & system variables                    |             ✅              |   ✅    |        ✅        |
-| Rooms, functions, device/channel names         |             ✅              |   ✅    |        ✅        |
-| Service & alarm messages, inbox, install mode  |             ✅              |   ✅    |        ✅        |
-| Device firmware updates                        |             ✅              |   ✅    |        ✅        |
-| Ping/Pong connection check                     |             ✅              |   ✅    |        ✅        |
-| **CCU system backup** (button, agent, service) |             ❌              |   ✅    |        ✅        |
-| **CCU system update** (firmware update entity) |             ❌              |   ✅    |        ❌        |
+**Direct connection** (aiohomematic):
 
-- **CCU system backup** uses OpenCCU's backup script functions; CCU2/CCU3 and their clones do not expose them. See [CCU Backup](features/backup.md).
-- **CCU system update** is additionally disabled for the OpenCCU Home Assistant App, because the Supervisor manages app updates.
+--8<-- "includes/feature_matrix_direct_en.md"
+
+For entries on the openccu-loom backend see the [openccu-loom feature matrix](loom.md#feature-matrix).
+
+- **Create backup** uses OpenCCU's backup script functions; CCU2/CCU3 and their clones do not expose them. See [CCU Backup](features/backup.md).
+- **System update check** and **Install system update** are disabled for the OpenCCU Home Assistant App, because the Supervisor manages app updates.
 
 ### Firewall and Ports
 

@@ -1,7 +1,7 @@
 ---
 translation_source: docs/loom.md
-translation_date: 2026-12-06
-translation_source_hash: 975e4426ee7a
+translation_date: 2026-12-16
+translation_source_hash: fd81d8220d87
 ---
 
 # openccu-loom-Backend (Beta)
@@ -147,6 +147,12 @@ Lehnt der Daemon beim Start die Anmeldeinformation des Eintrags ab, startet Home
 - **Mit der openccu-lite-Box koppeln** — für einen Eintrag über eine Box: absenden und den Administrator der Box die Anfrage bestätigen lassen.
 
 ---
+
+## Funktionsmatrix {#feature-matrix}
+
+Was der Daemon bietet, hängt vom System dahinter ab und bei einer openccu-lite-Box von den Scopes des Tokens. Die Tabelle wird aus dem Funktionskatalog von [openccu-data](https://github.com/sukramj/openccu-data) erzeugt; der Daemon meldet dieselben Zustände für sein eigenes System, und die Diagnosedaten eines Eintrags enthalten sie (`feature_overview`). Für die direkte Verbindung siehe die [Backend-Funktionsmatrix](homeassistant_integration.md#backend-funktionsmatrix).
+
+--8<-- "includes/feature_matrix_loom_de.md"
 
 ## Unterschiede zur direkten CCU-Verbindung {#differences-from-the-direct-ccu-connection}
 
