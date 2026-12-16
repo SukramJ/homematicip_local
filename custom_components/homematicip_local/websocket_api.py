@@ -148,6 +148,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     async_register_command(hass, ws_clear_incidents)
     async_register_command(hass, ws_clear_cache)
     async_register_command(hass, ws_get_device_statistics)
+    async_register_command(hass, ws_get_feature_overview)
     # OpenCCU tab commands
     async_register_command(hass, ws_get_system_information)
     async_register_command(hass, ws_create_backup)
@@ -1610,6 +1611,31 @@ async def ws_get_system_health(
         return
 
     connection.send_result(msg["id"], control.central.health.to_dict())
+
+
+@websocket_command(
+    {
+        vol.Required("type"): "homematicip_local/integration/get_feature_overview",
+        vol.Required("entry_id"): str,
+    }
+)
+@async_response
+async def ws_get_feature_overview(
+    hass: HomeAssistant,
+    connection: ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """
+    Return what the entry's backend is and offers, with the feature catalog to compare.
+
+    Both backends serve the same shape (``FeatureOverview.as_dict()``): ``path`` is
+    ``direct`` on aiohomematic and ``loom`` on the openccu-loom daemon.
+    """
+    if (control := _get_control_unit(hass, entry_id=msg["entry_id"])) is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found")
+        return
+
+    connection.send_result(msg["id"], control.central.feature_overview.as_dict())
 
 
 @websocket_command(

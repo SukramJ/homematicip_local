@@ -73,6 +73,12 @@
   drawn on top of each other and some temperatures were cut off, in the climate schedule card and in the panel's
   schedule page. Each row now has one column per value, and the column headings sit above their values
   (SukramJ/homematicip-local-frontend#124).
+- **What the backend offers, per entry.** The diagnostics of an entry contain `feature_overview`: which system is
+  connected (CCU, OpenCCU, OpenCCU HA app, CCU-Jack, Homegear, or on openccu-loom also OpenCCU Lite), whether each
+  feature is available right now, why not and what would unlock it, and whether its values are pushed or polled.
+  Both backends report it in the same shape. The configuration panel reads it through the new WebSocket command
+  `homematicip_local/integration/get_feature_overview`, which also carries the feature catalog to compare against
+  the other systems
 
 ### Documentation
 
@@ -80,10 +86,15 @@
   in English and German. It used to live in aiohomematic's documentation, which could not cover the openccu-loom
   backend; the old pages there redirect to the new ones. New: a page on setting up and running the openccu-loom
   backend, with its own troubleshooting section (#1436).
+- **The backend feature matrix is generated** from the feature catalog of openccu-data, with one table for the direct
+  connection and one for openccu-loom, conditions included; it replaces the hand-written table
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.7](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.7)
+#### Bump aiohomematic to [2026.12.8](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.8)
+
+- `central.feature_overview`: the backend variant and the runtime state of every catalog feature, read by the
+  diagnostics and the new WebSocket command above
 
 - **Breaking for HmIP-WGT, HmIP-WGT-A, HmIP-WGTC and HmIP-WGTC-A with sub devices enabled:** a channel joins a
   channel group only if its type fits, as on the openccu-loom backend. The key and switch channels of these displays
@@ -110,9 +121,10 @@
   alone — as of 2026-12-04 only OpenCCU nightly builds have it
 - Routine dependency and tooling bumps
 
-#### Bump openccu-loom-client to [2026.12.9](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.9)
+#### Bump openccu-loom-client to [2026.12.10](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.10)
 
-- Wire bindings for openccu-loom 0.118.0 (API 21.3.1)
+- `central.feature_overview` on the openccu-loom backend, from the daemon's feature map and catalog
+- Wire bindings for openccu-loom 0.119.0 (API 21.6.0)
 - A per-device "last seen" data point, mapped to the sensor above
 
 - **Fix:** the `update_device_firmware_data` action re-reads the firmware on the openccu-loom backend; before, it
@@ -138,9 +150,9 @@
 
 - Raises its aiohomematic floor to 2026.12.5; no functional change
 
-#### Bump openccu-data to `2026.12.0`
+#### Bump openccu-data to `2026.12.2`
 
-- No data change
+- The feature catalog behind the overview and the documentation's feature matrix
 
 # Version [2.13.0](https://github.com/SukramJ/homematicip_local/compare/2.12.3...2.13.0) (unreleased)
 

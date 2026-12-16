@@ -42,6 +42,11 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Homemat
         diag["models"] = tuple(sorted({device.model for device in central.device_coordinator.devices}))
     diag["system_information"] = async_redact_data(asdict(central.system_information), "serial")
     diag["system_health"] = central.health.to_dict()
+    # What the backend offers and how each value arrives. The catalog document itself
+    # is left out: it is the static content of the pinned openccu-data release.
+    feature_overview = central.feature_overview.as_dict()
+    feature_overview.pop("catalog", None)
+    diag["feature_overview"] = feature_overview
     if (metrics_aggregator := getattr(central, "metrics_aggregator", None)) is not None:
         diag["metrics"] = metrics_aggregator.snapshot().to_dict()
     diag["incident_store"] = await central.cache_coordinator.incident_store.get_diagnostics()

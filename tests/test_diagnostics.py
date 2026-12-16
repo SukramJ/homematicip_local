@@ -69,6 +69,14 @@ class TestAsyncGetConfigEntryDiagnostics:
         }
         control_unit.central.health = mock_health
 
+        # The overview as both backends serialise it; diagnostics drop the catalog.
+        control_unit.central.feature_overview.as_dict.return_value = {
+            "variant": "openccu",
+            "path": "direct",
+            "features": [{"key": "hub.sysvars", "available": True}],
+            "catalog": {"schema_version": 1},
+        }
+
         # Mock metrics_aggregator.snapshot().to_dict()
         mock_metrics_snapshot = MagicMock()
         mock_metrics_snapshot.to_dict.return_value = {
@@ -141,6 +149,11 @@ class TestAsyncGetConfigEntryDiagnostics:
         # System health present (from to_dict())
         assert "system_health" in diag
         assert diag["system_health"]["overall_score"] == 100
+        assert diag["feature_overview"] == {
+            "variant": "openccu",
+            "path": "direct",
+            "features": [{"key": "hub.sysvars", "available": True}],
+        }
 
         # Metrics present with expected structure (from to_dict())
         assert "metrics" in diag
@@ -203,6 +216,7 @@ class TestAsyncGetConfigEntryDiagnostics:
         mock_health = MagicMock()
         mock_health.to_dict.return_value = {"overall_score": 100}
         central.health = mock_health
+        central.feature_overview.as_dict.return_value = {"variant": "openccu_lite", "path": "loom", "catalog": None}
 
         # The real compat incident store over the real operations layer: the
         # daemon's array went through ``dict()`` there and failed the whole
@@ -231,6 +245,7 @@ class TestAsyncGetConfigEntryDiagnostics:
         # No in-process metrics aggregator -> no metrics section.
         assert "metrics" not in diag
         assert diag["system_health"] == {"overall_score": 100}
+        assert diag["feature_overview"] == {"variant": "openccu_lite", "path": "loom"}
         # aiohomematic's keys; a daemon before REST API 16.4.0 sends no type
         # and no interface_id, so both stay None and no type is counted.
         assert diag["incident_store"] == {

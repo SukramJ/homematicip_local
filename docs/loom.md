@@ -142,6 +142,12 @@ When the daemon rejects the entry's credential at startup, Home Assistant starts
 
 ---
 
+## Feature matrix {#feature-matrix}
+
+What the daemon offers depends on the system behind it and, for an openccu-lite box, on the token's scopes. The table is generated from the feature catalog of [openccu-data](https://github.com/sukramj/openccu-data); the daemon reports the same states for its own system, and the diagnostics of an entry contain them (`feature_overview`). For the direct connection see the [backend feature matrix](homeassistant_integration.md#backend-feature-matrix).
+
+--8<-- "includes/feature_matrix_loom_en.md"
+
 ## Differences from the direct CCU connection {#differences-from-the-direct-ccu-connection}
 
 ### Options only on the direct-CCU backend
