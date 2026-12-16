@@ -79,6 +79,11 @@
   Both backends report it in the same shape. The configuration panel reads it through the new WebSocket command
   `homematicip_local/integration/get_feature_overview`, which also carries the feature catalog to compare against
   the other systems
+- **Backend features in the configuration panel.** The Integration tab shows which system the entry talks to, on
+  which connection, how many features are available and how many are pushed or polled. "Show all features" lists
+  every feature with its state, push or poll and the poll interval, why a missing one is missing and what would
+  unlock it, next to what the own system offers directly and via openccu-loom; "Compare all systems" adds every
+  other system ([frontend#151](https://github.com/SukramJ/homematicip-local-frontend/pull/151))
 
 ### Documentation
 
