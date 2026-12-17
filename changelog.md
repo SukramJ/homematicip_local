@@ -96,7 +96,7 @@
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.8](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.8)
+#### Bump aiohomematic to [2026.12.9](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.9)
 
 - `central.feature_overview`: the backend variant and the runtime state of every catalog feature, read by the
   diagnostics and the new WebSocket command above
@@ -119,6 +119,10 @@
   an integer, which the CCU did not store for a FLOAT parameter such as `REFERENCE_RUNNING_TIME_TOP_BOTTOM`; the value
   fell back after saving, while `32.1` was stored
   ([#1456](https://github.com/SukramJ/homematicip_local/issues/1456))
+- **Fix: schedule entries set to "permanent" in the CCU are shown again.** The CCU's "Dauerhaft" was read as `31h`
+  and the entry dropped, so `get_schedule` returned an empty schedule; it now reads back as `duration: permanent`, and
+  `permanent` can be written. The same applies to `ramp_time`
+  ([#1461](https://github.com/SukramJ/homematicip_local/issues/1461))
 
 - **Experimental, opt-in: system variable values arrive when they change** instead of with the next scan. The new
   optional setting `SYSVAR_VALUE_CHANGE` (advanced options → optional settings, direct-CCU backend) long-polls the

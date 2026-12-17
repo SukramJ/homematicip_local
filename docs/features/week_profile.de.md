@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/week_profile.md
-translation_date: 2026-12-06
-translation_source_hash: 05dc6b7e9429
+translation_date: 2026-12-16
+translation_source_hash: 6bda719bcc0b
 ---
 
 # Wochenprofil / Zeitplanverwaltung
@@ -410,16 +410,19 @@ Jeder Eintrag wird durch das `SimpleScheduleEntry`-Pydantic-Modell validiert und
 
 - **Typ**: String oder null
 - **Beschreibung**: Wie lange der Ausgang aktiv gehalten wird
-- **Format**: Zahl gefolgt von Einheit: `"Xs"` (Sekunden), `"Xmin"` (Minuten), `"Xh"` (Stunden)
-- **Standard**: `null` (dauerhaft/bis zum nächsten Zeitplan)
-- **Beispiele**: `"10s"`, `"5min"`, `"1h"`, `"30min"`
+- **Format**: Zahl gefolgt von Einheit: `"Xs"` (Sekunden), `"Xmin"` (Minuten), `"Xh"` (Stunden), oder `"permanent"`
+- **`"permanent"`**: Der Ausgang bleibt bis zum nächsten Schaltzeitpunkt im geschalteten Zustand – „Dauerhaft“ in der
+  CCU
+- **Standard**: `null` (es wird keine Dauer gesendet; das Gerät behält seinen Wert)
+- **Beispiele**: `"10s"`, `"5min"`, `"1h"`, `"30min"`, `"permanent"`
 
 ##### ramp_time
 
 - **Typ**: String oder null
 - **Beschreibung**: Übergangs-/Rampenzeit für Dimmergeräte
-- **Format**: Zahl gefolgt von Einheit: `"Xms"` (Millisekunden), `"Xs"` (Sekunden)
-- **Standard**: `null` (sofortige Änderung)
+- **Format**: Zahl gefolgt von Einheit: `"Xms"` (Millisekunden), `"Xs"` (Sekunden), oder `"permanent"` (dieselbe
+  Kodierung wie bei `duration`)
+- **Standard**: `null` (es wird keine Rampenzeit gesendet; das Gerät behält seinen Wert)
 - **Beispiele**: `"500ms"`, `"2s"`, `"10s"`
 - **Verwendet von**: Dimmbare Leuchten
 
@@ -435,7 +438,7 @@ Jeder Eintrag wird durch das `SimpleScheduleEntry`-Pydantic-Modell validiert und
 | astro_type           | str \| null | ❌      | sunrise, sunset, null  | null         |
 | astro_offset_minutes | int         | ❌      | -720 bis 720           | 0            |
 | level_2              | float\|null | ❌      | 0.0-1.0 oder null      | null         |
-| duration             | str \| null | ❌      | "10s", "5min", "1h"    | null         |
+| duration             | str \| null | ❌      | "10s", "1h", permanent | null         |
 | ramp_time            | str \| null | ❌      | "500ms", "2s"          | null         |
 
 #### Vollständiges Beispiel

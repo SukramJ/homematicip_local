@@ -404,16 +404,18 @@ Each entry is validated by the `SimpleScheduleEntry` Pydantic model and contains
 
 - **Type**: String or null
 - **Description**: How long to keep the output active
-- **Format**: Number followed by unit: `"Xs"` (seconds), `"Xmin"` (minutes), `"Xh"` (hours)
-- **Default**: `null` (permanent/until next schedule)
-- **Examples**: `"10s"`, `"5min"`, `"1h"`, `"30min"`
+- **Format**: Number followed by unit: `"Xs"` (seconds), `"Xmin"` (minutes), `"Xh"` (hours), or `"permanent"`
+- **`"permanent"`**: The output stays in the switched state until the next switch point — the CCU's "Dauerhaft"
+- **Default**: `null` (no duration is sent; the device keeps the value it has)
+- **Examples**: `"10s"`, `"5min"`, `"1h"`, `"30min"`, `"permanent"`
 
 ##### ramp_time
 
 - **Type**: String or null
 - **Description**: Transition/ramp time for dimmer devices
-- **Format**: Number followed by unit: `"Xms"` (milliseconds), `"Xs"` (seconds)
-- **Default**: `null` (instant change)
+- **Format**: Number followed by unit: `"Xms"` (milliseconds), `"Xs"` (seconds), or `"permanent"` (same encoding
+  as `duration`)
+- **Default**: `null` (no ramp time is sent; the device keeps the value it has)
 - **Examples**: `"500ms"`, `"2s"`, `"10s"`
 - **Used by**: Dimmable lights
 
@@ -429,7 +431,7 @@ Each entry is validated by the `SimpleScheduleEntry` Pydantic model and contains
 | astro_type           | str \| null | ❌       | sunrise, sunset, null  | null         |
 | astro_offset_minutes | int         | ❌       | -720 to 720            | 0            |
 | level_2              | float\|null | ❌       | 0.0-1.0 or null        | null         |
-| duration             | str \| null | ❌       | "10s", "5min", "1h"    | null         |
+| duration             | str \| null | ❌       | "10s", "1h", permanent | null         |
 | ramp_time            | str \| null | ❌       | "500ms", "2s"          | null         |
 
 #### Complete Example
