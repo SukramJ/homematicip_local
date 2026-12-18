@@ -62,7 +62,7 @@ After installation, add the integration via **Settings** > **Devices & Services*
 
 - CCU2/3
 - OpenCCU
-- [OpenCCU Lite](https://github.com/hobbyquaker/openccu-lite) (CCU platform without ReGaHSS; supported through the OpenCCU Loom backend)
+- [OpenCCU Lite](https://openccu-lite.de) (CCU platform without ReGaHSS; supported through the OpenCCU Loom backend)
 - Debmatic
 - Home Assistant OS/Supervised with suitable add-on + communication device
 
