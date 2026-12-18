@@ -84,6 +84,11 @@
   every feature with its state, push or poll and the poll interval, why a missing one is missing and what would
   unlock it, next to what the own system offers directly and via openccu-loom; "Compare all systems" adds every
   other system ([frontend#151](https://github.com/SukramJ/homematicip-local-frontend/pull/151))
+- **Fix: "Dauerhaft" in the device schedule editor.** A schedule entry set to "Dauerhaft" could not be saved, and
+  ticking "Dauerhaft" sent no duration, so the device kept its old one. The editor now reads and writes
+  `permanent`, shows it as "Dauerhaft", and accepts 31 s, 31 min and 3100 ms
+  ([frontend#152](https://github.com/SukramJ/homematicip-local-frontend/pull/152),
+  [frontend#153](https://github.com/SukramJ/homematicip-local-frontend/pull/153))
 
 ### Documentation
 
@@ -96,7 +101,7 @@
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.9](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.9)
+#### Bump aiohomematic to [2026.12.10](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.10)
 
 - `central.feature_overview`: the backend variant and the runtime state of every catalog feature, read by the
   diagnostics and the new WebSocket command above
@@ -123,6 +128,10 @@
   and the entry dropped, so `get_schedule` returned an empty schedule; it now reads back as `duration: permanent`, and
   `permanent` can be written. The same applies to `ramp_time`
   ([#1461](https://github.com/SukramJ/homematicip_local/issues/1461))
+- **Fix: schedule entries with a duration or ramp time of factor 31 below one hour are shown again.** The CCU accepts
+  31 at every time base, for example 31 seconds; such an entry was dropped from `get_schedule`. It now reads back and
+  can be written as `31s`, `31min` and so on; only 31 hours stays "Dauerhaft" (`permanent`). An entry whose time value
+  cannot be read at all is kept with `duration` / `ramp_time` set to `null` and a warning in the log
 
 - **Experimental, opt-in: system variable values arrive when they change** instead of with the next scan. The new
   optional setting `SYSVAR_VALUE_CHANGE` (advanced options → optional settings, direct-CCU backend) long-polls the
