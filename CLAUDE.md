@@ -128,7 +128,7 @@ homematicip_local/
 
 ### Runtime Dependencies
 
-- **aiohomematic** (v2026.12.9) - Core async library for Homematic device communication
+- **aiohomematic** (v2026.12.10) - Core async library for Homematic device communication
 - **aiohomematic-config** (v2026.12.0) - Device configuration metadata
 - **openccu-data** (v2026.12.2) - CCU configuration metadata (translations, easymodes, link profiles, feature catalog); pulled in by aiohomematic and pinned in the manifest, not imported by the integration — `script/generate_feature_matrix.py` renders the docs' backend feature matrix (`docs/includes/feature_matrix_*.md`) from its feature catalog, and `tests/test_feature_overview.py` fails when those files drift
 - **openccu-loom-client** (v2026.12.10) - Client for the openccu-loom backend (Beta)
@@ -142,7 +142,7 @@ homematicip_local/
 - **pylint** (4.2.0) - Code linting
 - **ruff** (0.17.7) - Fast Python linter and formatter
 - **prek** (0.6.1) - Git hooks manager (Rust-based pre-commit alternative)
-- **aiohomematic-test-support** (2026.12.9) - Mock test data
+- **aiohomematic-test-support** (2026.12.10) - Mock test data
 - **async-upnp-client** (0.49.1) - UPnP discovery
 - **uv** - Fast Python package installer (preferred over pip)
 
@@ -1379,7 +1379,7 @@ make hass
 - **Current Version:** 2.14.0
 - **Minimum HA Version:** 2026.11.0+
 - **Python Target:** 3.14+ (CI tests on 3.14)
-- **aiohomematic Version:** 2026.12.9
+- **aiohomematic Version:** 2026.12.10
 - **openccu-loom-client Version:** 2026.12.10. Its wire layer is generated against daemon API `21.6.0`
   (`openccu_loom_client.wire.const.DAEMON_API_VERSION`), but that number no longer gates the
   connection: `_report_api_version` **logs and never raises** — a warning when the majors differ,
