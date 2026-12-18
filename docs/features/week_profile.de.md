@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/week_profile.md
-translation_date: 2026-12-16
-translation_source_hash: 6bda719bcc0b
+translation_date: 2026-12-18
+translation_source_hash: 4c9a39e0b8ef
 ---
 
 # Wochenprofil / Zeitplanverwaltung
@@ -411,8 +411,8 @@ Jeder Eintrag wird durch das `SimpleScheduleEntry`-Pydantic-Modell validiert und
 - **Typ**: String oder null
 - **Beschreibung**: Wie lange der Ausgang aktiv gehalten wird
 - **Format**: Zahl gefolgt von Einheit: `"Xs"` (Sekunden), `"Xmin"` (Minuten), `"Xh"` (Stunden), oder `"permanent"`
-- **`"permanent"`**: Der Ausgang bleibt bis zum nächsten Schaltzeitpunkt im geschalteten Zustand – „Dauerhaft“ in der
-  CCU
+- **`"permanent"`**: Ohne Zeitbegrenzung – „Dauerhaft“ in der CCU, die Option, die ihr Wochenprogramm-Editor statt
+  einer eingegebenen Dauer anbietet
 - **Standard**: `null` (es wird keine Dauer gesendet; das Gerät behält seinen Wert)
 - **Beispiele**: `"10s"`, `"5min"`, `"1h"`, `"30min"`, `"permanent"`
 
@@ -421,7 +421,8 @@ Jeder Eintrag wird durch das `SimpleScheduleEntry`-Pydantic-Modell validiert und
 - **Typ**: String oder null
 - **Beschreibung**: Übergangs-/Rampenzeit für Dimmergeräte
 - **Format**: Zahl gefolgt von Einheit: `"Xms"` (Millisekunden), `"Xs"` (Sekunden), oder `"permanent"` (dieselbe
-  Kodierung wie bei `duration`)
+  Kodierung wie bei `duration`; der Editor der CCU bietet für Rampenzeiten kein „Dauerhaft“ an, ein Gerät kann den Wert
+  aber tragen)
 - **Standard**: `null` (es wird keine Rampenzeit gesendet; das Gerät behält seinen Wert)
 - **Beispiele**: `"500ms"`, `"2s"`, `"10s"`
 - **Verwendet von**: Dimmbare Leuchten
