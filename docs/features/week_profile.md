@@ -405,7 +405,8 @@ Each entry is validated by the `SimpleScheduleEntry` Pydantic model and contains
 - **Type**: String or null
 - **Description**: How long to keep the output active
 - **Format**: Number followed by unit: `"Xs"` (seconds), `"Xmin"` (minutes), `"Xh"` (hours), or `"permanent"`
-- **`"permanent"`**: The output stays in the switched state until the next switch point — the CCU's "Dauerhaft"
+- **`"permanent"`**: No time limit — the CCU's "Dauerhaft", the option its weekly-program editor offers instead of
+  entering a duration
 - **Default**: `null` (no duration is sent; the device keeps the value it has)
 - **Examples**: `"10s"`, `"5min"`, `"1h"`, `"30min"`, `"permanent"`
 
@@ -414,7 +415,7 @@ Each entry is validated by the `SimpleScheduleEntry` Pydantic model and contains
 - **Type**: String or null
 - **Description**: Transition/ramp time for dimmer devices
 - **Format**: Number followed by unit: `"Xms"` (milliseconds), `"Xs"` (seconds), or `"permanent"` (same encoding
-  as `duration`)
+  as `duration`; the CCU's own editor offers no "Dauerhaft" for ramp times, but a device can hold it)
 - **Default**: `null` (no ramp time is sent; the device keeps the value it has)
 - **Examples**: `"500ms"`, `"2s"`, `"10s"`
 - **Used by**: Dimmable lights
