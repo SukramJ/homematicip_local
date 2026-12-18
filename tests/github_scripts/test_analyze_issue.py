@@ -208,42 +208,51 @@ def test_ensure_label_creates_when_missing() -> None:
     assert repo.created == ["x"]
 
 
-def test_apply_needs_raw_data_label_adds_when_absent() -> None:
+def _apply(issue: _FakeIssue, repo: _FakeRepo, name: str) -> None:
+    """Apply a triage label with fixed color and description."""
+    analyze_issue.apply_label(issue, repo, name=name, color="ffffff", description="d")
+
+
+@pytest.mark.parametrize("name", [analyze_issue.NEEDS_RAW_DATA_LABEL, analyze_issue.AI_ANALYSIS_LABEL])
+def test_apply_label_adds_when_absent(name: str) -> None:
     """Add the triage label when it is not yet present on the issue."""
-    repo = _FakeRepo(existing_labels={analyze_issue.NEEDS_RAW_DATA_LABEL})
+    repo = _FakeRepo(existing_labels={name})
     issue = _FakeIssue()
-    analyze_issue.apply_needs_raw_data_label(issue, repo)
-    assert analyze_issue.NEEDS_RAW_DATA_LABEL in issue.added
+    _apply(issue, repo, name)
+    assert name in issue.added
 
 
-def test_apply_needs_raw_data_label_is_idempotent() -> None:
+def test_apply_label_is_idempotent() -> None:
     """Do not re-add the triage label when it is already present."""
-    repo = _FakeRepo(existing_labels={analyze_issue.NEEDS_RAW_DATA_LABEL})
-    issue = _FakeIssue(labels=[analyze_issue.NEEDS_RAW_DATA_LABEL])
-    analyze_issue.apply_needs_raw_data_label(issue, repo)
+    name = analyze_issue.AI_ANALYSIS_LABEL
+    repo = _FakeRepo(existing_labels={name})
+    issue = _FakeIssue(labels=[name])
+    _apply(issue, repo, name)
     assert issue.added == []
 
 
-def test_apply_needs_raw_data_label_creates_missing_label() -> None:
+def test_apply_label_creates_missing_label() -> None:
     """Create the label on demand before applying it to the issue."""
+    name = analyze_issue.AI_ANALYSIS_LABEL
     repo = _FakeRepo()
     issue = _FakeIssue()
-    analyze_issue.apply_needs_raw_data_label(issue, repo)
-    assert repo.created == [analyze_issue.NEEDS_RAW_DATA_LABEL]
-    assert analyze_issue.NEEDS_RAW_DATA_LABEL in issue.added
+    _apply(issue, repo, name)
+    assert repo.created == [name]
+    assert name in issue.added
 
 
-def test_remove_needs_raw_data_label_when_present() -> None:
-    """Remove the triage label once the required data has been provided."""
-    issue = _FakeIssue(labels=[analyze_issue.NEEDS_RAW_DATA_LABEL])
-    analyze_issue.remove_needs_raw_data_label(issue)
-    assert issue.removed == [analyze_issue.NEEDS_RAW_DATA_LABEL]
+def test_remove_label_when_present() -> None:
+    """Remove the triage label once the reporter fixed the report."""
+    name = analyze_issue.NEEDS_RAW_DATA_LABEL
+    issue = _FakeIssue(labels=[name])
+    analyze_issue.remove_label(issue, name=name)
+    assert issue.removed == [name]
 
 
-def test_remove_needs_raw_data_label_noop_when_absent() -> None:
+def test_remove_label_noop_when_absent() -> None:
     """Do nothing when the triage label is not present on the issue."""
     issue = _FakeIssue()
-    analyze_issue.remove_needs_raw_data_label(issue)
+    analyze_issue.remove_label(issue, name=analyze_issue.AI_ANALYSIS_LABEL)
     assert issue.removed == []
 
 
@@ -753,6 +762,36 @@ def test_format_ai_analysis_hint_silent_when_raw_data_complete() -> None:
     detection = {"detected": True, "strong": True, "disclosed": True, "markers": ["disclosed-in-form"]}
     assert analyze_issue._format_ai_analysis_hint(detection, is_german=False, raw_data_complete=True) == ""
     assert analyze_issue._format_ai_analysis_hint(detection, is_german=True, raw_data_complete=True) == ""
+
+
+def test_format_ai_analysis_hint_flags_analysis_despite_raw_data() -> None:
+    """Say that a pasted analysis is not used, even when the raw data is attached."""
+    detection = {"detected": True, "strong": False, "disclosed": False, "analysis": True, "markers": ["likely cause"]}
+
+    english = analyze_issue._format_ai_analysis_hint(detection, is_german=False, raw_data_complete=True)
+    assert "AI analysis is not used" in english
+    assert "AI_POLICY.md" not in english
+
+    german = analyze_issue._format_ai_analysis_hint(detection, is_german=True, raw_data_complete=True)
+    assert "KI-Analyse wird nicht verwendet" in german
+
+
+def test_detect_ai_generated_analysis_disclosure_alone_is_no_analysis() -> None:
+    """A disclosed translation is AI use, not an analysis - it must not earn the label."""
+    result = analyze_issue.detect_ai_generated_analysis(
+        "After a restart the thermostat shows 0 degrees.",
+        ai_tool_field="ChatGPT for the translation",
+    )
+    assert result["detected"] is True
+    assert result["analysis"] is False
+
+
+def test_detect_ai_generated_analysis_sets_analysis_for_weak_markers() -> None:
+    """Two distinct analysis markers set the analysis flag."""
+    result = analyze_issue.detect_ai_generated_analysis(
+        "The likely cause is a timeout. A minimal fix would be to retry the call."
+    )
+    assert result["analysis"] is True
 
 
 def test_format_ai_analysis_hint_escalates_when_established() -> None:
