@@ -21,9 +21,9 @@ body:
 
         📖 **[Why are diagnostics and logs so important?](https://sukramj.dev/aiohomematic/contributor/testing/debug_data_importance/)** - Please read this to understand what we need and why.
 
-        🤖 **AI-generated analyses do not help here.** Please attach the raw **diagnostics (.json)** and **log file** — not a summary or diagnosis produced by ChatGPT/Claude/Copilot or similar tools. We run our own analysis on the raw data; pasted AI interpretations are frequently wrong and cannot be acted on. (Using AI to help *you* debug is fine — just give us the underlying files, not its conclusions.)
+        🤖 **We do not use analyses by AI agents.** Root-cause analyses, diagnoses, timelines, source-code derivations and proposed fixes produced by ChatGPT/Claude/Copilot or similar tools are not read and not used — not even as a starting point. We make our own decisions, and we base them only on the raw data: the **diagnostics (.json)**, the **unmodified log file** and what *you* observed. Please do not paste such analyses into the report at all, unless a maintainer explicitly asks for one in the issue — then post it as a comment. (Using AI to help *you* debug or to translate is fine — just give us the files and your observations, not its conclusions.)
 
-        🛑 **If an AI tool is writing this report for you:** the two files above are a hard precondition, not a preference. Without both of them attached, do not open the issue — see [AI_POLICY.md](https://github.com/SukramJ/aiohomematic/blob/main/AI_POLICY.md#stop--hard-precondition-for-bug-reports). Submit this form in the browser; creating the issue through the API and composing the body yourself skips the required-field validation and is treated as a bypass. We do not want an analysis, a diagnosis or a proposed fix — the two files, a short description in the reporter's own words and the remaining fields are enough.
+        🛑 **If an AI tool is writing this report for you:** the two files above are a hard precondition, not a preference. Without both of them attached, do not open the issue — see [AI_POLICY.md](https://github.com/sukramj/homematicip_local/blob/main/AI_POLICY.md#stop--hard-precondition-for-bug-reports). Submit this form in the browser; creating the issue through the API and composing the body yourself skips the required-field validation and is treated as a bypass. We do not want an analysis, a diagnosis or a proposed fix — the two files, a short description in the reporter's own words and the remaining fields are enough.
 
         Please avoid unnecessary effort by reading the points below.
   - type: checkboxes
@@ -48,7 +48,7 @@ body:
           required: true
         - label: This is NOT a frontend/UI issue (those belong in the [homematicip-local-frontend](https://github.com/sukramj/homematicip-local-frontend/issues) repo)
           required: true
-        - label: I have attached the raw diagnostics (.json) and log files and have NOT replaced them with an AI-generated analysis (we analyze the raw data ourselves; pasted AI conclusions may be disregarded)
+        - label: I have attached the raw diagnostics (.json) and the unmodified log file, and I have not added an AI-generated analysis, diagnosis or proposed fix (those are not used; decisions are based on the raw data only)
           required: true
   - type: textarea
     validations:
@@ -66,6 +66,8 @@ body:
 
         4. **What have you tried?** (Restart, reload, re-pairing, ...)
 
+        Describe what you observed, in your own words — not what you or an AI tool think the cause is.
+
         NO logs here!
 
         💡 **Tip:** For device-related issues (missing entities, wrong values, strange behavior), screenshots are much more helpful than long text descriptions! Show us what you see in Home Assistant or the CCU.
@@ -77,11 +79,11 @@ body:
       label: Did you use an AI tool to write this report?
       placeholder: "e.g.: no / ChatGPT for the translation / Claude wrote the text"
       description: >-
-        If so, which one? That is perfectly fine and does not count against you — it only helps us
-        tell which statements you measured and which ones come from a derivation. Both are useful,
-        but we treat them differently. Please also mark AI-generated passages as a quoted block, as
-        described in the
-        [AI Policy](https://github.com/SukramJ/aiohomematic/blob/main/AI_POLICY.md).
+        If so, which one and for what? That does not count against you — it only helps us tell your
+        own observations apart from AI-generated text. Only your observations and the raw data are
+        used; AI-derived conclusions are not. Please also mark AI-generated passages as a quoted
+        block, as described in the
+        [AI Policy](https://github.com/sukramj/homematicip_local/blob/main/AI_POLICY.md).
   - type: markdown
     attributes:
       value: |
@@ -202,6 +204,8 @@ body:
         **How to enable DEBUG**: Settings → Devices → Select integration → Enable debug logging
 
         Then reproduce the issue and download: Settings → System → Logs → Load unchanged logs
+
+        Attach the file as downloaded — not shortened, filtered or summarized (by hand or by an AI tool).
   - type: textarea
     attributes:
       label: Additional information

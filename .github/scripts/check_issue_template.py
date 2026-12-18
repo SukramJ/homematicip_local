@@ -74,7 +74,7 @@ MAX_DRIFT_MISSING: Final = 1
 
 # Link targets used in the comment
 AI_POLICY_URL: Final = (
-    "https://github.com/SukramJ/aiohomematic/blob/main/AI_POLICY.md#stop--hard-precondition-for-bug-reports"
+    "https://github.com/sukramj/homematicip_local/blob/main/AI_POLICY.md#stop--hard-precondition-for-bug-reports"
 )
 NEW_ISSUE_URL: Final = "https://github.com/SukramJ/homematicip_local/issues/new/choose"
 DISCUSSIONS_URL: Final = "https://github.com/SukramJ/homematicip_local/discussions"

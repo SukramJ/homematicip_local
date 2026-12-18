@@ -68,7 +68,7 @@ DOCS_LINKS: Final[dict[str, str]] = {
 
 # Hard precondition for bug reports, quoted at AI tools that draft issues
 AI_POLICY_URL: Final = (
-    "https://github.com/SukramJ/aiohomematic/blob/main/AI_POLICY.md#stop--hard-precondition-for-bug-reports"
+    "https://github.com/sukramj/homematicip_local/blob/main/AI_POLICY.md#stop--hard-precondition-for-bug-reports"
 )
 
 
@@ -326,7 +326,7 @@ def detect_ai_generated_analysis(issue_body: str, *, ai_tool_field: str | None =
     Detect whether the issue body was written by, or contains output of, an AI tool.
 
     Reporters increasingly paste an AI tool's interpretation instead of the raw
-    diagnostics/log file. Such interpretations are frequently wrong and cannot replace
+    diagnostics/log file. Such interpretations are not used and cannot replace
     the raw data. This heuristic flags likely AI prose so the bot can redirect the
     reporter to attach the underlying files.
 
@@ -336,16 +336,28 @@ def detect_ai_generated_analysis(issue_body: str, *, ai_tool_field: str | None =
     2. A single strong marker (self-identification or an authorship disclosure).
     3. At least MIN_WEAK_AI_MARKERS distinct stylistic markers.
 
-    Returns a dict with "detected" (bool), "strong" (bool), "disclosed" (bool) and
-    "markers" (list of str).
+    "analysis" is set independently of the three signals: it marks analysis prose
+    (cause, diagnosis, proposed fix) by at least MIN_WEAK_AI_MARKERS distinct stylistic
+    markers. AI use alone - a disclosed translation, an authorship line - is allowed and
+    does not set it.
+
+    Returns a dict with "detected" (bool), "strong" (bool), "disclosed" (bool),
+    "analysis" (bool) and "markers" (list of str).
     """
-    result: dict[str, Any] = {"detected": False, "strong": False, "disclosed": False, "markers": []}
+    result: dict[str, Any] = {
+        "detected": False,
+        "strong": False,
+        "disclosed": False,
+        "analysis": False,
+        "markers": [],
+    }
 
     disclosed = is_ai_tool_disclosed(ai_tool_field)
     lowered = (issue_body or "").lower()
 
     strong_hits = [marker for marker in STRONG_AI_MARKERS if marker in lowered]
     weak_hits = [marker for marker in WEAK_AI_MARKERS if marker in lowered]
+    result["analysis"] = len(weak_hits) >= MIN_WEAK_AI_MARKERS
 
     if disclosed:
         result["disclosed"] = True
@@ -632,14 +644,35 @@ def _format_ai_analysis_hint(
     """
     Format a redirect section when the report was written by (or with) an AI tool.
 
-    Nothing is rendered when the raw diagnostics and log are attached: AI-assisted
-    writing is explicitly allowed by AI_POLICY.md as long as the underlying data is
-    there. The section escalates when the AI use is established rather than guessed
-    (an authorship disclosure, or the template's AI-tool field), because that is the
-    case AI_POLICY.md addresses with a hard precondition.
+    When the raw diagnostics and log are attached, AI-assisted writing is allowed by
+    AI_POLICY.md, so only a pasted analysis (cause, diagnosis, proposed fix) gets a short
+    notice that it is not used. Otherwise the section asks for the raw data and escalates
+    when the AI use is established rather than guessed (an authorship disclosure, or the
+    template's AI-tool field), because that is the case AI_POLICY.md addresses with a
+    hard precondition.
     """
-    if not ai_detection.get("detected") or raw_data_complete:
+    if not ai_detection.get("detected"):
         return ""
+
+    if raw_data_complete:
+        if not ai_detection.get("analysis"):
+            return ""
+        if is_german:
+            return (
+                "### 🤖 KI-Analyse wird nicht verwendet\n\n"
+                "Danke für die Rohdaten. Diese Meldung scheint zusätzlich eine KI-generierte Analyse, "
+                "Diagnose oder einen Lösungsvorschlag zu enthalten. Solche Inhalte werden nicht gelesen "
+                "und nicht verwendet; entschieden wird ausschließlich anhand der Diagnosedaten, des "
+                "Protokolls und Deiner eigenen Beobachtungen. Bitte lass sie bei Rückfragen und künftigen "
+                "Meldungen weg.\n\n"
+            )
+        return (
+            "### 🤖 AI analysis is not used\n\n"
+            "Thank you for the raw data. This report also appears to contain an AI-generated analysis, "
+            "diagnosis or proposed fix. Such content is not read and not used; decisions are based on the "
+            "diagnostics, the log and your own observations only. Please leave it out of follow-up "
+            "comments and future reports.\n\n"
+        )
 
     established = bool(ai_detection.get("strong") or ai_detection.get("disclosed"))
 
@@ -647,12 +680,12 @@ def _format_ai_analysis_hint(
         result = (
             "### 🤖 Bitte Rohdaten statt KI-Analyse\n\n"
             "Diese Meldung scheint eine KI-generierte Analyse (ChatGPT/Claude/Copilot o. Ä.) zu enthalten.\n\n"
-            "Solche Interpretationen helfen uns leider nicht weiter — sie sind häufig falsch und "
-            "ersetzen nicht die **Rohdaten**, die wir für die Analyse benötigen:\n\n"
+            "Analysen, Diagnosen und Lösungsvorschläge von KI-Agenten werden nicht gelesen und nicht "
+            "verwendet. Entschieden wird ausschließlich anhand der **Rohdaten**:\n\n"
             "- 📄 **Integrationsdiagnose (.json-Datei)**\n"
             "- 📄 **Unveränderte Debug-Protokolldatei**\n\n"
-            "Wir führen unsere eigene, datenbasierte Analyse durch. Bitte hänge die zugrunde liegenden "
-            "Dateien an (nicht deren KI-Zusammenfassung).\n\n"
+            "Bitte hänge diese Dateien unverändert an und beschreibe Deine Beobachtungen in eigenen "
+            "Worten — ohne KI-Analyse.\n\n"
         )
         if established:
             result += (
@@ -666,11 +699,12 @@ def _format_ai_analysis_hint(
     result = (
         "### 🤖 Please provide raw data instead of an AI analysis\n\n"
         "This report appears to contain an AI-generated analysis (ChatGPT/Claude/Copilot or similar).\n\n"
-        "Such interpretations unfortunately don't help us — they are frequently wrong and do not replace "
-        "the **raw data** we need for analysis:\n\n"
+        "Analyses, diagnoses and proposed fixes by AI agents are not read and not used. Decisions are "
+        "based on the **raw data** only:\n\n"
         "- 📄 **Integration diagnostics (.json file)**\n"
         "- 📄 **Unfiltered debug log file**\n\n"
-        "We run our own data-driven analysis. Please attach the underlying files (not their AI summary).\n\n"
+        "Please attach these files unmodified and describe what you observed in your own words — "
+        "without an AI analysis.\n\n"
     )
     if established:
         result += (
@@ -828,6 +862,11 @@ NEEDS_RAW_DATA_LABEL: Final = "needs-raw-data"
 NEEDS_RAW_DATA_LABEL_COLOR: Final = "d93f0b"
 NEEDS_RAW_DATA_LABEL_DESCRIPTION: Final = "Issue lacks the raw diagnostics/log data required for analysis"
 
+# Triage label applied when an issue contains an AI-generated analysis, which is not used.
+AI_ANALYSIS_LABEL: Final = "ai-analysis-not-used"
+AI_ANALYSIS_LABEL_COLOR: Final = "fbca04"
+AI_ANALYSIS_LABEL_DESCRIPTION: Final = "Contains an AI-generated analysis; not used, only the raw data counts"
+
 
 def ensure_label(repo: Repository.Repository, name: str, *, color: str, description: str) -> bool:
     """
@@ -852,35 +891,30 @@ def ensure_label(repo: Repository.Repository, name: str, *, color: str, descript
         return True
 
 
-def apply_needs_raw_data_label(issue: Any, repo: Repository.Repository) -> None:
-    """Add the needs-raw-data triage label to the issue (idempotent)."""
-    if not ensure_label(
-        repo,
-        NEEDS_RAW_DATA_LABEL,
-        color=NEEDS_RAW_DATA_LABEL_COLOR,
-        description=NEEDS_RAW_DATA_LABEL_DESCRIPTION,
-    ):
+def apply_label(issue: Any, repo: Repository.Repository, *, name: str, color: str, description: str) -> None:
+    """Add a triage label to the issue, creating it in the repository on demand (idempotent)."""
+    if not ensure_label(repo, name, color=color, description=description):
         return
 
     try:
-        if NEEDS_RAW_DATA_LABEL in {label.name for label in issue.labels}:
-            print(f"Label '{NEEDS_RAW_DATA_LABEL}' already present")
+        if name in {label.name for label in issue.labels}:
+            print(f"Label '{name}' already present")
             return
-        issue.add_to_labels(NEEDS_RAW_DATA_LABEL)
-        print(f"Added label '{NEEDS_RAW_DATA_LABEL}'")
+        issue.add_to_labels(name)
+        print(f"Added label '{name}'")
     except GithubException as e:
-        print(f"Warning: could not add label '{NEEDS_RAW_DATA_LABEL}': {e}")
+        print(f"Warning: could not add label '{name}': {e}")
 
 
-def remove_needs_raw_data_label(issue: Any) -> None:
-    """Remove the needs-raw-data triage label if present (e.g. data added in a later edit)."""
+def remove_label(issue: Any, *, name: str) -> None:
+    """Remove a triage label if present (e.g. the reporter fixed the report in a later edit)."""
     try:
-        if NEEDS_RAW_DATA_LABEL not in {label.name for label in issue.labels}:
+        if name not in {label.name for label in issue.labels}:
             return
-        issue.remove_from_labels(NEEDS_RAW_DATA_LABEL)
-        print(f"Removed label '{NEEDS_RAW_DATA_LABEL}'")
+        issue.remove_from_labels(name)
+        print(f"Removed label '{name}'")
     except GithubException as e:
-        print(f"Warning: could not remove label '{NEEDS_RAW_DATA_LABEL}': {e}")
+        print(f"Warning: could not remove label '{name}': {e}")
 
 
 # =============================================================================
@@ -977,9 +1011,29 @@ def main() -> None:
     # AI-assisted report as long as the raw data is attached.
     missing_required_info = not has_diagnostics or not has_logs
     if missing_required_info:
-        apply_needs_raw_data_label(issue, repo)
+        apply_label(
+            issue,
+            repo,
+            name=NEEDS_RAW_DATA_LABEL,
+            color=NEEDS_RAW_DATA_LABEL_COLOR,
+            description=NEEDS_RAW_DATA_LABEL_DESCRIPTION,
+        )
     else:
-        remove_needs_raw_data_label(issue)
+        remove_label(issue, name=NEEDS_RAW_DATA_LABEL)
+
+    # Maintain the ai-analysis-not-used label on every run: a pasted analysis is marked
+    # whether or not the raw data is attached, and the label goes once the reporter
+    # removed the analysis. AI use alone (translation, disclosed help) does not earn it.
+    if ai_detection["analysis"]:
+        apply_label(
+            issue,
+            repo,
+            name=AI_ANALYSIS_LABEL,
+            color=AI_ANALYSIS_LABEL_COLOR,
+            description=AI_ANALYSIS_LABEL_DESCRIPTION,
+        )
+    else:
+        remove_label(issue, name=AI_ANALYSIS_LABEL)
 
     # Check if bot has already commented (to avoid duplicates on edit)
     is_manual_trigger = not os.getenv("ISSUE_TITLE")  # Manual trigger doesn't have ISSUE_TITLE in env
