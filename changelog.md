@@ -150,7 +150,7 @@
   alone — as of 2026-12-04 only OpenCCU nightly builds have it
 - Routine dependency and tooling bumps
 
-#### Bump openccu-loom-client to [2026.12.11](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.11)
+#### Bump openccu-loom-client to [2026.12.12](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.12)
 
 - `central.diagnoses` and `DiagnosesChangedEvent`: the daemon's open diagnoses, read by the Repairs above
 - `central.get_public_diagnostic_report`: the public report a diagnosis names, read by the diagnostics download
