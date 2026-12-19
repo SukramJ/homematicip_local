@@ -9,9 +9,13 @@ This suite validates:
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
-from unittest.mock import AsyncMock, MagicMock
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
+from openccu_data.diagnosis import DiagnosisObject
+from openccu_loom_client.wire.rest import CCUReport
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -22,9 +26,38 @@ from custom_components.homematicip_local.const import (
     CONF_LOOM_TOKEN,
     DOMAIN,
 )
-from custom_components.homematicip_local.diagnostics import async_get_config_entry_diagnostics
+from custom_components.homematicip_local.diagnostics import _public_reports, async_get_config_entry_diagnostics
 
 from tests.helper import loom_incident_store
+
+# A public report as the daemon serves it: identifiers tokenised, no salt.
+_PUBLIC_REPORT: dict[str, Any] = {
+    "schema": "openccu-loom.report/v1",
+    "id": "r-20261219-2",
+    "kind": "ccu-reachability",
+    "variant": "public",
+    "scope": {"central": "central-1a2b"},
+    "trigger": "diagnosis",
+    "start": "2026-12-19T08:00:00Z",
+    "end": "2026-12-19T08:10:00Z",
+    "outcome": "failed",
+    "module": {"version": "0.121.0", "go_version": "go1.27.4", "os": "linux", "arch": "arm64"},
+    "backend": {
+        "system_type": "ccu",
+        "host": "host-1a2b",
+        "interfaces": [{"id": "iface-1a2b", "type": "HmIP-RF", "transport": "xmlrpc", "tls": False}],
+    },
+    "topology": {
+        "listeners": [{"protocol": "xmlrpc", "bound": True}],
+        "advertised_host_source": "override",
+        "allow_list": True,
+        "deployment": "docker",
+    },
+    "steps": [],
+    "calls": [],
+    "log": [],
+    "findings": [],
+}
 
 
 @dataclass
@@ -129,6 +162,8 @@ class TestAsyncGetConfigEntryDiagnostics:
         )
         control_unit.config.backend = "ccu"
         del control_unit.central.daemon_central_count
+        del control_unit.central.get_public_diagnostic_report
+        control_unit.open_diagnoses = {}
 
         diag = await async_get_config_entry_diagnostics(hass, entry)
 
@@ -143,6 +178,8 @@ class TestAsyncGetConfigEntryDiagnostics:
         # System information present and shaped as a dict derived from dataclass
         assert isinstance(diag["system_information"], dict)
         assert diag["system_information"]["version"] == "1.2.3"
+        assert diag["diagnoses"] == []
+        assert "diagnostic_reports" not in diag
         # Serial should be redacted
         assert diag["system_information"]["serial"] != "ABC123"
 
@@ -210,6 +247,25 @@ class TestAsyncGetConfigEntryDiagnostics:
         )
         central.daemon_central_count = 2
         control_unit.config.backend = "openccu-loom"
+        # The open diagnoses in their wire form, ordered by key.
+        diagnosis_wire = {
+            "key": "ccu-reachability|ccu-main",
+            "code": "ccu-booting",
+            "parent": [],
+            "kind": "ccu-reachability",
+            "severity": "warning",
+            "responsibility": "none",
+            "shared": ["ccu"],
+            "likely": False,
+            "scope": {"central": "ccu-main"},
+            "placeholders": {"central": "ccu-main"},
+            "state": "open",
+            "since": "2026-12-19T10:00:00Z",
+            "report_id": _PUBLIC_REPORT["id"],
+        }
+        diagnosis = DiagnosisObject.from_wire(diagnosis_wire)
+        control_unit.open_diagnoses = {diagnosis.key: diagnosis}
+        central.get_public_diagnostic_report = AsyncMock(return_value=CCUReport.model_validate(_PUBLIC_REPORT))
 
         central.system_information = _SystemInformation(serial="ABC123", version="1.2.3")
 
@@ -242,6 +298,9 @@ class TestAsyncGetConfigEntryDiagnostics:
 
         # Models fall back to the device-derived set, sorted and deduplicated.
         assert diag["models"] == ("HmIP-BSM", "HmIP-SWDO")
+        assert diag["diagnoses"] == [diagnosis_wire]
+        central.get_public_diagnostic_report.assert_awaited_once_with(report_id=_PUBLIC_REPORT["id"])
+        assert diag["diagnostic_reports"] == [_PUBLIC_REPORT]
         # No in-process metrics aggregator -> no metrics section.
         assert "metrics" not in diag
         assert diag["system_health"] == {"overall_score": 100}
@@ -309,3 +368,35 @@ class TestLoomSecretsRedacted:
         for key in (CONF_LOOM_TOKEN, CONF_LOOM_BOX_TOKEN, CONF_LOOM_BOX_USERNAME, CONF_LOOM_BOX_PASSWORD):
             assert data[key] == "**REDACTED**", key
         assert "secret-box-password" not in repr(diag)
+
+
+class TestPublicReports:
+    """The reports in the download are bounded and a missing one never fails it."""
+
+    async def test_a_failed_read_is_listed_with_its_error(self) -> None:
+        async def get_report(*, report_id: str) -> CCUReport:
+            if report_id == "gone":
+                raise LookupError("404")
+            return CCUReport.model_validate({**_PUBLIC_REPORT, "id": report_id})
+
+        reports = await _public_reports(get_report=get_report, report_ids=["gone", "r1"])
+
+        assert reports[0] == {"report_id": "gone", "error": "LookupError: 404"}
+        assert reports[1]["id"] == "r1"
+
+    async def test_a_slow_read_times_out(self) -> None:
+        async def get_report(*, report_id: str) -> CCUReport:
+            await asyncio.sleep(1)
+            raise AssertionError("not reached")
+
+        with patch("custom_components.homematicip_local.diagnostics._REPORT_TIMEOUT", 0.01):
+            reports = await _public_reports(get_report=get_report, report_ids=["slow"])
+
+        assert reports == [{"report_id": "slow", "error": "TimeoutError: "}]
+
+    async def test_at_most_five_distinct_reports(self) -> None:
+        get_report = AsyncMock(return_value=CCUReport.model_validate(_PUBLIC_REPORT))
+
+        await _public_reports(get_report=get_report, report_ids=["a", "a", "b", "c", "d", "e", "f"])
+
+        assert [call.kwargs["report_id"] for call in get_report.await_args_list] == ["a", "b", "c", "d", "e"]

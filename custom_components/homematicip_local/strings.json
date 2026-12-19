@@ -718,6 +718,130 @@
             }, 
             "title": "Device creation of {address} delayed on {interface_id}"
         }, 
+        "diagnosis_call_retry_exhausted": {
+            "description": "Calls of {method} to {interface_id} fail even after every retry.\n\n1. Look at the failed call in the evidence; its error names what the CCU answered.\n2. Check that the device or channel the call addresses still exists on the CCU.", 
+            "title": "Calls of {method} to {interface_id} fail even after every retry."
+        }, 
+        "diagnosis_callback_host_undetermined": {
+            "description": "No callback address could be determined for {central}.\n\n1. Configure the callback host explicitly: the address under which the CCU reaches this host.\n2. Check that this host has a network route to the CCU.", 
+            "title": "No callback address could be determined for {central}."
+        }, 
+        "diagnosis_callback_port_unavailable": {
+            "description": "The callback port {port} could not be opened.\n\n1. Check whether another program on this host already uses port {port}.\n2. Configure a free callback port.", 
+            "title": "The callback port {port} could not be opened."
+        }, 
+        "diagnosis_callback_shared_registration": {
+            "description": "Another client is registered at the CCU under the interface id {interface_id}.\n\n1. Find the other client using {interface_id} (a second instance, a backup or another integration) and give each its own interface id.", 
+            "title": "Another client is registered at the CCU under the interface id {interface_id}."
+        }, 
+        "diagnosis_callback_source_refused": {
+            "description": "The allowed callback sources refuse the callbacks of {interface_id} on the {listener} listener.\n\n1. Make sure the CCU's callbacks come from an address the allowed callback sources accept (its configured host), or turn the source restriction off.", 
+            "title": "The allowed callback sources refuse the callbacks of {interface_id} on the {listener} listener."
+        }, 
+        "diagnosis_callback_unreachable_from_ccu": {
+            "description": "The CCU of {central} probably cannot reach the callback address {advertised_host} on {interface_id}.\n\n1. Check that {advertised_host} is an address of this host that the CCU can reach.\n2. Check that a firewall lets the CCU connect to the callback port of this host.\n3. If this runs in a container, check that the callback port is published or host networking is used.", 
+            "title": "The CCU of {central} probably cannot reach the callback address {advertised_host} on {interface_id}."
+        }, 
+        "diagnosis_cancelled": {
+            "description": "The connection to the CCU of {central} was stopped.\n\n1. No action is needed if the stop was intended.", 
+            "title": "The connection to the CCU of {central} was stopped."
+        }, 
+        "diagnosis_ccu_auth_refused": {
+            "description": "The CCU of {central} refused the credentials.\n\n1. Check the user name and password configured for {central}.\n2. Check in the CCU that the account exists and may use the API.", 
+            "title": "The CCU of {central} refused the credentials."
+        }, 
+        "diagnosis_ccu_booting": {
+            "description": "The CCU of {central} is still starting up.\n\n1. Wait until the CCU has finished starting; the connection resumes on its own.\n2. If the CCU stays in this state, open its web interface and check whether it finishes starting.", 
+            "title": "The CCU of {central} is still starting up."
+        }, 
+        "diagnosis_ccu_internal_error": {
+            "description": "The CCU of {central} reported an internal error on {interface_id}.\n\n1. Check the CCU's system log for the error.\n2. If the error persists, restart the CCU.", 
+            "title": "The CCU of {central} reported an internal error on {interface_id}."
+        }, 
+        "diagnosis_ccu_not_answering": {
+            "description": "The CCU of {central} at {host} accepts connections but does not answer in time.\n\n1. Check in the CCU's web interface whether it is overloaded or hanging.\n2. If the CCU does not recover, restart it.\n3. Check for packet loss between this host and the CCU.", 
+            "title": "The CCU of {central} at {host} accepts connections but does not answer in time."
+        }, 
+        "diagnosis_ccu_reported_error": {
+            "description": "The CCU of {central} reported error {ccu_error_code} on {interface_id}: {ccu_error_message}\n\n1. Check the CCU's system log around the time of the error.", 
+            "title": "The CCU of {central} reported error {ccu_error_code} on {interface_id}: {ccu_error_message}"
+        }, 
+        "diagnosis_ccu_unreachable": {
+            "description": "The CCU of {central} at {host} cannot be reached.\n\n1. Check that the CCU is powered and connected to the network.\n2. Check that {host} is still the CCU's address.\n3. Check firewalls and routing between this host and the CCU.", 
+            "title": "The CCU of {central} at {host} cannot be reached."
+        }, 
+        "diagnosis_circuit_open": {
+            "description": "Calls to {interface_id} are paused after repeated failures.\n\n1. Look at the first failure in the evidence; it is the cause of the pause.\n2. Calls resume on their own after the pause.", 
+            "title": "Calls to {interface_id} are paused after repeated failures."
+        }, 
+        "diagnosis_command_ccu_reported_error": {
+            "description": "The CCU refused writing {parameter} on {address} with error {fault_code}: {fault_message}\n\n1. Check the CCU's system log around the time of the error.\n2. Check on the device whether the command took effect.", 
+            "title": "The CCU refused writing {parameter} on {address} with error {fault_code}: {fault_message}"
+        }, 
+        "diagnosis_command_ccu_unreachable": {
+            "description": "Writing {parameter} on {address} failed: {central} could not reach the CCU.\n\n1. Look at the reachability diagnosis of {central}; it names the cause.\n2. Send the command again once the CCU is reachable.", 
+            "title": "Writing {parameter} on {address} failed: {central} could not reach the CCU."
+        }, 
+        "diagnosis_command_circuit_open": {
+            "description": "Writing {parameter} on {address} was not sent: calls to {interface_id} are paused.\n\n1. Look at the reachability diagnosis of {central}; it names the cause.\n2. Send the command again once the CCU is reachable.", 
+            "title": "Writing {parameter} on {address} was not sent: calls to {interface_id} are paused."
+        }, 
+        "diagnosis_command_config_pending": {
+            "description": "The settings for {address} were accepted, but the device has not taken them yet.\n\n1. Wake the device, for example by pressing its config button.\n2. Check the radio range between the CCU and the device.", 
+            "title": "The settings for {address} were accepted, but the device has not taken them yet."
+        }, 
+        "diagnosis_command_device_not_answering": {
+            "description": "{address} did not answer when {parameter} was written; the CCU marks it unreachable.\n\n1. Check the battery or power supply of the device.\n2. Check the radio range between the CCU and the device.\n3. Check the duty cycle of the CCU; a full duty cycle blocks sending.", 
+            "title": "{address} did not answer when {parameter} was written; the CCU marks it unreachable."
+        }, 
+        "diagnosis_command_parameter_unknown": {
+            "description": "The CCU refused writing {parameter} on {address}: the channel has no such parameter.\n\n1. Reload the device description of {address}; the device may have changed its firmware.\n2. Report the problem with the diagnostic report attached.", 
+            "title": "The CCU refused writing {parameter} on {address}: the channel has no such parameter."
+        }, 
+        "diagnosis_command_paramset_unknown": {
+            "description": "The CCU refused a write to {address}: the channel has no paramset for {parameter}.\n\n1. Reload the device description of {address}; the device may have changed its firmware.\n2. Report the problem with the diagnostic report attached.", 
+            "title": "The CCU refused a write to {address}: the channel has no paramset for {parameter}."
+        }, 
+        "diagnosis_command_permission_denied": {
+            "description": "Writing {parameter} on {address} is not permitted for the account {central} uses.\n\n1. Check the permissions of the account in the CCU's user management.", 
+            "title": "Writing {parameter} on {address} is not permitted for the account {central} uses."
+        }, 
+        "diagnosis_command_queued_for_wakeup": {
+            "description": "Writing {parameter} on {address} waits until the device next wakes up.\n\n1. No action needed: the device fetches the command when it next wakes up.\n2. Wake the device, for example by pressing its config button.", 
+            "title": "Writing {parameter} on {address} waits until the device next wakes up."
+        }, 
+        "diagnosis_command_reply_lost": {
+            "description": "The reply to writing {parameter} on {address} was lost; the command may or may not have been carried out.\n\n1. Check on the device whether the command took effect.\n2. Check the network path between this host and the CCU.", 
+            "title": "The reply to writing {parameter} on {address} was lost; the command may or may not have been carried out."
+        }, 
+        "diagnosis_command_shed": {
+            "description": "Writing {parameter} on {address} was dropped before it was sent.\n\n1. Check whether an automation sends commands to this device in quick succession.\n2. Send the command again once the CCU is reachable.", 
+            "title": "Writing {parameter} on {address} was dropped before it was sent."
+        }, 
+        "diagnosis_command_target_unknown": {
+            "description": "The CCU does not know {address}; writing {parameter} was refused.\n\n1. Check that the device is still paired with the CCU.\n2. Reload the device list of {central} so that removed devices disappear.", 
+            "title": "The CCU does not know {address}; writing {parameter} was refused."
+        }, 
+        "diagnosis_command_timeout": {
+            "description": "The CCU did not answer in time when {parameter} was written on {address}.\n\n1. Check the CCU's load; a busy CCU answers late.\n2. Check on the device whether the command took effect.", 
+            "title": "The CCU did not answer in time when {parameter} was written on {address}."
+        }, 
+        "diagnosis_command_unconfirmed": {
+            "description": "{address} did not confirm the new value of {parameter}.\n\n1. Check on the device whether the command took effect.\n2. Check the radio range between the CCU and the device.", 
+            "title": "{address} did not confirm the new value of {parameter}."
+        }, 
+        "diagnosis_internal": {
+            "description": "An unexpected error occurred while talking to the CCU of {central}.\n\n1. Report the problem with the diagnostic report attached.", 
+            "title": "An unexpected error occurred while talking to the CCU of {central}."
+        }, 
+        "diagnosis_recovery_exhausted": {
+            "description": "Reconnecting to the CCU of {central} gave up after repeated attempts.\n\n1. Look at the first failure in the evidence; it is the cause.\n2. Once the cause is fixed, reconnect {central}.", 
+            "title": "Reconnecting to the CCU of {central} gave up after repeated attempts."
+        }, 
+        "diagnosis_unknown": {
+            "description": "Diagnosis {code}", 
+            "title": "Diagnosis {code}"
+        }, 
         "fetch_data_failed": {
             "description": "Failed to fetch device data from interface **{interface_id}**.\n\nUnable to fetch data using a Rega script. This indicates an issue on your CCU.\n\nThe integration will use a fallback method, which may lead to higher DutyCycle during startup for this interface.", 
             "title": "Failed to fetch device data"

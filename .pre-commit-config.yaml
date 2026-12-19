@@ -100,5 +100,5 @@ repos:
         name: Check config flow & repair translations
         entry: python3 script/check_flow_translations.py
         language: system
-        files: ^custom_components/homematicip_local/(config_flow\.py|strings\.json|translations/(en|de)\.json)$
+        files: ^(custom_components/homematicip_local/(config_flow\.py|manifest\.json|strings\.json|translations/(en|de)\.json)|script/generate_diagnosis_strings\.py)$
         pass_filenames: false
