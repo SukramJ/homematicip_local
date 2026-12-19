@@ -17,7 +17,8 @@
   diagnosis. A rejected login also starts reauthentication. The texts come from the openccu-data catalogue
   (`script/generate_diagnosis_strings.py`, checked in CI). The setting "Enable system notifications" applies to
   these issues as well. The direct-CCU backend keeps its Repairs unchanged. The diagnostics download lists the open
-  diagnoses
+  diagnoses and, on openccu-loom, the public variant of the report each one names (at most five; every identifier
+  replaced, so the file can go into a public issue)
 
   ([#1454](https://github.com/SukramJ/homematicip_local/issues/1454)). Each device gets a diagnostic timestamp sensor,
   disabled by default, that shows when the daemon last heard from the device — any report, changed or not. The daemon
@@ -152,6 +153,7 @@
 #### Bump openccu-loom-client to [2026.12.11](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.11)
 
 - `central.diagnoses` and `DiagnosesChangedEvent`: the daemon's open diagnoses, read by the Repairs above
+- `central.get_public_diagnostic_report`: the public report a diagnosis names, read by the diagnostics download
 
 - `central.feature_overview` on the openccu-loom backend, from the daemon's feature map and catalog
 - Wire bindings for openccu-loom 0.119.0 (API 21.6.0)

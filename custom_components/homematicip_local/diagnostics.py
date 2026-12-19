@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 import re
-from typing import Any
+from typing import Any, Final
 
 from aiohomematic.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.components.diagnostics import async_redact_data
@@ -24,6 +26,32 @@ REDACT_CONFIG = {CONF_USERNAME, CONF_PASSWORD, CONF_LOOM_TOKEN, CONF_LOOM_BOX_TO
 # Matched against the device address here rather than a unique_id, so it is
 # anchored and not surrounded by key separators.
 _CUXD_ADDRESS = re.compile(r"^CUX\d{7}", re.IGNORECASE)
+
+# The diagnostics download waits for the reports, so their number and the
+# time per report are bounded.
+_MAX_REPORTS: Final = 5
+_REPORT_TIMEOUT: Final = 10.0
+
+
+async def _public_reports(*, get_report: Callable[..., Awaitable[Any]], report_ids: list[str]) -> list[dict[str, Any]]:
+    """
+    Return the public variant of the first reports, or why one is missing.
+
+    Bounded in count and time, because the download waits for it: a report
+    that cannot be read is listed with its error instead of failing the
+    download. The public variant replaces every identifier by a salted token
+    and carries no salt, so the download may be attached to a public issue.
+    """
+    reports: list[dict[str, Any]] = []
+    for report_id in list(dict.fromkeys(report_ids))[:_MAX_REPORTS]:
+        try:
+            async with asyncio.timeout(_REPORT_TIMEOUT):
+                report = await get_report(report_id=report_id)
+        except Exception as err:  # noqa: BLE001 - a missing report must not fail the download
+            reports.append({"report_id": report_id, "error": f"{type(err).__name__}: {err}"})
+            continue
+        reports.append(report.model_dump(mode="json", by_alias=True, exclude_none=True))
+    return reports
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HomematicConfigEntry) -> dict[str, Any]:
@@ -53,7 +81,15 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Homemat
     # The open diagnoses (openccu-loom ADR 0098) in their wire form, the same
     # set the diagnosis Repairs are reconciled against; empty on a backend that
     # publishes none.
-    diag["diagnoses"] = [diagnosis.to_wire() for _, diagnosis in sorted(control_unit.open_diagnoses.items())]
+    open_diagnoses = [diagnosis for _, diagnosis in sorted(control_unit.open_diagnoses.items())]
+    diag["diagnoses"] = [diagnosis.to_wire() for diagnosis in open_diagnoses]
+    # The public report each diagnosis names; only a central that serves
+    # reports has the accessor (the openccu-loom compat central).
+    if (get_report := getattr(central, "get_public_diagnostic_report", None)) is not None:
+        diag["diagnostic_reports"] = await _public_reports(
+            get_report=get_report,
+            report_ids=[diagnosis.report_id for diagnosis in open_diagnoses if diagnosis.report_id],
+        )
 
     # Command throttle statistics per interface
     diag["command_throttle"] = {
