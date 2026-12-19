@@ -139,6 +139,7 @@ from .const import (
     ISSUE_TYPE_CLIENT,
     ISSUE_TYPE_CONNECTION,
 )
+from .diagnosis_repairs import DiagnosisRepairs
 from .mqtt import MQTTConsumer
 from .repairs import REPAIR_CALLBACKS
 from .support import (
@@ -155,8 +156,12 @@ from .support import (
 )
 
 if TYPE_CHECKING:
+    from openccu_data.diagnosis import DiagnosisObject
     from openccu_loom_client.compat.aiohomematic.central import CentralConfig as LoomCentralConfig
-    from openccu_loom_client.compat.aiohomematic.central.events import SystemInformationChangedEvent
+    from openccu_loom_client.compat.aiohomematic.central.events import (
+        DiagnosesChangedEvent,
+        SystemInformationChangedEvent,
+    )
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -300,6 +305,17 @@ class BaseControlUnit:
         """Return the Homematic(IP) Local config entry id."""
         return self._entry_id
 
+    @property
+    def open_diagnoses(self) -> Mapping[str, DiagnosisObject]:
+        """
+        Return the central's open diagnoses keyed by ``key`` (openccu-loom ADR 0098).
+
+        Only a central that publishes diagnoses has ``diagnoses`` (the
+        openccu-loom compat central); any other has none open.
+        """
+        diagnoses: Mapping[str, DiagnosisObject] = getattr(self._central, "diagnoses", {})
+        return diagnoses
+
     def device_configuration_url(self, *, address: str, interface_id: str) -> str | None:
         """
         Return the "Configure" target for a device page, or ``None``.
@@ -417,6 +433,11 @@ class ControlUnit(BaseControlUnit):
             name="homematicip_local"
         )
         self._orphan_cleanup_unsub: CALLBACK_TYPE | None = None
+        self._diagnosis_repairs: Final = DiagnosisRepairs(
+            hass=self._hass,
+            entry_id=self._entry_id,
+            notifications_enabled=self._enable_system_notifications,
+        )
 
     def ensure_central_device_exists(self) -> str:
         """
@@ -517,12 +538,22 @@ class ControlUnit(BaseControlUnit):
             # Only the loom backend re-reads system information at runtime;
             # aiohomematic reads it once and has no such event. Imported lazily
             # like every loom-client reference, so the ccu path does not need it.
-            from openccu_loom_client.compat.aiohomematic.central.events import SystemInformationChangedEvent  # noqa: PLC0415
+            from openccu_loom_client.compat.aiohomematic.central.events import (  # noqa: PLC0415
+                DiagnosesChangedEvent,
+                SystemInformationChangedEvent,
+            )
 
             self._subscription_group.subscribe(
                 event_type=SystemInformationChangedEvent,
                 event_key=self._central.name,
                 handler=self._on_system_information_changed,
+            )
+            # Only a central that publishes diagnoses sends this event; the
+            # reconcile itself does not depend on the backend.
+            self._subscription_group.subscribe(
+                event_type=DiagnosesChangedEvent,
+                event_key=self._central.name,
+                handler=self._on_diagnoses_changed,
             )
         self._async_add_central_to_device_registry()
         await super().start_central()
@@ -532,6 +563,10 @@ class ControlUnit(BaseControlUnit):
         # re-evaluate. The loom backend in particular reaches its running state
         # without emitting a state event, so nothing else would.
         self._async_signal_central_state_changed()
+        # Reconcile once against the open set the central holds now: on a
+        # backend without diagnoses that is the empty set, which withdraws the
+        # diagnosis issues a previous session or another backend left behind.
+        self._diagnosis_repairs.reconcile(open_set=self.open_diagnoses)
         if self._enable_mqtt:
             self._mqtt_consumer = MQTTConsumer(hass=self._hass, central=self._central, mqtt_prefix=self._mqtt_prefix)
             await self._mqtt_consumer.subscribe()
@@ -1366,6 +1401,10 @@ class ControlUnit(BaseControlUnit):
                     event_type=trigger_type.value,
                     event_data=event_data,
                 )
+
+    async def _on_diagnoses_changed(self, *, event: DiagnosesChangedEvent) -> None:
+        """Reconcile the diagnosis Repairs against the central's new open set."""
+        self._diagnosis_repairs.reconcile(open_set=event.open)
 
     async def _on_optimistic_rollback(self, event: OptimisticRollbackEvent) -> None:
         """Handle optimistic rollback event from aiohomematic."""

@@ -50,6 +50,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Homemat
     if (metrics_aggregator := getattr(central, "metrics_aggregator", None)) is not None:
         diag["metrics"] = metrics_aggregator.snapshot().to_dict()
     diag["incident_store"] = await central.cache_coordinator.incident_store.get_diagnostics()
+    # The open diagnoses (openccu-loom ADR 0098) in their wire form, the same
+    # set the diagnosis Repairs are reconciled against; empty on a backend that
+    # publishes none.
+    diag["diagnoses"] = [diagnosis.to_wire() for _, diagnosis in sorted(control_unit.open_diagnoses.items())]
 
     # Command throttle statistics per interface
     diag["command_throttle"] = {

@@ -718,6 +718,130 @@
             }, 
             "title": "Geräterstellung von {address} verzögert auf {interface_id}"
         }, 
+        "diagnosis_call_retry_exhausted": {
+            "description": "Aufrufe von {method} an {interface_id} schlagen auch nach allen Wiederholungen fehl.\n\n1. Sieh dir den fehlgeschlagenen Aufruf in den Belegen an; sein Fehler nennt die Antwort der CCU.\n2. Prüfe, ob das Gerät oder der Kanal, den der Aufruf anspricht, auf der CCU noch existiert.", 
+            "title": "Aufrufe von {method} an {interface_id} schlagen auch nach allen Wiederholungen fehl."
+        }, 
+        "diagnosis_callback_host_undetermined": {
+            "description": "Für {central} konnte keine Callback-Adresse ermittelt werden.\n\n1. Trage den Callback-Host ausdrücklich ein: die Adresse, unter der die CCU diesen Host erreicht.\n2. Prüfe, ob dieser Host eine Netzwerkroute zur CCU hat.", 
+            "title": "Für {central} konnte keine Callback-Adresse ermittelt werden."
+        }, 
+        "diagnosis_callback_port_unavailable": {
+            "description": "Der Callback-Port {port} konnte nicht geöffnet werden.\n\n1. Prüfe, ob ein anderes Programm auf diesem Host Port {port} bereits belegt.\n2. Trage einen freien Callback-Port ein.", 
+            "title": "Der Callback-Port {port} konnte nicht geöffnet werden."
+        }, 
+        "diagnosis_callback_shared_registration": {
+            "description": "Ein anderer Client ist unter der Interface-ID {interface_id} an der CCU registriert.\n\n1. Finde den anderen Client, der {interface_id} nutzt (eine zweite Instanz, eine Sicherung oder eine andere Integration), und gib jedem eine eigene Interface-ID.", 
+            "title": "Ein anderer Client ist unter der Interface-ID {interface_id} an der CCU registriert."
+        }, 
+        "diagnosis_callback_source_refused": {
+            "description": "Die erlaubten Callback-Quellen weisen die Callbacks von {interface_id} am {listener}-Listener ab.\n\n1. Stelle sicher, dass die Callbacks der CCU von einer Adresse kommen, die die erlaubten Callback-Quellen annehmen (ihr konfigurierter Host), oder schalte die Quellen-Beschränkung ab.", 
+            "title": "Die erlaubten Callback-Quellen weisen die Callbacks von {interface_id} am {listener}-Listener ab."
+        }, 
+        "diagnosis_callback_unreachable_from_ccu": {
+            "description": "Die CCU von {central} erreicht die Callback-Adresse {advertised_host} auf {interface_id} vermutlich nicht.\n\n1. Prüfe, ob {advertised_host} eine Adresse dieses Hosts ist, die die CCU erreichen kann.\n2. Prüfe, ob eine Firewall Verbindungen der CCU zum Callback-Port dieses Hosts zulässt.\n3. Läuft dies in einem Container, prüfe, ob der Callback-Port veröffentlicht ist oder das Host-Netzwerk genutzt wird.", 
+            "title": "Die CCU von {central} erreicht die Callback-Adresse {advertised_host} auf {interface_id} vermutlich nicht."
+        }, 
+        "diagnosis_cancelled": {
+            "description": "Die Verbindung zur CCU von {central} wurde beendet.\n\n1. Ist das Beenden gewollt, ist nichts zu tun.", 
+            "title": "Die Verbindung zur CCU von {central} wurde beendet."
+        }, 
+        "diagnosis_ccu_auth_refused": {
+            "description": "Die CCU von {central} hat die Zugangsdaten abgelehnt.\n\n1. Prüfe Benutzername und Passwort, die für {central} eingetragen sind.\n2. Prüfe in der CCU, ob das Konto existiert und die Schnittstelle nutzen darf.", 
+            "title": "Die CCU von {central} hat die Zugangsdaten abgelehnt."
+        }, 
+        "diagnosis_ccu_booting": {
+            "description": "Die CCU von {central} startet noch.\n\n1. Warte, bis die CCU fertig gestartet ist; die Verbindung wird danach von selbst wieder aufgenommen.\n2. Bleibt die CCU in diesem Zustand, öffne ihre Weboberfläche und prüfe, ob der Start abgeschlossen wird.", 
+            "title": "Die CCU von {central} startet noch."
+        }, 
+        "diagnosis_ccu_internal_error": {
+            "description": "Die CCU von {central} hat auf {interface_id} einen internen Fehler gemeldet.\n\n1. Prüfe das Systemprotokoll der CCU auf den Fehler.\n2. Bleibt der Fehler bestehen, starte die CCU neu.", 
+            "title": "Die CCU von {central} hat auf {interface_id} einen internen Fehler gemeldet."
+        }, 
+        "diagnosis_ccu_not_answering": {
+            "description": "Die CCU von {central} unter {host} nimmt Verbindungen an, antwortet aber nicht rechtzeitig.\n\n1. Prüfe in der Weboberfläche der CCU, ob sie überlastet ist oder hängt.\n2. Erholt sich die CCU nicht, starte sie neu.\n3. Prüfe, ob zwischen diesem Host und der CCU Pakete verloren gehen.", 
+            "title": "Die CCU von {central} unter {host} nimmt Verbindungen an, antwortet aber nicht rechtzeitig."
+        }, 
+        "diagnosis_ccu_reported_error": {
+            "description": "Die CCU von {central} hat auf {interface_id} den Fehler {ccu_error_code} gemeldet: {ccu_error_message}\n\n1. Prüfe das Systemprotokoll der CCU um den Zeitpunkt des Fehlers.", 
+            "title": "Die CCU von {central} hat auf {interface_id} den Fehler {ccu_error_code} gemeldet: {ccu_error_message}"
+        }, 
+        "diagnosis_ccu_unreachable": {
+            "description": "Die CCU von {central} unter {host} ist nicht erreichbar.\n\n1. Prüfe, ob die CCU eingeschaltet und mit dem Netzwerk verbunden ist.\n2. Prüfe, ob {host} noch die Adresse der CCU ist.\n3. Prüfe Firewalls und Routing zwischen diesem Host und der CCU.", 
+            "title": "Die CCU von {central} unter {host} ist nicht erreichbar."
+        }, 
+        "diagnosis_circuit_open": {
+            "description": "Aufrufe an {interface_id} sind nach wiederholten Fehlern pausiert.\n\n1. Sieh dir den ersten Fehler in den Belegen an; er ist die Ursache der Pause.\n2. Die Aufrufe werden nach der Pause von selbst wieder aufgenommen.", 
+            "title": "Aufrufe an {interface_id} sind nach wiederholten Fehlern pausiert."
+        }, 
+        "diagnosis_command_ccu_reported_error": {
+            "description": "Die CCU hat das Schreiben von {parameter} auf {address} mit dem Fehler {fault_code} abgelehnt: {fault_message}\n\n1. Prüfe das Systemprotokoll der CCU um den Zeitpunkt des Fehlers.\n2. Prüfe am Gerät, ob der Befehl ausgeführt wurde.", 
+            "title": "Die CCU hat das Schreiben von {parameter} auf {address} mit dem Fehler {fault_code} abgelehnt: {fault_message}"
+        }, 
+        "diagnosis_command_ccu_unreachable": {
+            "description": "Das Schreiben von {parameter} auf {address} ist fehlgeschlagen: {central} hat die CCU nicht erreicht.\n\n1. Sieh dir die Erreichbarkeitsdiagnose von {central} an; sie nennt die Ursache.\n2. Sende den Befehl erneut, sobald die CCU erreichbar ist.", 
+            "title": "Das Schreiben von {parameter} auf {address} ist fehlgeschlagen: {central} hat die CCU nicht erreicht."
+        }, 
+        "diagnosis_command_circuit_open": {
+            "description": "Das Schreiben von {parameter} auf {address} wurde nicht gesendet: Aufrufe an {interface_id} sind pausiert.\n\n1. Sieh dir die Erreichbarkeitsdiagnose von {central} an; sie nennt die Ursache.\n2. Sende den Befehl erneut, sobald die CCU erreichbar ist.", 
+            "title": "Das Schreiben von {parameter} auf {address} wurde nicht gesendet: Aufrufe an {interface_id} sind pausiert."
+        }, 
+        "diagnosis_command_config_pending": {
+            "description": "Die Einstellungen für {address} wurden angenommen, aber das Gerät hat sie noch nicht übernommen.\n\n1. Wecke das Gerät, zum Beispiel mit seiner Anlerntaste.\n2. Prüfe die Funkreichweite zwischen der CCU und dem Gerät.", 
+            "title": "Die Einstellungen für {address} wurden angenommen, aber das Gerät hat sie noch nicht übernommen."
+        }, 
+        "diagnosis_command_device_not_answering": {
+            "description": "{address} hat beim Schreiben von {parameter} nicht geantwortet; die CCU meldet das Gerät als nicht erreichbar.\n\n1. Prüfe die Batterie oder die Stromversorgung des Geräts.\n2. Prüfe die Funkreichweite zwischen der CCU und dem Gerät.\n3. Prüfe den Duty Cycle der CCU; ein ausgeschöpfter Duty Cycle blockiert das Senden.", 
+            "title": "{address} hat beim Schreiben von {parameter} nicht geantwortet; die CCU meldet das Gerät als nicht erreichbar."
+        }, 
+        "diagnosis_command_parameter_unknown": {
+            "description": "Die CCU hat das Schreiben von {parameter} auf {address} abgelehnt: der Kanal hat keinen solchen Parameter.\n\n1. Lade die Gerätebeschreibung von {address} neu; das Gerät hat womöglich eine andere Firmware.\n2. Melde das Problem und hänge den Diagnosebericht an.", 
+            "title": "Die CCU hat das Schreiben von {parameter} auf {address} abgelehnt: der Kanal hat keinen solchen Parameter."
+        }, 
+        "diagnosis_command_paramset_unknown": {
+            "description": "Die CCU hat einen Schreibbefehl an {address} abgelehnt: der Kanal hat keinen Parametersatz für {parameter}.\n\n1. Lade die Gerätebeschreibung von {address} neu; das Gerät hat womöglich eine andere Firmware.\n2. Melde das Problem und hänge den Diagnosebericht an.", 
+            "title": "Die CCU hat einen Schreibbefehl an {address} abgelehnt: der Kanal hat keinen Parametersatz für {parameter}."
+        }, 
+        "diagnosis_command_permission_denied": {
+            "description": "Das Schreiben von {parameter} auf {address} ist für das Konto, das {central} nutzt, nicht erlaubt.\n\n1. Prüfe die Rechte des Kontos in der Benutzerverwaltung der CCU.", 
+            "title": "Das Schreiben von {parameter} auf {address} ist für das Konto, das {central} nutzt, nicht erlaubt."
+        }, 
+        "diagnosis_command_queued_for_wakeup": {
+            "description": "Das Schreiben von {parameter} auf {address} wartet, bis das Gerät das nächste Mal aufwacht.\n\n1. Nichts zu tun: das Gerät holt den Befehl ab, wenn es das nächste Mal aufwacht.\n2. Wecke das Gerät, zum Beispiel mit seiner Anlerntaste.", 
+            "title": "Das Schreiben von {parameter} auf {address} wartet, bis das Gerät das nächste Mal aufwacht."
+        }, 
+        "diagnosis_command_reply_lost": {
+            "description": "Die Antwort auf das Schreiben von {parameter} auf {address} ging verloren; der Befehl wurde vielleicht ausgeführt.\n\n1. Prüfe am Gerät, ob der Befehl ausgeführt wurde.\n2. Prüfe den Netzwerkweg zwischen diesem Host und der CCU.", 
+            "title": "Die Antwort auf das Schreiben von {parameter} auf {address} ging verloren; der Befehl wurde vielleicht ausgeführt."
+        }, 
+        "diagnosis_command_shed": {
+            "description": "Das Schreiben von {parameter} auf {address} wurde verworfen, bevor es gesendet wurde.\n\n1. Prüfe, ob eine Automatisierung in schneller Folge Befehle an dieses Gerät sendet.\n2. Sende den Befehl erneut, sobald die CCU erreichbar ist.", 
+            "title": "Das Schreiben von {parameter} auf {address} wurde verworfen, bevor es gesendet wurde."
+        }, 
+        "diagnosis_command_target_unknown": {
+            "description": "Die CCU kennt {address} nicht; das Schreiben von {parameter} wurde abgelehnt.\n\n1. Prüfe, ob das Gerät noch an der CCU angelernt ist.\n2. Lade die Geräteliste von {central} neu, damit entfernte Geräte verschwinden.", 
+            "title": "Die CCU kennt {address} nicht; das Schreiben von {parameter} wurde abgelehnt."
+        }, 
+        "diagnosis_command_timeout": {
+            "description": "Die CCU hat beim Schreiben von {parameter} auf {address} nicht rechtzeitig geantwortet.\n\n1. Prüfe die Auslastung der CCU; eine ausgelastete CCU antwortet spät.\n2. Prüfe am Gerät, ob der Befehl ausgeführt wurde.", 
+            "title": "Die CCU hat beim Schreiben von {parameter} auf {address} nicht rechtzeitig geantwortet."
+        }, 
+        "diagnosis_command_unconfirmed": {
+            "description": "{address} hat den neuen Wert von {parameter} nicht bestätigt.\n\n1. Prüfe am Gerät, ob der Befehl ausgeführt wurde.\n2. Prüfe die Funkreichweite zwischen der CCU und dem Gerät.", 
+            "title": "{address} hat den neuen Wert von {parameter} nicht bestätigt."
+        }, 
+        "diagnosis_internal": {
+            "description": "Bei der Verbindung zur CCU von {central} ist ein unerwarteter Fehler aufgetreten.\n\n1. Melde das Problem und hänge den Diagnosebericht an.", 
+            "title": "Bei der Verbindung zur CCU von {central} ist ein unerwarteter Fehler aufgetreten."
+        }, 
+        "diagnosis_recovery_exhausted": {
+            "description": "Die Wiederverbindung zur CCU von {central} wurde nach wiederholten Versuchen aufgegeben.\n\n1. Sieh dir den ersten Fehler in den Belegen an; er ist die Ursache.\n2. Ist die Ursache behoben, verbinde {central} neu.", 
+            "title": "Die Wiederverbindung zur CCU von {central} wurde nach wiederholten Versuchen aufgegeben."
+        }, 
+        "diagnosis_unknown": {
+            "description": "Diagnose {code}", 
+            "title": "Diagnose {code}"
+        }, 
         "fetch_data_failed": {
             "description": "Fehler beim Abrufen von Gerätedaten von Interface **{interface_id}**.\n\nDaten können mit einem Rega-Skript nicht abgerufen werden. Dies weist auf ein Problem mit Ihrer CCU hin.\n\nDie Integration verwendet eine Fallback-Methode, die zu einem erhöhten DutyCycle beim Start für dieses Interface führen kann.", 
             "title": "Fehler beim Abrufen von Gerätedaten"

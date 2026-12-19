@@ -1,4 +1,4 @@
-<!-- Erzeugt von script/generate_feature_matrix.py aus openccu-data 2026.12.2. Nicht von Hand bearbeiten. -->
+<!-- Erzeugt von script/generate_feature_matrix.py aus openccu-data 2026.12.8. Nicht von Hand bearbeiten. -->
 
 | Bereich | Funktion | Lieferung | CCU | OpenCCU | OpenCCU HA-App | CCU-Jack | Homegear |
 | --- | --- | --- | :---: | :---: | :---: | :---: | :---: |

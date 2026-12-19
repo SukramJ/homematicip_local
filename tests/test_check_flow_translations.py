@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.metadata import version
 import json
 from pathlib import Path
 import subprocess
@@ -27,6 +28,14 @@ def temp_project_structure(tmp_path: Path) -> dict[str, Path]:
     linter_source = Path("script/check_flow_translations.py")
     linter_dest = script_dir / "check_flow_translations.py"
     linter_dest.write_text(linter_source.read_text())
+    # The diagnosis check runs the strings generator, which reads the pinned
+    # openccu-data version from the manifest and the file layout from
+    # check_translations.py.
+    for helper in ("generate_diagnosis_strings.py", "check_translations.py"):
+        (script_dir / helper).write_text(Path("script", helper).read_text())
+    (custom_components / "manifest.json").write_text(
+        json.dumps({"requirements": [f"openccu-data=={version('openccu-data')}"]})
+    )
 
     return {
         "root": tmp_path,
@@ -132,6 +141,17 @@ class ConfigFlow:
 '''
 
 
+def _generate_diagnosis_strings(root: Path) -> None:
+    """Fill the diagnosis issues the way a contributor does before committing."""
+    subprocess.run(
+        [sys.executable, "script/generate_diagnosis_strings.py"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
 class TestFlowTitlePlaceholders:
     """Tests for flow_title placeholder checking."""
 
@@ -202,6 +222,7 @@ class TestFlowTitlePlaceholders:
         config_flow_path.write_text("# minimal config flow")
 
         # Run linter
+        _generate_diagnosis_strings(temp_project_structure["root"])
         result = subprocess.run(
             [sys.executable, "script/check_flow_translations.py"],
             cwd=temp_project_structure["root"],
@@ -291,6 +312,7 @@ class ConfigFlow:
         config_flow_path = temp_project_structure["custom_components"] / "config_flow.py"
         config_flow_path.write_text(valid_config_flow)
 
+        _generate_diagnosis_strings(temp_project_structure["root"])
         result = subprocess.run(
             [sys.executable, "script/check_flow_translations.py"],
             cwd=temp_project_structure["root"],
@@ -380,6 +402,7 @@ class TestReauthFlowTranslations:
         config_flow_path = temp_project_structure["custom_components"] / "config_flow.py"
         config_flow_path.write_text("# minimal config flow")
 
+        _generate_diagnosis_strings(temp_project_structure["root"])
         result = subprocess.run(
             [sys.executable, "script/check_flow_translations.py"],
             cwd=temp_project_structure["root"],
@@ -497,6 +520,7 @@ class TestRepairIssueTranslations:
         config_flow_path = temp_project_structure["custom_components"] / "config_flow.py"
         config_flow_path.write_text("# minimal")
 
+        _generate_diagnosis_strings(temp_project_structure["root"])
         result = subprocess.run(
             [sys.executable, "script/check_flow_translations.py"],
             cwd=temp_project_structure["root"],
@@ -555,6 +579,7 @@ class TestErrorMessageTranslations:
         config_flow_path = temp_project_structure["custom_components"] / "config_flow.py"
         config_flow_path.write_text("# minimal")
 
+        _generate_diagnosis_strings(temp_project_structure["root"])
         result = subprocess.run(
             [sys.executable, "script/check_flow_translations.py"],
             cwd=temp_project_structure["root"],
@@ -613,6 +638,7 @@ class TestReconfigureFlowTranslations:
         config_flow_path = temp_project_structure["custom_components"] / "config_flow.py"
         config_flow_path.write_text("# minimal")
 
+        _generate_diagnosis_strings(temp_project_structure["root"])
         result = subprocess.run(
             [sys.executable, "script/check_flow_translations.py"],
             cwd=temp_project_structure["root"],
@@ -646,6 +672,7 @@ class TestIntegration:
         config_flow_path = temp_project_structure["custom_components"] / "config_flow.py"
         config_flow_path.write_text(valid_config_flow)
 
+        _generate_diagnosis_strings(temp_project_structure["root"])
         result = subprocess.run(
             [sys.executable, "script/check_flow_translations.py"],
             cwd=temp_project_structure["root"],
@@ -692,3 +719,71 @@ class TestIntegration:
 
         assert result.returncode == 1
         assert "CHECK(S) FAILED" in result.stdout
+
+
+class TestDiagnosisIssueTranslations:
+    """The diagnosis issues equal what the generator writes from the pinned catalogue."""
+
+    def test_generated_files_pass(
+        self, temp_project_structure: dict[str, Path], valid_strings_json: dict[str, Any]
+    ) -> None:
+        self._write(temp_project_structure, valid_strings_json)
+        _generate_diagnosis_strings(temp_project_structure["root"])
+
+        result = self._lint(temp_project_structure)
+
+        assert result.returncode == 0
+        assert "Diagnosis issues match the pinned catalogue" in result.stdout
+
+    def test_hand_edit_is_red(
+        self, temp_project_structure: dict[str, Path], valid_strings_json: dict[str, Any]
+    ) -> None:
+        self._write(temp_project_structure, valid_strings_json)
+        _generate_diagnosis_strings(temp_project_structure["root"])
+        de_path = temp_project_structure["translations"] / "de.json"
+        de = json.loads(de_path.read_text())
+        de["issues"]["diagnosis_ccu_booting"]["title"] = "Von Hand geändert"
+        de_path.write_text(json.dumps(de, indent=2))
+
+        result = self._lint(temp_project_structure)
+
+        assert result.returncode == 1
+        assert "de.json: differs" in result.stdout
+
+    def test_missing_generation_is_red(
+        self, temp_project_structure: dict[str, Path], valid_strings_json: dict[str, Any]
+    ) -> None:
+        self._write(temp_project_structure, valid_strings_json)
+
+        result = self._lint(temp_project_structure)
+
+        assert result.returncode == 1
+        assert "strings.json: differs" in result.stdout
+
+    def test_other_installed_version_is_red(
+        self, temp_project_structure: dict[str, Path], valid_strings_json: dict[str, Any]
+    ) -> None:
+        self._write(temp_project_structure, valid_strings_json)
+        _generate_diagnosis_strings(temp_project_structure["root"])
+        (temp_project_structure["custom_components"] / "manifest.json").write_text(
+            json.dumps({"requirements": ["openccu-data==1999.1.0"]})
+        )
+
+        result = self._lint(temp_project_structure)
+
+        assert result.returncode == 1
+        assert "is not the pinned 1999.1.0" in result.stdout
+
+    def _lint(self, temp_project_structure: dict[str, Path]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "script/check_flow_translations.py"],
+            cwd=temp_project_structure["root"],
+            capture_output=True,
+            text=True,
+        )
+
+    def _write(self, temp_project_structure: dict[str, Path], strings: dict[str, Any]) -> None:
+        (temp_project_structure["custom_components"] / "strings.json").write_text(json.dumps(strings, indent=2))
+        for filename in ("en.json", "de.json"):
+            (temp_project_structure["translations"] / filename).write_text(json.dumps(strings, indent=2))
+        (temp_project_structure["custom_components"] / "config_flow.py").write_text("# minimal")

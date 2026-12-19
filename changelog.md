@@ -8,7 +8,17 @@
 
 ### Integration
 
-- **"Last seen" per device on the openccu-loom backend**
+- **Repairs from the daemon's diagnoses on the openccu-loom backend**
+  ([#1462](https://github.com/SukramJ/homematicip_local/issues/1462), openccu-loom ADR 0098). The integration showed
+  no CCU-health Repairs on this backend, because those come from the direct-CCU backend's system status. Every
+  diagnosis the daemon has open for the entry's central now appears as one Repairs issue: a CCU that is still
+  starting, a CCU that cannot be reached, a callback that does not arrive, a rejected login and more. The issue
+  says what was found and what to check, in English or German, and it disappears when the daemon closes the
+  diagnosis. A rejected login also starts reauthentication. The texts come from the openccu-data catalogue
+  (`script/generate_diagnosis_strings.py`, checked in CI). The setting "Enable system notifications" applies to
+  these issues as well. The direct-CCU backend keeps its Repairs unchanged. The diagnostics download lists the open
+  diagnoses
+
   ([#1454](https://github.com/SukramJ/homematicip_local/issues/1454)). Each device gets a diagnostic timestamp sensor,
   disabled by default, that shows when the daemon last heard from the device — any report, changed or not. The daemon
   keeps the time, so it survives a daemon and a Home Assistant restart. Its name is the daemon's label
@@ -139,7 +149,9 @@
   alone — as of 2026-12-04 only OpenCCU nightly builds have it
 - Routine dependency and tooling bumps
 
-#### Bump openccu-loom-client to [2026.12.10](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.10)
+#### Bump openccu-loom-client to [2026.12.11](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.11)
+
+- `central.diagnoses` and `DiagnosesChangedEvent`: the daemon's open diagnoses, read by the Repairs above
 
 - `central.feature_overview` on the openccu-loom backend, from the daemon's feature map and catalog
 - Wire bindings for openccu-loom 0.119.0 (API 21.6.0)
@@ -168,9 +180,10 @@
 
 - Raises its aiohomematic floor to 2026.12.5; no functional change
 
-#### Bump openccu-data to `2026.12.2`
+#### Bump openccu-data to `2026.12.8`
 
 - The feature catalog behind the overview and the documentation's feature matrix
+- The diagnosis catalogue behind the Repairs texts above
 
 # Version [2.13.0](https://github.com/SukramJ/homematicip_local/compare/2.12.3...2.13.0) (unreleased)
 

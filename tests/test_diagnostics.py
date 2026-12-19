@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from unittest.mock import AsyncMock, MagicMock
 
+from openccu_data.diagnosis import DiagnosisObject
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -129,6 +130,7 @@ class TestAsyncGetConfigEntryDiagnostics:
         )
         control_unit.config.backend = "ccu"
         del control_unit.central.daemon_central_count
+        control_unit.open_diagnoses = {}
 
         diag = await async_get_config_entry_diagnostics(hass, entry)
 
@@ -143,6 +145,7 @@ class TestAsyncGetConfigEntryDiagnostics:
         # System information present and shaped as a dict derived from dataclass
         assert isinstance(diag["system_information"], dict)
         assert diag["system_information"]["version"] == "1.2.3"
+        assert diag["diagnoses"] == []
         # Serial should be redacted
         assert diag["system_information"]["serial"] != "ABC123"
 
@@ -210,6 +213,23 @@ class TestAsyncGetConfigEntryDiagnostics:
         )
         central.daemon_central_count = 2
         control_unit.config.backend = "openccu-loom"
+        # The open diagnoses in their wire form, ordered by key.
+        diagnosis_wire = {
+            "key": "ccu-reachability|ccu-main",
+            "code": "ccu-booting",
+            "parent": [],
+            "kind": "ccu-reachability",
+            "severity": "warning",
+            "responsibility": "none",
+            "shared": ["ccu"],
+            "likely": False,
+            "scope": {"central": "ccu-main"},
+            "placeholders": {"central": "ccu-main"},
+            "state": "open",
+            "since": "2026-12-19T10:00:00Z",
+        }
+        diagnosis = DiagnosisObject.from_wire(diagnosis_wire)
+        control_unit.open_diagnoses = {diagnosis.key: diagnosis}
 
         central.system_information = _SystemInformation(serial="ABC123", version="1.2.3")
 
@@ -242,6 +262,7 @@ class TestAsyncGetConfigEntryDiagnostics:
 
         # Models fall back to the device-derived set, sorted and deduplicated.
         assert diag["models"] == ("HmIP-BSM", "HmIP-SWDO")
+        assert diag["diagnoses"] == [diagnosis_wire]
         # No in-process metrics aggregator -> no metrics section.
         assert "metrics" not in diag
         assert diag["system_health"] == {"overall_score": 100}

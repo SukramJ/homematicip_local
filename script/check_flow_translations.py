@@ -6,6 +6,8 @@ This script checks:
 1. All config flow entry points set required title_placeholders
 2. All repair issues have translations in all language files
 3. All translation placeholders are present
+4. The diagnosis issues equal the pinned openccu-data catalogue
+   (script/generate_diagnosis_strings.py)
 
 Usage:
     python script/check_flow_translations.py
@@ -287,6 +289,25 @@ def check_error_message_translations() -> bool:
     return all_ok
 
 
+def check_diagnosis_issue_translations() -> bool:
+    """Verify the diagnosis issues equal what the generator writes from the pinned catalogue."""
+    print(f"\n{BOLD}7. Checking diagnosis issue translations (openccu-data catalogue){RESET}")
+    print("-" * 70)
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from generate_diagnosis_strings import check_installed_version, outdated_files  # noqa: PLC0415
+
+    if (error := check_installed_version()) is not None:
+        print(f"{RED}✗{RESET} {error}")
+        return False
+    if outdated := outdated_files():
+        for path in outdated:
+            print(f"{RED}✗{RESET} {path}: differs; run python3 script/generate_diagnosis_strings.py")
+        return False
+    print(f"{GREEN}✓{RESET} Diagnosis issues match the pinned catalogue")
+    return True
+
+
 def main() -> int:
     """Run all translation checks."""
     print(f"\n{BOLD}{'=' * 70}{RESET}")
@@ -301,6 +322,7 @@ def main() -> int:
         check_reconfigure_flow_translations(),
         check_repair_issue_translations(),
         check_error_message_translations(),
+        check_diagnosis_issue_translations(),
     ]
 
     # Summary
