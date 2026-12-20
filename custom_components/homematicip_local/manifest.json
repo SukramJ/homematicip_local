@@ -14,7 +14,7 @@
     "openccu-data==2026.12.8",
     "openccu-loom-client==2026.12.12",
     "aiohomematic-config==2026.12.0",
-    "aiohomematic==2026.12.10"
+    "aiohomematic==2026.12.11"
   ],
   "ssdp": [
     {
