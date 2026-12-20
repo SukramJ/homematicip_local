@@ -18,10 +18,9 @@ from aiohomematic.model.schedule_models import ClimateWeekdaySchedule
 from aiohomematic.support import to_bool
 from aiohomematic.support.address import get_device_address
 from homeassistant.components.climate.const import DOMAIN as CLIMATE_DOMAIN
-from homeassistant.components.cover import ATTR_POSITION, ATTR_TILT_POSITION
 from homeassistant.components.cover.const import DOMAIN as COVER_DOMAIN
 from homeassistant.components.light.const import DOMAIN as LIGHT_DOMAIN
-from homeassistant.components.siren.const import ATTR_DURATION, ATTR_TONE, DOMAIN as SIREN_DOMAIN
+from homeassistant.components.siren.const import DOMAIN as SIREN_DOMAIN
 from homeassistant.components.switch.const import DOMAIN as SWITCH_DOMAIN
 from homeassistant.components.valve.const import DOMAIN as VALVE_DOMAIN
 from homeassistant.config_entries import ConfigEntryState
@@ -75,11 +74,13 @@ ATTR_COLOR: Final = "color"
 ATTR_CURRENT_LINES: Final = "current_lines"
 ATTR_CURRENT_SOUNDFILE: Final = "current_soundfile"
 ATTR_DISPLAY_ID: Final = "display_id"
+ATTR_DURATION: Final = "duration"
 ATTR_FLASH_TIME: Final = "flash_time"
 ATTR_HS_COLOR: Final = "hs_color"
 ATTR_ICON: Final = "icon"
 ATTR_LIGHT: Final = "light"
 ATTR_ON_TIME: Final = "on_time"
+ATTR_POSITION: Final = "position"
 ATTR_PROFILE: Final = "profile"
 ATTR_RAMP_TIME: Final = "ramp_time"
 ATTR_REPEAT: Final = "repeat"
@@ -97,6 +98,8 @@ ATTR_TARGET_DEVICE_ID: Final = "target_device_id"
 ATTR_TARGET_PROFILE: Final = "target_profile"
 ATTR_TEXT: Final = "text"
 ATTR_TEXT_COLOR: Final = "text_color"
+ATTR_TILT_POSITION: Final = "tilt_position"
+ATTR_TONE: Final = "tone"
 ATTR_VOLUME: Final = "volume"
 ATTR_WEEKDAY: Final = "weekday"
 

@@ -10,11 +10,8 @@ from typing import Any, Final, override
 from aiohomematic.const import DataPointCategory, DataPointType
 from aiohomematic.interfaces import ClimateWeekProfileDataPointProtocol
 from aiohomematic.model.custom import PROFILE_PREFIX, BaseCustomDpClimate, ClimateActivity, ClimateMode, ClimateProfile
-from homeassistant.components.climate import ClimateEntity
+from homeassistant.components.climate import ClimateEntity, ClimateEntityStateAttribute
 from homeassistant.components.climate.const import (
-    ATTR_CURRENT_HUMIDITY,
-    ATTR_CURRENT_TEMPERATURE,
-    ATTR_PRESET_MODE,
     PRESET_AWAY,
     PRESET_BOOST,
     PRESET_COMFORT,
@@ -148,7 +145,7 @@ class AioHomematicClimate(AioHomematicGenericRestoreEntity[BaseCustomDpClimate],
         if self._data_point.is_valid:
             return self._data_point.current_humidity
         if self.is_restored and self._restored_state:
-            return self._restored_state.attributes.get(ATTR_CURRENT_HUMIDITY)
+            return self._restored_state.attributes.get(ClimateEntityStateAttribute.CURRENT_HUMIDITY)
         return None
 
     @property
@@ -237,7 +234,7 @@ class AioHomematicClimate(AioHomematicGenericRestoreEntity[BaseCustomDpClimate],
         if self._data_point.is_valid:
             return self._data_point.current_temperature
         if self.is_restored and self._restored_state:
-            return self._restored_state.attributes.get(ATTR_CURRENT_TEMPERATURE)
+            return self._restored_state.attributes.get(ClimateEntityStateAttribute.CURRENT_TEMPERATURE)
         return None
 
     @property
@@ -259,7 +256,7 @@ class AioHomematicClimate(AioHomematicGenericRestoreEntity[BaseCustomDpClimate],
         ).startswith(PROFILE_PREFIX):
             return self._data_point.profile
         if self.is_restored and self._restored_state:
-            return self._restored_state.attributes.get(ATTR_PRESET_MODE)
+            return self._restored_state.attributes.get(ClimateEntityStateAttribute.PRESET_MODE)
         return None
 
     @property

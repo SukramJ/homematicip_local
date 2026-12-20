@@ -174,7 +174,7 @@ class HmipTextDisplayNotifyEntity(AioHomematicGenericEntity[CustomDpTextDisplay]
         super().async_entity_id_changed(old_entity_id)
 
     @handle_homematic_errors
-    async def async_send_message(self, message: str, title: str | None = None) -> None:
+    async def async_send_message(self, message: str, title: str | None = None, **kwargs: Any) -> None:
         """Send message to display."""
         # Build display line from message
         line_id = 1

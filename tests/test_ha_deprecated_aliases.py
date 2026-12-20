@@ -68,3 +68,35 @@ def test_no_runtime_access_to_deprecated_undefined_aliases() -> None:
         for violation in _runtime_violations(path=path)
     ]
     assert not violations, "typing-only HA names imported at runtime:\n" + "\n".join(violations)
+
+
+_PLATFORM_CONSTANT_PREFIXES = ("ATTR_", "SERVICE_")
+
+
+def _platform_constant_imports(*, path: Path) -> list[str]:
+    """Return the `ATTR_*`/`SERVICE_*` names a module imports from an entity platform."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    return [
+        f"{path.relative_to(_PACKAGE)}:{node.lineno} imports {alias.name} from {node.module}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("homeassistant.components.")
+        for alias in node.names
+        if alias.name.startswith(_PLATFORM_CONSTANT_PREFIXES)
+    ]
+
+
+def test_no_deprecated_platform_constants() -> None:
+    """
+    No integration module imports `ATTR_*` or `SERVICE_*` constants from an entity platform.
+
+    HA deprecates these constants in favour of the platform enums
+    (`LightServiceArgument`, `CoverEntityStateAttribute`, ...), removal in 2028.2.
+    Keys of the integration's own actions are local constants in `services.py`.
+    """
+    violations = [
+        violation
+        for path in sorted(_PACKAGE.rglob("*.py"))
+        if "frontend" not in path.parts
+        for violation in _platform_constant_imports(path=path)
+    ]
+    assert not violations, "deprecated platform constants imported:\n" + "\n".join(violations)
