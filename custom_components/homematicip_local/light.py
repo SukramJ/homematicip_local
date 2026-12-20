@@ -13,15 +13,7 @@ from aiohomematic.model.custom import (
     LightOnArgs,
     SoundPlayerLedOnArgs,
 )
-from homeassistant.components.light import (
-    ATTR_BRIGHTNESS,
-    ATTR_COLOR_MODE,
-    ATTR_COLOR_TEMP_KELVIN,
-    ATTR_EFFECT,
-    ATTR_HS_COLOR,
-    ATTR_TRANSITION,
-    LightEntity,
-)
+from homeassistant.components.light import LightEntity, LightEntityStateAttribute, LightServiceArgument
 from homeassistant.components.light.const import ColorMode, LightEntityFeature
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
@@ -95,7 +87,7 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
         if self._data_point.is_valid:
             return self._data_point.brightness
         if self.is_restored and self._restored_state:
-            return self._restored_state.attributes.get(ATTR_BRIGHTNESS)
+            return self._restored_state.attributes.get(LightEntityStateAttribute.BRIGHTNESS)
         return None
 
     @property
@@ -110,7 +102,7 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
             if self._data_point.capabilities.brightness:
                 return ColorMode.BRIGHTNESS
         if self.is_restored and self._restored_state:
-            return self._restored_state.attributes.get(ATTR_COLOR_MODE)
+            return self._restored_state.attributes.get(LightEntityStateAttribute.COLOR_MODE)
 
         return ColorMode.ONOFF
 
@@ -121,7 +113,7 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
         if self._data_point.is_valid:
             return self._data_point.color_temp_kelvin
         if self.is_restored and self._restored_state:
-            return self._restored_state.attributes.get(ATTR_COLOR_TEMP_KELVIN)
+            return self._restored_state.attributes.get(LightEntityStateAttribute.COLOR_TEMP_KELVIN)
         return None
 
     @property
@@ -168,7 +160,7 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
         if self._data_point.is_valid:
             return self._data_point.hs_color
         if self.is_restored and self._restored_state:
-            return self._restored_state.attributes.get(ATTR_HS_COLOR)
+            return self._restored_state.attributes.get(LightEntityStateAttribute.HS_COLOR)
         return None
 
     @property
@@ -304,7 +296,7 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
         """Turn the light off."""
         hm_kwargs = LightOffArgs()
         # Use transition from kwargs, if not applicable use 0.
-        if ramp_time := kwargs.get(ATTR_TRANSITION, 0):
+        if ramp_time := kwargs.get(LightServiceArgument.TRANSITION, 0):
             hm_kwargs["ramp_time"] = ramp_time
         await self._data_point.turn_off(**hm_kwargs)
 
@@ -319,17 +311,17 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
         # (e.g. HmIP-LSC) would otherwise receive HUE/SATURATION and COLOR_TEMPERATURE
         # together in one putParamset and keep the old mode instead of switching
         # (#3277). Only when no color is requested do we restore the current value(s).
-        if ATTR_COLOR_TEMP_KELVIN in kwargs:
-            hm_kwargs["color_temp_kelvin"] = kwargs[ATTR_COLOR_TEMP_KELVIN]
-        elif ATTR_HS_COLOR in kwargs:
-            hm_kwargs["hs_color"] = kwargs[ATTR_HS_COLOR]
+        if LightServiceArgument.COLOR_TEMP_KELVIN in kwargs:
+            hm_kwargs["color_temp_kelvin"] = kwargs[LightServiceArgument.COLOR_TEMP_KELVIN]
+        elif LightServiceArgument.HS_COLOR in kwargs:
+            hm_kwargs["hs_color"] = kwargs[LightServiceArgument.HS_COLOR]
         else:
             if color_temp_kelvin := self.color_temp_kelvin:
                 hm_kwargs["color_temp_kelvin"] = color_temp_kelvin
             if hs_color := self.hs_color:
                 hm_kwargs["hs_color"] = hs_color
         # Use brightness from kwargs, with optional last_brightness fallback when light is off.
-        brightness: int | None = kwargs.get(ATTR_BRIGHTNESS)
+        brightness: int | None = kwargs.get(LightServiceArgument.BRIGHTNESS)
         if brightness is None:
             if self._data_point.is_on:
                 brightness = self.brightness or 255
@@ -339,10 +331,10 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
                 brightness = self.brightness or 255
         hm_kwargs["brightness"] = brightness
         # Use transition from kwargs, if not applicable use 0.
-        if ramp_time := kwargs.get(ATTR_TRANSITION, 0):
+        if ramp_time := kwargs.get(LightServiceArgument.TRANSITION, 0):
             hm_kwargs["ramp_time"] = ramp_time
         # Use effect from kwargs
-        if effect := kwargs.get(ATTR_EFFECT):
+        if effect := kwargs.get(LightServiceArgument.EFFECT):
             hm_kwargs["effect"] = effect
 
         await self._data_point.turn_on(**hm_kwargs)

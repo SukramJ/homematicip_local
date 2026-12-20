@@ -8,8 +8,8 @@ from typing import Any, override
 from aiohomematic.const import DataPointCategory, DataPointType
 from aiohomematic.interfaces.custom import SoundPlayerDataPointProtocol
 from aiohomematic.model.custom import BaseCustomDpSiren, PlaySoundArgs, SirenOnArgs
-from homeassistant.components.siren import SirenEntity
-from homeassistant.components.siren.const import ATTR_DURATION, ATTR_TONE, SirenEntityFeature
+from homeassistant.components.siren import SirenEntity, SirenServiceArgument
+from homeassistant.components.siren.const import SirenEntityFeature
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -177,10 +177,10 @@ class AioHomematicSiren(AioHomematicGenericRestoreEntity[BaseCustomDpSiren], Sir
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the device on."""
         hm_kwargs = SirenOnArgs()
-        if tone := kwargs.get(ATTR_TONE):
+        if tone := kwargs.get(SirenServiceArgument.TONE):
             hm_kwargs["acoustic_alarm"] = tone
         if light := kwargs.get(ATTR_LIGHT):
             hm_kwargs["optical_alarm"] = light
-        if duration := kwargs.get(ATTR_DURATION):
+        if duration := kwargs.get(SirenServiceArgument.DURATION):
             hm_kwargs["duration"] = duration
         await self._data_point.turn_on(**hm_kwargs)

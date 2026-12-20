@@ -8,13 +8,7 @@ from typing import Any, Final, TypeVar, override
 from aiohomematic.const import DataPointCategory, DataPointType
 from aiohomematic.interfaces.custom import CoverDataPointProtocol, GarageDataPointProtocol, TiltCoverDataPointProtocol
 from aiohomematic.model.data_point import CallParameterCollector
-from homeassistant.components.cover import (
-    ATTR_CURRENT_POSITION,
-    ATTR_CURRENT_TILT_POSITION,
-    ATTR_POSITION,
-    ATTR_TILT_POSITION,
-    CoverEntity,
-)
+from homeassistant.components.cover import CoverEntity, CoverEntityStateAttribute, CoverServiceArgument
 from homeassistant.const import STATE_CLOSED, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -120,7 +114,7 @@ class AioHomematicBaseCover(AioHomematicGenericRestoreEntity[HmGenericCover], Co
         if self._data_point.is_valid:
             return self._data_point.current_position
         if self.is_restored and self._restored_state:
-            return self._restored_state.attributes.get(ATTR_CURRENT_POSITION)
+            return self._restored_state.attributes.get(CoverEntityStateAttribute.CURRENT_POSITION)
         return None
 
     @property
@@ -192,8 +186,8 @@ class AioHomematicBaseCover(AioHomematicGenericRestoreEntity[HmGenericCover], Co
     async def async_set_cover_position(self, **kwargs: Any) -> None:
         """Move the cover to a specific position."""
         # Hm cover is closed:1 -> open:0
-        if ATTR_POSITION in kwargs:
-            position = int(kwargs[ATTR_POSITION])
+        if CoverServiceArgument.POSITION in kwargs:
+            position = int(kwargs[CoverServiceArgument.POSITION])
             await self._data_point.set_position(position=position)
 
     @override
@@ -217,7 +211,7 @@ class AioHomematicBlind(AioHomematicBaseCover[TiltCoverDataPointProtocol]):
         if self._data_point.is_valid:
             return self._data_point.current_tilt_position
         if self.is_restored and self._restored_state:
-            return self._restored_state.attributes.get(ATTR_CURRENT_TILT_POSITION)
+            return self._restored_state.attributes.get(CoverEntityStateAttribute.CURRENT_TILT_POSITION)
         return None
 
     @property
@@ -246,8 +240,8 @@ class AioHomematicBlind(AioHomematicBaseCover[TiltCoverDataPointProtocol]):
     @handle_homematic_errors
     async def async_set_cover_tilt_position(self, **kwargs: Any) -> None:
         """Move the cover to a specific tilt position."""
-        if ATTR_TILT_POSITION in kwargs:
-            tilt_position = int(kwargs[ATTR_TILT_POSITION])
+        if CoverServiceArgument.TILT_POSITION in kwargs:
+            tilt_position = int(kwargs[CoverServiceArgument.TILT_POSITION])
             await self._data_point.set_position(tilt_position=tilt_position)
 
     @override
