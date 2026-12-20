@@ -2337,8 +2337,14 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                         description_placeholders={"serial": entry.unique_id or "unknown"},
                     )
         # Dedup repeat announcements of the same daemon; per-CCU dedup (the
-        # entry's serial) happens above and in the CCU-selection step.
+        # entry's serial) happens above and in the CCU-selection step. Loom
+        # entries are keyed on a serial, so the only entry this id can name is
+        # the one Home Assistant creates when the user ignores the card.
         await self.async_set_unique_id(f"loom-daemon-{host}-{port}")
+        self._abort_if_unique_id_configured(
+            error="already_configured",
+            description_placeholders={"serial": ", ".join(txt.ccus) or "unknown"},
+        )
         self._loom_discovery = {
             CONF_HOST: host,
             CONF_LOOM_PORT: port,

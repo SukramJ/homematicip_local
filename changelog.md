@@ -23,6 +23,8 @@
   ([#1454](https://github.com/SukramJ/homematicip_local/issues/1454)). Each device gets a diagnostic timestamp sensor,
   disabled by default, that shows when the daemon last heard from the device — any report, changed or not. The daemon
   keeps the time, so it survives a daemon and a Home Assistant restart. Its name is the daemon's label
+- **Fix: an ignored openccu-loom discovery stays ignored.** A daemon card the user had ignored was offered again on
+  the next mDNS announcement
 - **Fix: an already configured CCU no longer reappears under Discovered** when its serial is shorter than ten
   characters. The serial read from the SSDP announcement kept a leading space, so it did not
   match the configured entry

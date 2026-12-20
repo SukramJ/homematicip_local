@@ -3843,6 +3843,20 @@ class TestLoomZeroconfDiscovery:
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert not [f for f in hass.config_entries.flow.async_progress() if f["flow_id"] == card["flow_id"]]
 
+    async def test_ignored_daemon_card_is_not_offered_again(self, hass: HomeAssistant) -> None:
+        """A daemon card the user ignored stays ignored on the next announcement."""
+        MockConfigEntry(
+            domain=HMIP_DOMAIN,
+            source=config_entries.SOURCE_IGNORE,
+            unique_id="loom-daemon-192.168.1.50-8080",
+            data={},
+        ).add_to_hass(hass)
+        result = await hass.config_entries.flow.async_init(
+            HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
+        )
+        assert result["type"] == FlowResultType.ABORT
+        assert result["reason"] == "already_configured"
+
     async def test_incompatible_version(self, hass: HomeAssistant) -> None:
         """A daemon speaking another API generation gets its own error, not cannot_connect."""
         from openccu_loom_client import LoomIncompatibleVersionError
