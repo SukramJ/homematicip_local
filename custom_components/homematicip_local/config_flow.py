@@ -3650,5 +3650,5 @@ def _get_serial(model_description: Any | None) -> str | None:
         return None
     model_desc = str(model_description)
     if len(model_desc) > 10:
-        return model_desc[-10:]
+        return model_desc[-10:].strip()
     return None

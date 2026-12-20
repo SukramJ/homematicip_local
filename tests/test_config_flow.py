@@ -1168,6 +1168,22 @@ class TestDiscoveryFlow:
         )
         assert result["type"] == FlowResultType.ABORT
 
+    async def test_ssdp_discovery_nine_character_serial_matches_existing_entry(
+        self,
+        hass: HomeAssistant,
+        discovery_info: ssdp.SsdpServiceInfo,
+    ) -> None:
+        """Abort SSDP discovery of a configured hub whose serial is shorter than ten characters."""
+        MockConfigEntry(domain=HMIP_DOMAIN, unique_id="123456789", data={CONF_HOST: const.HOST}).add_to_hass(hass)
+        discovery_info.upnp = {**discovery_info.upnp, "modelDescription": "OpenCCU 123456789"}
+        result = await hass.config_entries.flow.async_init(
+            HMIP_DOMAIN,
+            data=discovery_info,
+            context={"source": config_entries.SOURCE_SSDP},
+        )
+        assert result["type"] == FlowResultType.ABORT
+        assert result["reason"] == "already_configured"
+
 
 class TestConfigFlowHelpers:
     """Tests for configuration flow helper functions."""
@@ -1204,6 +1220,7 @@ class TestConfigFlowHelpers:
         assert _get_serial(None) is None
         assert _get_serial("1234") is None
         assert _get_serial(f"9876543210{const.SERIAL}") == const.SERIAL
+        assert _get_serial("OpenCCU 123456789") == "123456789"
 
     def test_get_advanced_schema_with_and_without_un_ignores(self) -> None:
         """Ensure advanced schema handles UN_IGNORES presence based on candidates list."""
