@@ -112,7 +112,7 @@
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.10](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.10)
+#### Bump aiohomematic to [2026.12.11](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.11)
 
 - `central.feature_overview`: the backend variant and the runtime state of every catalog feature, read by the
   diagnostics and the new WebSocket command above
@@ -143,6 +143,9 @@
   31 at every time base, for example 31 seconds; such an entry was dropped from `get_schedule`. It now reads back and
   can be written as `31s`, `31min` and so on; only 31 hours stays "Dauerhaft" (`permanent`). An entry whose time value
   cannot be read at all is kept with `duration` / `ramp_time` set to `null` and a warning in the log
+- **Fix: the battery level of the HmIP-RCB1 is calculated for its single AAA cell.** It was calculated for two cells,
+  so a fresh battery showed about 26 %
+  ([#1473](https://github.com/SukramJ/homematicip_local/issues/1473))
 
 - **Experimental, opt-in: system variable values arrive when they change** instead of with the next scan. The new
   optional setting `SYSVAR_VALUE_CHANGE` (advanced options → optional settings, direct-CCU backend) long-polls the
