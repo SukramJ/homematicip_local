@@ -16,4 +16,6 @@ pur==7.4.0
 pylint==4.2.0
 pylint_strict_informational==0.1
 pytest-cov==7.1.0
-pytest-homeassistant==2026.12.2
+# The bluetooth extra carries Home Assistant's own habluetooth pin. Without it the
+# newest release is installed, and the plugin patches habluetooth internals in every test.
+pytest-homeassistant[bluetooth]==2026.12.2
