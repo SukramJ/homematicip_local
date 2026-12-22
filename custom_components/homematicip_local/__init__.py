@@ -260,9 +260,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
         await _async_migrate_aiohomematic_hub_unique_ids(hass, entry)
     # Both backends inherited CUxD keys without the central-id slot; scope them
     # once. Runs after the scheme migrations above so it sees final-shape keys.
-    await _async_migrate_cuxd_unique_ids(
-        hass, entry, namespace="loom_" if is_loom_backend else "", central_id=central_id
-    )
+    cuxd_namespace = "loom_" if is_loom_backend else ""
+    _async_repair_cuxd_event_group_unique_ids(hass, entry, namespace=cuxd_namespace)
+    await _async_migrate_cuxd_unique_ids(hass, entry, namespace=cuxd_namespace, central_id=central_id)
     # Device registry entries keyed on a backend's own interface id move onto
     # the backend-neutral one. Runs before the platforms are forwarded, so no
     # freshly keyed device exists yet and the rename is plain.
@@ -801,6 +801,75 @@ def _loom_migrated_unique_id(unique_id: str, *, entry_suffix: str, serial_suffix
 # key regardless of what prefix precedes it (``calculated_``,
 # ``week_profile_``, ``schedule_channel_switch_``).
 _CUXD_KEY = re.compile(r"(?:^|_)cux\d{7}(?:_|$)")
+# A CUxD event group with a central-id slot in front of the whole key. No backend
+# declares this shape; the scoping pass below produced it up to 2.14.0b9 (#1480).
+_CUXD_MISPLACED_EVENT_GROUP_KEY = re.compile(rf"^.+?_({_EVENT_GROUP_PREFIX}[a-z_]+_cux\d{{7}}(?:_\d+)?)$")
+
+
+def _cuxd_event_group_repaired_unique_id(unique_id: str, *, namespace: str) -> str | None:
+    """Drop a misplaced central-id slot from a CUxD event-group key, or ``None`` if there is none.
+
+    The slot is dropped whatever its value, so a key written under an earlier
+    CCU serial is repaired as well. ``namespace`` is that of
+    :func:`_cuxd_scoped_unique_id`.
+    """
+    prefix = f"{DOMAIN}_{namespace}"
+    if not unique_id.startswith(prefix):
+        return None
+    key = unique_id[len(prefix) :]
+    if not namespace and key.startswith("loom_"):
+        # A loom key on the direct-CCU path is not ours to touch here.
+        return None
+    if (match := _CUXD_MISPLACED_EVENT_GROUP_KEY.match(key)) is None:
+        return None
+    return f"{prefix}{match.group(1)}"
+
+
+@callback
+def _async_repair_cuxd_event_group_unique_ids(
+    hass: HomeAssistant, entry: HomematicConfigEntry, *, namespace: str
+) -> None:
+    """Move CUxD event entities back onto the key their backend declares.
+
+    Up to 2.14.0b9 the scoping pass put the central id in front of these keys,
+    so the platform created a new entity beside the re-keyed one (#1480). Where
+    several entries claim the same key, the oldest enabled one survives: the
+    others were created beside it. It is the original unless the orphan sweep,
+    which runs on the direct-CCU backend only, has already removed that one.
+    """
+    entity_registry = er.async_get(hass)
+    misplaced: dict[str, list[er.RegistryEntry]] = {}
+    for entity_entry in er.async_entries_for_config_entry(entity_registry, entry.entry_id):
+        if (
+            entity_entry.domain == "event"
+            and (unique_id := _cuxd_event_group_repaired_unique_id(entity_entry.unique_id, namespace=namespace))
+            is not None
+        ):
+            misplaced.setdefault(unique_id, []).append(entity_entry)
+
+    for unique_id, claimants in misplaced.items():
+        if (current_id := entity_registry.async_get_entity_id("event", DOMAIN, unique_id)) is not None and (
+            current := entity_registry.async_get(current_id)
+        ) is not None:
+            if current.config_entry_id != entry.entry_id:
+                # A second CCU with the same CUxD address owns the key; its entity is not ours to remove.
+                _LOGGER.warning(
+                    "Skipping CUxD event group repair, %s of another config entry holds %s", current_id, unique_id
+                )
+                continue
+            claimants.append(current)
+        survivor, *duplicates = sorted(claimants, key=lambda claimant: (claimant.disabled, claimant.created_at))
+        for duplicate in duplicates:
+            _LOGGER.warning(
+                "Removing duplicate %s so %s can reclaim its unique_id %s",
+                duplicate.entity_id,
+                survivor.entity_id,
+                unique_id,
+            )
+            entity_registry.async_remove(duplicate.entity_id)
+        if survivor.unique_id != unique_id:
+            _LOGGER.info("Repairing CUxD event group unique_id: %s -> %s", survivor.unique_id, unique_id)
+            entity_registry.async_update_entity(survivor.entity_id, new_unique_id=unique_id)
 
 
 def _cuxd_scoped_unique_id(unique_id: str, *, namespace: str, central_id: str) -> str | None:
@@ -817,6 +886,9 @@ def _cuxd_scoped_unique_id(unique_id: str, *, namespace: str, central_id: str) -
     (``loom_<serial>_cux…``) while aiohomematic carries the central id at the
     front (``<central>_cux…``).
 
+    Event groups are left alone: their key ends in the channel unique_id, which
+    both backends keep bare for a CUxD address.
+
     Idempotent: a key already carrying the slot is left alone, so this is safe
     on every setup rather than only the first after the upgrade.
     """
@@ -831,7 +903,7 @@ def _cuxd_scoped_unique_id(unique_id: str, *, namespace: str, central_id: str) -
     elif key.startswith("loom_"):
         # A loom key on the direct-CCU path is not ours to touch here.
         return None
-    if not _CUXD_KEY.search(key):
+    if key.startswith(_EVENT_GROUP_PREFIX) or not _CUXD_KEY.search(key):
         return None
     if key.startswith(f"{central_id}_"):  # already scoped
         return None
@@ -846,9 +918,10 @@ async def _async_migrate_cuxd_unique_ids(
     Runs on both backends, because both inherited the unscoped key: the daemon
     always scoped CUxD, but the openccu-loom client rebuilds the keys the
     daemon does not stamp — custom data points, week profiles, the combined
-    duration number, the device-update entity, event groups — through
-    aiohomematic, and aiohomematic did not scope them until 2026.8.7. On the
-    direct-CCU backend every CUxD entity is affected.
+    duration number, the device-update entity — through aiohomematic, and
+    aiohomematic did not scope them until 2026.8.7. On the direct-CCU backend
+    every CUxD entity is affected except the event groups, whose key carries no
+    central-id slot on either backend.
 
     Without this the entities orphan: they keep their history, area and
     customisations in the registry while the platform spawns freshly keyed

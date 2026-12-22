@@ -23,6 +23,13 @@
   ([#1454](https://github.com/SukramJ/homematicip_local/issues/1454)). Each device gets a diagnostic timestamp sensor,
   disabled by default, that shows when the daemon last heard from the device — any report, changed or not. The daemon
   keeps the time, so it survives a daemon and a Home Assistant restart. Its name is the daemon's label
+- **Fix: CUxD event entities keep their entity ID across restarts**
+  ([#1480](https://github.com/SukramJ/homematicip_local/issues/1480)). The event entities of CUxD remotes were
+  created anew after a start, so the entity ID alternated between, for example, `event.remote_ch1` and
+  `event.remote_ch1_2`, and the name, area and other customisations were lost; on the openccu-loom backend a dead
+  entity stayed beside the new one. The next start repairs this. Where a channel has several entities, the oldest
+  enabled one is kept and the others are removed, so check automations that use an entity ID ending in `_2`. If the
+  only entity left ends in `_2`, it keeps that ID and can be renamed in Home Assistant
 - **Fix: an ignored openccu-loom discovery stays ignored.** A daemon card the user had ignored was offered again on
   the next mDNS announcement
 - **Fix: an already configured CCU no longer reappears under Discovered** when its serial is shorter than ten
