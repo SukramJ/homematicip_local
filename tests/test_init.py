@@ -8,12 +8,14 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from freezegun.api import FrozenDateTimeFactory
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from aiohomematic.central.events import SystemStatusChangedEvent
 from aiohomematic.const import IDENTIFIER_SEPARATOR, CentralState, DeviceTriggerEventType
 from aiohomematic.exceptions import AuthFailure
+from aiohomematic.model.support import generate_channel_unique_id
 import custom_components.homematicip_local
 from custom_components.homematicip_local import (
     _aiohomematic_restored_unique_id,
@@ -22,8 +24,10 @@ from custom_components.homematicip_local import (
     _async_migrate_device_identifiers,
     _async_migrate_loom_unique_ids,
     _async_reanchor_hub_unique_ids_on_serial_change,
+    _async_repair_cuxd_event_group_unique_ids,
     _async_restore_aiohomematic_unique_ids,
     _cleanup_stale_issues,
+    _cuxd_event_group_repaired_unique_id,
     _cuxd_scoped_unique_id,
     _loom_migrated_unique_id,
 )
@@ -1138,6 +1142,183 @@ class TestCuxdMigrationAgainstTheRegistry:
         assert self._CENTRAL in migrated.unique_id
 
 
+class TestCuxdEventGroupKeys:
+    """CUxD event groups keep the key without a central-id slot (#1480).
+
+    aiohomematic builds ``event_group_<type>_<channel unique_id>`` and leaves
+    the channel unique_id of a CUxD address bare; the openccu-loom daemon does
+    the same behind its namespace. The scoping pass put the central id in front
+    of these keys, so the platform created a second entity beside each one.
+    """
+
+    _CENTRAL = "11a0001234"
+    _BACKENDS = pytest.mark.parametrize("namespace", ["", "loom_"], ids=["ccu", "loom"])
+
+    @classmethod
+    def _live_key(cls, *, namespace: str) -> str:
+        """Return the key the backend declares, built by aiohomematic's own generator."""
+        channel_unique_id = generate_channel_unique_id(
+            config_provider=SimpleNamespace(config=SimpleNamespace(central_id=cls._CENTRAL)),
+            address="CUX2801001:1",
+        )
+        return f"{HMIP_DOMAIN}_{namespace}event_group_keypress_{channel_unique_id}"
+
+    @classmethod
+    def _misplaced_key(cls, *, namespace: str, slot: str | None = None) -> str:
+        """Return the key earlier versions migrated to."""
+        return f"{HMIP_DOMAIN}_{namespace}{slot or cls._CENTRAL}_event_group_keypress_cux2801001_1"
+
+    @staticmethod
+    def _spawn(hass: HomeAssistant, entry: MockConfigEntry, *, unique_id: str) -> er.RegistryEntry:
+        """Register the entity the way the event platform does."""
+        return er.async_get(hass).async_get_or_create(
+            domain="event",
+            platform=HMIP_DOMAIN,
+            unique_id=unique_id,
+            suggested_object_id="remote_ch1",
+            config_entry=entry,
+        )
+
+    @_BACKENDS
+    async def test_a_disabled_entry_does_not_displace_the_enabled_one(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_v2: MockConfigEntry,
+        freezer: FrozenDateTimeFactory,
+        namespace: str,
+    ) -> None:
+        """A user who disabled the dead original keeps the working entity."""
+        mock_config_entry_v2.add_to_hass(hass)
+        original = self._spawn(hass, mock_config_entry_v2, unique_id=self._misplaced_key(namespace=namespace))
+        er.async_get(hass).async_update_entity(original.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+        freezer.tick(60)
+        in_use = self._spawn(hass, mock_config_entry_v2, unique_id=self._live_key(namespace=namespace))
+
+        await self._migrate(hass, mock_config_entry_v2, namespace=namespace)
+
+        entries = er.async_entries_for_config_entry(er.async_get(hass), mock_config_entry_v2.entry_id)
+        assert [(e.id, e.entity_id) for e in entries] == [(in_use.id, in_use.entity_id)]
+
+    @_BACKENDS
+    async def test_a_misplaced_key_is_moved_back(
+        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry, namespace: str
+    ) -> None:
+        """An entry an earlier version re-keyed returns to the key the backend declares."""
+        mock_config_entry_v2.add_to_hass(hass)
+        misplaced = self._spawn(hass, mock_config_entry_v2, unique_id=self._misplaced_key(namespace=namespace))
+
+        await self._migrate(hass, mock_config_entry_v2, namespace=namespace)
+
+        repaired = er.async_get(hass).async_get(misplaced.entity_id)
+        assert repaired is not None
+        assert repaired.id == misplaced.id
+        assert repaired.unique_id == self._live_key(namespace=namespace)
+
+    @pytest.mark.parametrize(
+        ("unique_id", "namespace"),
+        [
+            # Already the backend's key.
+            (f"{HMIP_DOMAIN}_event_group_keypress_cux2801001_1", ""),
+            (f"{HMIP_DOMAIN}_loom_event_group_keypress_cux2801001_1", "loom_"),
+            # A loom key on the direct-CCU path.
+            (f"{HMIP_DOMAIN}_loom_event_group_keypress_cux2801001_1", ""),
+            # Virtual remotes carry the slot behind the event type.
+            (f"{HMIP_DOMAIN}_event_group_keypress_11a0001234_bidcos_rf_1", ""),
+            # A scoped CUxD data point.
+            (f"{HMIP_DOMAIN}_11a0001234_cux2801001_1_state", ""),
+            ("other_integration_11a0001234_event_group_keypress_cux2801001_1", ""),
+        ],
+    )
+    def test_repair_leaves_everything_else_alone(self, unique_id: str, namespace: str) -> None:
+        """Only a misplaced slot in front of a CUxD event group is rewritten."""
+        assert _cuxd_event_group_repaired_unique_id(unique_id, namespace=namespace) is None
+
+    @_BACKENDS
+    async def test_repeated_starts_keep_the_entity(
+        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry, namespace: str
+    ) -> None:
+        """No start re-keys the entity or creates a second one."""
+        mock_config_entry_v2.add_to_hass(hass)
+        live_key = self._live_key(namespace=namespace)
+        original = self._spawn(hass, mock_config_entry_v2, unique_id=live_key)
+
+        for _ in range(3):
+            await self._migrate(hass, mock_config_entry_v2, namespace=namespace)
+            assert self._spawn(hass, mock_config_entry_v2, unique_id=live_key).id == original.id
+
+        entries = er.async_entries_for_config_entry(er.async_get(hass), mock_config_entry_v2.entry_id)
+        assert [(e.entity_id, e.unique_id) for e in entries] == [(original.entity_id, live_key)]
+
+    async def test_setup_runs_the_repair(
+        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry, mock_control_unit: ControlUnit
+    ) -> None:
+        """The entry setup itself moves the key back, before the central starts."""
+        mock_config_entry_v2.add_to_hass(hass)
+        misplaced = self._spawn(hass, mock_config_entry_v2, unique_id=self._misplaced_key(namespace=""))
+        mock_control_unit.start_central = AsyncMock(side_effect=AuthFailure("stop after the migrations"))
+
+        with (
+            patch("custom_components.homematicip_local.find_free_port", return_value=8765),
+            patch(
+                "custom_components.homematicip_local.control_unit.ControlConfig.create_control_unit",
+                return_value=mock_control_unit,
+            ),
+        ):
+            await hass.config_entries.async_setup(mock_config_entry_v2.entry_id)
+            await hass.async_block_till_done()
+
+        assert er.async_get(hass).async_get(misplaced.entity_id).unique_id == self._live_key(namespace="")
+
+    @_BACKENDS
+    async def test_the_entity_of_another_ccu_is_not_removed(
+        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry, namespace: str
+    ) -> None:
+        """Two CCUs share CUxD addresses, so the key may belong to the other entry."""
+        mock_config_entry_v2.add_to_hass(hass)
+        other_entry = MockConfigEntry(domain=HMIP_DOMAIN)
+        other_entry.add_to_hass(hass)
+        misplaced = self._spawn(hass, mock_config_entry_v2, unique_id=self._misplaced_key(namespace=namespace))
+        foreign = self._spawn(hass, other_entry, unique_id=self._live_key(namespace=namespace))
+
+        await self._migrate(hass, mock_config_entry_v2, namespace=namespace)
+
+        entity_registry = er.async_get(hass)
+        assert entity_registry.async_get(foreign.entity_id) == foreign
+        assert entity_registry.async_get(misplaced.entity_id) == misplaced
+
+    @_BACKENDS
+    async def test_the_oldest_of_several_entries_survives(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_v2: MockConfigEntry,
+        freezer: FrozenDateTimeFactory,
+        namespace: str,
+    ) -> None:
+        """The original keeps its entity_id; the duplicates beside it are removed.
+
+        Two misplaced keys occur when the CCU serial changed between two starts.
+        """
+        mock_config_entry_v2.add_to_hass(hass)
+        live_key = self._live_key(namespace=namespace)
+        original = self._spawn(
+            hass, mock_config_entry_v2, unique_id=self._misplaced_key(namespace=namespace, slot="99z0009999")
+        )
+        freezer.tick(60)
+        self._spawn(hass, mock_config_entry_v2, unique_id=self._misplaced_key(namespace=namespace))
+        freezer.tick(60)
+        self._spawn(hass, mock_config_entry_v2, unique_id=live_key)
+
+        await self._migrate(hass, mock_config_entry_v2, namespace=namespace)
+
+        entries = er.async_entries_for_config_entry(er.async_get(hass), mock_config_entry_v2.entry_id)
+        assert [(e.id, e.entity_id, e.unique_id) for e in entries] == [(original.id, original.entity_id, live_key)]
+
+    async def _migrate(self, hass: HomeAssistant, entry: MockConfigEntry, *, namespace: str) -> None:
+        """Run the CUxD passes in the order of the entry setup."""
+        _async_repair_cuxd_event_group_unique_ids(hass, entry, namespace=namespace)
+        await _async_migrate_cuxd_unique_ids(hass, entry, namespace=namespace, central_id=self._CENTRAL)
+
+
 class TestCuxdUniqueIdScoping:
     """``_cuxd_scoped_unique_id`` inserts the central-id slot into CUxD keys.
 
@@ -1157,6 +1338,9 @@ class TestCuxdUniqueIdScoping:
             # Already scoped — the pass runs on every setup, so this matters.
             (f"{_D}_abc1234567_cux2801001_1_state", ""),
             (f"{_D}_loom_abc1234567_cux2801001_1_state", "loom_"),
+            # A CUxD event group: neither backend scopes its key (#1480).
+            (f"{_D}_event_group_keypress_cux2801001_1", ""),
+            (f"{_D}_loom_event_group_keypress_cux2801001_1", "loom_"),
             # Not a CUxD address.
             (f"{_D}_vcu1234567_1_state", ""),
             (f"{_D}_loom_vcu1234567_1_state", "loom_"),

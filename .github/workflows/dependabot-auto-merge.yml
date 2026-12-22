@@ -1,7 +1,12 @@
 name: Dependabot auto-merge
 
+# pull_request, not pull_request_target: since 2026-12-02 GitHub Actions
+# blocks pull_request_target in public repositories by default, and every
+# run of this workflow ended in startup_failure from then on. A
+# Dependabot-triggered pull_request run gets a read-only token by default;
+# the permissions in this file raise it to what `gh pr merge --auto` needs.
 # yamllint disable-line rule:truthy
-on: pull_request_target
+on: pull_request
 
 permissions:
   contents: write
