@@ -144,7 +144,7 @@ homematicip_local/
 - **ruff** (0.17.7) - Fast Python linter and formatter
 - **prek** (0.6.1) - Git hooks manager (Rust-based pre-commit alternative)
 - **aiohomematic-test-support** (2026.12.11) - Mock test data
-- **async-upnp-client** (0.49.1) - UPnP discovery
+- **async-upnp-client** (0.49.2) - UPnP discovery
 - **uv** - Fast Python package installer (preferred over pip)
 
 ---

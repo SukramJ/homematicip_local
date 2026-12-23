@@ -4593,10 +4593,15 @@ class TestLoomPairing:
         assert result["errors"] == {"base": "pairing_off"}
 
     async def _drain_progress(self, hass: HomeAssistant, result: dict) -> dict:
+        """Follow the progress steps, then let the setup or reload the flow scheduled finish.
+
+        The final wait is unconditional: a pairing that completes at once ends
+        the flow without a progress step.
+        """
         while result["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
             await hass.async_block_till_done()
             result = await hass.config_entries.flow.async_configure(result["flow_id"])
-            await hass.async_block_till_done()
+        await hass.async_block_till_done()
         return result
 
     async def _init_manual_loom(self, hass: HomeAssistant, connection: dict[str, Any]) -> dict:
@@ -4843,13 +4848,15 @@ class TestLoomBoxIngress:
         session = _FakePairingSession(result=_box_pair_result("approved", "olt_" + "f" * 32))
         with (
             patch(_START_BOX_PAIRING, AsyncMock(return_value=session)) as start,
-            patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
+            patch("custom_components.homematicip_local.async_setup_entry", return_value=True) as setup_entry,
         ):
             result = await entry.start_reauth_flow(hass)
             assert result["type"] == FlowResultType.FORM
             assert result["step_id"] == "reauth_loom_box"
             result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
             result = await self._drain(hass, result)
+            # The scheduled reload has to run while setup is still patched.
+            setup_entry.assert_called_once()
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "reauth_successful"
         assert start.await_args.kwargs["host"] == "box.local"
@@ -4933,10 +4940,15 @@ class TestLoomBoxIngress:
             await RealControlConfig(hass=hass, entry_id="entry", data=existing.data, serial="ABC123").create_central()
 
     async def _drain(self, hass: HomeAssistant, result: dict) -> dict:
+        """Follow the progress steps, then let the setup or reload the flow scheduled finish.
+
+        The final wait is unconditional: a pairing that completes at once ends
+        the flow without a progress step.
+        """
         while result["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
             await hass.async_block_till_done()
             result = await hass.config_entries.flow.async_configure(result["flow_id"])
-            await hass.async_block_till_done()
+        await hass.async_block_till_done()
         return result
 
     async def _submit_manual(
@@ -5610,12 +5622,14 @@ class TestLoomReauth:
             patch(_PROBE, AsyncMock(return_value=probe)),
             patch(_START_PAIRING, AsyncMock(return_value=session)) as start,
             patch(_CHECK_CONFIG, AsyncMock(return_value=None)),
-            patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
+            patch("custom_components.homematicip_local.async_setup_entry", return_value=True) as setup_entry,
         ):
             form = await entry.start_reauth_flow(hass)
             assert _schema_keys(form) == {CONF_LOOM_PAIR}
             result = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_PAIR: True})
             result = await TestLoomBoxIngress()._drain(hass, result)
+            # The scheduled reload has to run while setup is still patched.
+            setup_entry.assert_called_once()
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "reauth_successful"
         assert start.await_args.kwargs["host"] == "daemon.local"
