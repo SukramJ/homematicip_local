@@ -1,7 +1,7 @@
 ---
 translation_source: docs/index.md
-translation_date: 2026-12-06
-translation_source_hash: 8ec876992aa7
+translation_date: 2026-12-24
+translation_source_hash: 8cb73f737c02
 ---
 
 # Homematic(IP) Local for OpenCCU
@@ -16,6 +16,7 @@ Homematic(IP) Local for OpenCCU ist eine benutzerdefinierte [Integration](https:
 | Thema | Seite |
 | --- | --- |
 | Installation, Einrichtung und Optionen | [Benutzerhandbuch](homeassistant_integration.md) |
+| Was openccu-loom ist und für wen es sich lohnt | [openccu-loom stellt sich vor](loom_introduction.md) |
 | Unterstützte Geräte | [Geräteunterstützung](device_support.md) |
 | Aktionen und Ereignisse | [Aktionen](features/homeassistant_actions.md) · [Ereignisse](features/homeassistant_events.md) |
 | Gerätekonfiguration in Home Assistant | [Gerätekonfigurations-Panel](features/config_panel.md) |

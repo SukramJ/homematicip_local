@@ -2,6 +2,29 @@
 
 ## What's Changed
 
+### Introducing openccu-loom (Beta)
+
+**[openccu-loom](https://sukramj.dev/openccu-loom/) is a local service that takes over the connection to your CCU** and
+passes your devices on to Home Assistant. This integration can use it instead of the direct CCU connection. What you gain:
+
+- **CUxD values arrive immediately**, through the daemon's own callback: no polling, no MQTT broker, no CCU-Jack
+- **No callback port in Home Assistant**, which helps with Docker and separated networks
+- **Home Assistant restarts no longer touch the CCU connection**
+- **OpenCCU Lite** is supported, only through this backend
+- **A local alarm system** that appears as alarm control panels in Home Assistant
+- **More than Home Assistant:** a web interface, several CCUs in one daemon, and optionally MQTT, InfluxDB and Matter (alpha)
+
+An existing entry switches in place and keeps its devices, entities and history; switching back works too. The direct CCU
+connection stays, and remains the recommended setup for CCU2/3, OpenCCU and Debmatic.
+
+openccu-loom has been running in production at the developer's home for months, but it is still Beta: **please try it on a
+test system first. Feedback is very welcome.**
+
+**➡ [Advantages, who it is for, and how to start](https://sukramj.dev/homematicip_local/loom_introduction/)**
+([Deutsch](https://sukramj.dev/homematicip_local/de/loom_introduction/))
+
+### Experimental
+
 > **Experimental, opt-in: system variable values arrive when they change** instead of every 30 seconds. How to enable
 > it, what it needs (currently only OpenCCU nightly builds) and where to give feedback:
 > [Discussion #1431](https://github.com/SukramJ/homematicip_local/discussions/1431).

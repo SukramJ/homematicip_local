@@ -22,6 +22,9 @@ Both use a fundamentally different communication protocol than standard Homemati
 
 **Important**: CUxD and CCU-Jack devices may update less frequently than standard devices because they rely on polling rather than push notifications.
 
+!!! tip "CUxD without polling: openccu-loom (Beta)"
+    This page describes the direct CCU connection. With the openccu-loom backend, CUxD pushes its values to the daemon, without CCU-Jack and without an MQTT broker. CCU-Jack itself is not supported there. See [Introducing openccu-loom](../loom_introduction.md).
+
 ## Setup in Home Assistant
 
 ### Prerequisites

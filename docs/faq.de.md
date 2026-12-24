@@ -1,7 +1,7 @@
 ---
 translation_source: docs/faq.md
-translation_date: 2026-12-06
-translation_source_hash: 309b1cf1ebfa
+translation_date: 2026-12-24
+translation_source_hash: ac33e28f783a
 ---
 
 # Häufige Fragen
@@ -36,7 +36,7 @@ Die Liste ist abschließend. Homegear und andere Zentralen von Drittanbietern, d
 
 ### Was ist das openccu-loom-Backend?
 
-Ein zweiter Verbindungsweg neben der direkten CCU-Verbindung: Home Assistant spricht mit einem [openccu-loom](https://sukramj.dev/openccu-loom/)-Daemon, der die CCU-Verbindung übernimmt. OpenCCU Lite wird nur über dieses Backend unterstützt; es befindet sich noch in der Beta; für alle anderen Zentralen bleibt die direkte CCU-Verbindung der empfohlene Weg. Siehe [openccu-loom-Backend](loom.md).
+Ein zweiter Verbindungsweg neben der direkten CCU-Verbindung: Home Assistant spricht mit einem [openccu-loom](https://sukramj.dev/openccu-loom/)-Daemon, der die CCU-Verbindung übernimmt. OpenCCU Lite wird nur über dieses Backend unterstützt; es befindet sich noch in der Beta; für alle anderen Zentralen bleibt die direkte CCU-Verbindung der empfohlene Weg. Die Vorteile zeigt [openccu-loom stellt sich vor](loom_introduction.md), die Einrichtung [openccu-loom-Backend](loom.md).
 
 ### Was sind die Mindestanforderungen?
 

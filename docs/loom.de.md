@@ -1,7 +1,7 @@
 ---
 translation_source: docs/loom.md
-translation_date: 2026-12-16
-translation_source_hash: fd81d8220d87
+translation_date: 2026-12-24
+translation_source_hash: 29f514c9b691
 ---
 
 # openccu-loom-Backend (Beta)
@@ -14,7 +14,7 @@ Homematic(IP) Local for OpenCCU spricht über eines von zwei Backends mit deiner
 | **openccu-loom** (Beta) | einem [openccu-loom](https://sukramj.dev/openccu-loom/)-Daemon, der die CCU-Verbindung übernimmt | [OpenCCU Lite](https://github.com/hobbyquaker/openccu-lite) und alle, die den Daemon bereits betreiben |
 
 !!! warning "Beta"
-    Das openccu-loom-Backend befindet sich noch in Erprobung. Die direkte CCU-Verbindung bleibt der empfohlene Weg. Jede Stelle in den Einrichtungsdialogen, die zum Loom-Backend führt, ist mit „Beta“ gekennzeichnet.
+    Das openccu-loom-Backend läuft beim Entwickler seit Monaten produktiv, aber noch nicht in vielen unterschiedlichen Installationen. Probiere es zuerst auf einem Testsystem aus; Feedback ist ausdrücklich erwünscht. [openccu-loom stellt sich vor](loom_introduction.md) zeigt die Vorteile und für wen es sich lohnt. Die direkte CCU-Verbindung bleibt der empfohlene Weg. Jede Stelle in den Einrichtungsdialogen, die zum Loom-Backend führt, ist mit „Beta“ gekennzeichnet.
 
 Mit openccu-loom verwaltet der Daemon die Schnittstellen, die Callbacks, die Systemvariablen-Marker und das Einlesen. Home Assistant braucht weder einen Callback-Port noch XML-RPC-Zugriff auf die CCU — es spricht über HTTP(S) und einen WebSocket mit dem Daemon.
 

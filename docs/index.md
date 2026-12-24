@@ -10,6 +10,7 @@ Homematic(IP) Local for OpenCCU is a custom [integration](https://www.home-assis
 | Topic | Page |
 | --- | --- |
 | Installation, setup and options | [User Guide](homeassistant_integration.md) |
+| What openccu-loom is and who it is for | [Introducing openccu-loom](loom_introduction.md) |
 | Supported devices | [Device Support](device_support.md) |
 | Actions and events | [Actions](features/homeassistant_actions.md) · [Events](features/homeassistant_events.md) |
 | Device configuration in Home Assistant | [Device Configuration Panel](features/config_panel.md) |
