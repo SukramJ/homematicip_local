@@ -4,18 +4,18 @@ async_upnp_client==0.49.2
 # homeassistant's hassio component (imported by mqtt's config flow) requires it;
 # pytest-homeassistant does not install it. Keep at hassio's manifest pin.
 aiohasupervisor==0.11.0
-aiohomematic-test-support==2026.12.11
-aiohomematic==2026.12.11
+aiohomematic-test-support==2026.12.12
+aiohomematic==2026.12.12
 aiohomematic_config==2026.12.0
 isal==1.9.1
 openccu-data==2026.12.8
-openccu-loom-client==2026.12.12
+openccu-loom-client==2026.12.13
 mypy<=2.4.1
-prek==0.6.1
+prek==0.6.2
 pur==7.4.0
-pylint==4.2.0
+pylint==4.2.1
 pylint_strict_informational==0.1
 pytest-cov==7.1.0
 # The bluetooth extra carries Home Assistant's own habluetooth pin. Without it the
 # newest release is installed, and the plugin patches habluetooth internals in every test.
-pytest-homeassistant[bluetooth]==2026.12.2
+pytest-homeassistant[bluetooth]==2026.12.3
