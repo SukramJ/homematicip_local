@@ -1,7 +1,7 @@
 blueprint:
   name: Homematic(IP) reactivate device full
   description: Reactivate every device marked as not available.
-    v2026-04-14
+    v2026-12-24
   domain: automation
   homeassistant:
     min_version: "2026.3.0"
@@ -17,7 +17,10 @@ blueprint:
           max: 300
           unit_of_measurement: seconds
 
-mode: restart
+# One run per device: with `restart`, a second device failing during the delay
+# would cancel the reactivation of the first.
+mode: parallel
+max: 100
 max_exceeded: silent
 
 trigger:

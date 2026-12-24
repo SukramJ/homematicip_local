@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pytest_homeassistant.common import MockConfigEntry, async_mock_service
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
 from custom_components.homematicip_local.const import DOMAIN
 from homeassistant.components.automation import DOMAIN as AUTOMATION_DOMAIN
@@ -793,6 +793,45 @@ class TestBlueprintFullFlow:
 
         assert len(force_calls) == 1
         assert force_calls[0].data["device_id"] == "abc123"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("filename", "overrides"),
+        [
+            ("homematicip_local_reactivate_device_full.yaml", {}),
+            ("homematicip_local_reactivate_device_by_model.yaml", {"model": "HmIP-eTRV-2"}),
+        ],
+    )
+    async def test_reactivate_handles_devices_failing_during_the_delay(
+        self,
+        hass: HomeAssistant,
+        *,
+        filename: str,
+        overrides: dict[str, Any],
+    ) -> None:
+        """A second device failing during the delay must not cancel the first one's reactivation."""
+        await setup_automation_from_blueprint(
+            hass=hass,
+            blueprint=load_blueprint(path=_AUTOMATION_DIR / filename),
+            overrides={**overrides, "delay_seconds": 10},
+        )
+        force_calls = async_mock_service(hass, "homematicip_local", "force_device_availability")
+        device_ids = [f"device_{index}" for index in range(12)]
+
+        for device_id in device_ids:
+            hass.bus.async_fire(
+                "homematic.device_availability",
+                {"device_id": device_id, "model": "HmIP-eTRV-2", "unavailable": True},
+            )
+        # Let every run reach its delay; async_block_till_done would wait for the delays themselves.
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not force_calls
+
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
+        await hass.async_block_till_done()
+
+        assert sorted(call.data["device_id"] for call in force_calls) == sorted(device_ids)
 
     @pytest.mark.asyncio
     async def test_reactivate_single_only_triggers_for_selected_device(

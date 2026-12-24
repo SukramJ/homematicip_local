@@ -30,6 +30,9 @@
   entity stayed beside the new one. The next start repairs this. Where a channel has several entities, the oldest
   enabled one is kept and the others are removed, so check automations that use an entity ID ending in `_2`. If the
   only entity left ends in `_2`, it keeps that ID and can be renamed in Home Assistant
+- **Fix: the "Reactivate device full" and "by model" blueprints handle several devices at once**
+  ([Discussion #1482](https://github.com/SukramJ/homematicip_local/discussions/1482)). When a second device became
+  unavailable during the delay, the first one was not reactivated. Re-import the blueprint to get the fix
 - **Fix: an ignored openccu-loom discovery stays ignored.** A daemon card the user had ignored was offered again on
   the next mDNS announcement
 - **Fix: an already configured CCU no longer reappears under Discovered** when its serial is shorter than ten
