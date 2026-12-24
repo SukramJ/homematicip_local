@@ -15,7 +15,7 @@ The direct CCU connection stays. openccu-loom is a second backend that you choos
 !!! warning "Beta: try it on a test system first"
     openccu-loom has been running in production at the developer's home for months. It has not yet been proven across many different installations, so start on a test system and make a CCU backup first: the daemon can also change your CCU, for example pair or delete devices. For CCU2/3, OpenCCU and Debmatic the direct CCU connection remains the recommended setup.
 
-    **Feedback is very welcome**, also when everything simply works: [tell us in the discussions](https://github.com/SukramJ/homematicip_local/discussions/categories/announcements).
+    **Feedback is very welcome**, also when everything simply works: [tell us in the discussion](https://github.com/SukramJ/homematicip_local/discussions/1488).
 
 ## What you gain
 
@@ -95,7 +95,7 @@ If the CCU is already set up in that Home Assistant, the existing entry **switch
 
 ## Your feedback
 
-Reports from other installations are what openccu-loom needs most now. Please write in the [discussions](https://github.com/SukramJ/homematicip_local/discussions/categories/announcements):
+Reports from other installations are what openccu-loom needs most now. Please write in the [discussion](https://github.com/SukramJ/homematicip_local/discussions/1488):
 
 - your hub and its firmware version,
 - where the daemon runs, and the versions of openccu-loom and of the integration,
