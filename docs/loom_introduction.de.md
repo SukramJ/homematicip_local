@@ -112,6 +112,8 @@ Einen reproduzierbaren Fehler melde bitte als [Issue](https://github.com/SukramJ
 
 ## Weiterführende Links
 
+Die Dokumentation von openccu-loom selbst (Links zu `sukramj.dev/openccu-loom`) gibt es derzeit nur auf Englisch.
+
 | Thema | Seite |
 | --- | --- |
 | Einrichtung, Anmeldung, Backend-Wechsel | [openccu-loom-Backend](loom.md) |
