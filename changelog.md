@@ -19,7 +19,7 @@
   these issues as well. The direct-CCU backend keeps its Repairs unchanged. The diagnostics download lists the open
   diagnoses and, on openccu-loom, the public variant of the report each one names (at most five; every identifier
   replaced, so the file can go into a public issue)
-
+- **"Last seen" per device on the openccu-loom backend**
   ([#1454](https://github.com/SukramJ/homematicip_local/issues/1454)). Each device gets a diagnostic timestamp sensor,
   disabled by default, that shows when the daemon last heard from the device — any report, changed or not. The daemon
   keeps the time, so it survives a daemon and a Home Assistant restart. Its name is the daemon's label
@@ -127,7 +127,7 @@
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.11](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.11)
+#### Bump aiohomematic to [2026.12.12](https://github.com/SukramJ/aiohomematic/compare/2026.11.11...2026.12.12)
 
 - `central.feature_overview`: the backend variant and the runtime state of every catalog feature, read by the
   diagnostics and the new WebSocket command above
@@ -161,6 +161,13 @@
 - **Fix: the battery level of the HmIP-RCB1 is calculated for its single AAA cell.** It was calculated for two cells,
   so a fresh battery showed about 26 %
   ([#1473](https://github.com/SukramJ/homematicip_local/issues/1473))
+- **Fix: the connection recovers fully after a CCU outage of several minutes.** The central could stay stuck in
+  recovery although all interfaces were connected again, the reported connection problem could stay visible until a
+  reload, and one recovered interface could end the retries of another. Lost and restored connections now also appear
+  as incidents in the diagnostics
+- **Fix: HmIP dimmers no longer flip back right after a command.** A device such as the HmIP-DRG-DALI reports the
+  previous level once more before the new one, so the light briefly showed the old state and a quick turn-off in that
+  moment was lost
 
 - **Experimental, opt-in: system variable values arrive when they change** instead of with the next scan. The new
   optional setting `SYSVAR_VALUE_CHANGE` (advanced options → optional settings, direct-CCU backend) long-polls the
@@ -168,10 +175,13 @@
   alone — as of 2026-12-04 only OpenCCU nightly builds have it
 - Routine dependency and tooling bumps
 
-#### Bump openccu-loom-client to [2026.12.12](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.12)
+#### Bump openccu-loom-client to [2026.12.13](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.13)
 
 - `central.diagnoses` and `DiagnosesChangedEvent`: the daemon's open diagnoses, read by the Repairs above
 - `central.get_public_diagnostic_report`: the public report a diagnosis names, read by the diagnostics download
+- **Fix:** the `force_device_availability` action works on the openccu-loom backend; before, it did nothing there
+- **Fix:** `homematic.device_availability` events are fired on the openccu-loom backend, so the "Reactivate" and
+  "Persistent notification" blueprints work there
 
 - `central.feature_overview` on the openccu-loom backend, from the daemon's feature map and catalog
 - Wire bindings for openccu-loom 0.119.0 (API 21.6.0)
