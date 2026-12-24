@@ -1,7 +1,7 @@
 ---
 translation_source: docs/advanced/optional_settings.md
-translation_date: 2026-12-06
-translation_source_hash: be58111bad35
+translation_date: 2026-12-24
+translation_source_hash: ed719658166b
 ---
 
 # Optionale Einstellungen (Experimentelle Funktionen)
@@ -69,8 +69,8 @@ JSON-RPC-Long-Polling-API der CCU (`ValueChange.subscribe`, `ValueChange.poll`,
 geänderter Wert erst mit dem nächsten periodischen Systemvariablen-Scan (standardmäßig alle 30 s).
 
 - **Backend:** benötigt eine CCU, deren `system.listMethods` alle vier `ValueChange.*`-Methoden
-  aufführt. Stand 2026-12-04 sind sie nur in OpenCCU-Nightly-Builds enthalten
-  (ReGaHss R1.00.0388.0279), in keinem OpenCCU-Release; andere Backends wurden nicht geprüft.
+  aufführt. OpenCCU enthält sie seit dem Release 3.89.16.20261223;
+  andere Backends wurden nicht geprüft.
   Fehlt eine Methode, wird einmal eine INFO-Meldung geloggt und Systemvariablen werden nur
   durch den periodischen Scan gelesen, genau wie ohne die Einstellung.
 - **Voraussetzungen:** der Systemvariablen-Scan muss aktiviert sein, und mindestens eine

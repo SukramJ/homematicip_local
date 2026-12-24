@@ -25,8 +25,8 @@ test system first. Feedback is very welcome.**
 
 ### Experimental
 
-> **Experimental, opt-in: system variable values arrive when they change** instead of every 30 seconds. How to enable
-> it, what it needs (currently only OpenCCU nightly builds) and where to give feedback:
+> **Experimental, opt-in: system variable values arrive when they change** instead of every 30 seconds. It needs
+> OpenCCU 3.89.16.20261223 or newer. How to enable it and where to give feedback:
 > [Discussion #1431](https://github.com/SukramJ/homematicip_local/discussions/1431).
 
 ### Integration
@@ -195,7 +195,7 @@ test system first. Feedback is very welcome.**
 - **Experimental, opt-in: system variable values arrive when they change** instead of with the next scan. The new
   optional setting `SYSVAR_VALUE_CHANGE` (advanced options → optional settings, direct-CCU backend) long-polls the
   CCU's JSON-RPC `ValueChange.*` API; the periodic scan keeps running. A CCU without that API falls back to the scan
-  alone — as of 2026-12-04 only OpenCCU nightly builds have it
+  alone; OpenCCU has it since release 3.89.16.20261223
 - Routine dependency and tooling bumps
 
 #### Bump openccu-loom-client to [2026.12.13](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.13)

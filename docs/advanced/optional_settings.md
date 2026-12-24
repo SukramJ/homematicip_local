@@ -63,8 +63,7 @@ long-polling API (`ValueChange.subscribe`, `ValueChange.poll`, `ValueChange.getV
 periodic system variable scan (every 30 s by default).
 
 - **Backend:** needs a CCU whose `system.listMethods` lists all four `ValueChange.*` methods.
-  As of 2026-12-04 these are in OpenCCU nightly builds only (ReGaHss R1.00.0388.0279), not in
-  any OpenCCU release; other backends were not checked. If a method is missing, an INFO
+  OpenCCU has them since release 3.89.16.20261223; other backends were not checked. If a method is missing, an INFO
   message is logged once and system variables are read by the periodic scan only, exactly as
   without the setting.
 - **Prerequisites:** the system variable scan must be enabled, and at least one interface
