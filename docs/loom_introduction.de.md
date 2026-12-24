@@ -77,7 +77,7 @@ Die direkte CCU-Verbindung bleibt erhalten. openccu-loom ist ein zweites Backend
 - Updates und Neustarts von Home Assistant oder dessen Rechner betreffen weder den Daemon noch sein Alarmsystem.
 - Auf OpenCCU meldest du dich an der Weboberfläche mit deinem CCU-Konto an, und das Add-on kann sich selbst aktualisieren.
 
-Die anderen Wege sind für Fälle gedacht, in denen das nicht geht, zum Beispiel mit einer CCU2 oder CCU3, oder wenn ein Daemon mehrere CCUs bedient. [Mehr zu Gründen und Ausnahmen](https://sukramj.dev/openccu-loom/de/user/home-assistant/).
+Die anderen Wege sind für Fälle gedacht, in denen das nicht geht, zum Beispiel mit einer CCU2 oder CCU3, oder wenn ein Daemon mehrere CCUs bedient. [Mehr zu Gründen und Ausnahmen](https://sukramj.dev/openccu-loom/de/user/home-assistant/#recommended-run-the-daemon-on-the-ccu).
 
 | Wo | Geeignet für |
 | --- | --- |
