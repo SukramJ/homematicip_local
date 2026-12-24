@@ -14,6 +14,9 @@ passes your devices on to Home Assistant. This integration can use it instead of
 - **A local alarm system** that appears as alarm control panels in Home Assistant
 - **More than Home Assistant:** a web interface, several CCUs in one daemon, and optionally MQTT, InfluxDB and Matter (alpha)
 
+We recommend installing openccu-loom as an add-on directly on the CCU (64-bit OpenCCU or OpenCCU Lite), even though
+there is a Home Assistant app as well.
+
 An existing entry switches in place and keeps its devices, entities and history; switching back works too. The direct CCU
 connection stays, and remains the recommended setup for CCU2/3, OpenCCU and Debmatic.
 

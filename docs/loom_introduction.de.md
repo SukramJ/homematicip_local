@@ -1,7 +1,7 @@
 ---
 translation_source: docs/loom_introduction.md
 translation_date: 2026-12-24
-translation_source_hash: 66c46ea1b076
+translation_source_hash: a8f4f7c22cc6
 ---
 
 # openccu-loom stellt sich vor (Beta)
@@ -71,10 +71,18 @@ Die direkte CCU-Verbindung bleibt erhalten. openccu-loom ist ein zweites Backend
 
 ### 1. Daemon installieren
 
+**Empfohlen: als Add-on direkt auf der CCU installieren** (OpenCCU oder OpenCCU Lite), auch wenn es eine Home-Assistant-App gibt:
+
+- Der Verkehr zwischen CCU und Daemon bleibt auf der CCU. Kein Callback-Port muss über das Netzwerk erreichbar sein.
+- Updates und Neustarts von Home Assistant oder dessen Rechner betreffen weder den Daemon noch sein Alarmsystem.
+- Auf OpenCCU meldest du dich an der Weboberfläche mit deinem CCU-Konto an, und das Add-on kann sich selbst aktualisieren.
+
+Die anderen Wege sind für Fälle gedacht, in denen das nicht geht, zum Beispiel mit einer CCU2 oder CCU3, oder wenn ein Daemon mehrere CCUs bedient. [Mehr zu Gründen und Ausnahmen](https://sukramj.dev/openccu-loom/de/user/home-assistant/).
+
 | Wo | Geeignet für |
 | --- | --- |
-| **Auf OpenCCU**, als Add-on | 64-Bit-Systeme (aarch64, x86-64). Nicht auf CCU2, CCU3 oder 32-Bit-Raspberry-Pi |
-| **Auf OpenCCU Lite**, als Add-on | Siehe [openccu-lite anbinden](https://sukramj.dev/openccu-loom/de/admin/openccu-lite/) |
+| **Auf OpenCCU**, als Add-on (empfohlen) | 64-Bit-Systeme (aarch64, x86-64). Nicht auf CCU2, CCU3 oder 32-Bit-Raspberry-Pi |
+| **Auf OpenCCU Lite**, als Add-on (empfohlen) | Siehe [openccu-lite anbinden](https://sukramj.dev/openccu-loom/de/admin/openccu-lite/) |
 | **Als Home-Assistant-App** (früher Add-on) | Derzeit nur amd64 (x86-64), nicht Raspberry Pi oder andere ARM-Geräte |
 | **Als Docker-Container** | Derzeit nur amd64 (x86-64) |
 | **Als Programm** auf einem Linux-Rechner | amd64 und arm64, aus den [Releases](https://github.com/SukramJ/openccu-loom/releases) |
