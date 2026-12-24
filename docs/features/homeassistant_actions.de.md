@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/homeassistant_actions.md
-translation_date: 2026-12-06
-translation_source_hash: 6eea16e2cf4e
+translation_date: 2026-12-24
+translation_source_hash: 9abe2d9288ab
 ---
 
 # Actions-Referenz
@@ -538,6 +538,8 @@ Ein Gerät in HA reaktivieren, das durch ein UNREACH-Ereignis als nicht verfügb
 
 !!! warning "Keine Lösung für Kommunikationsprobleme"
 Dies überschreibt lediglich den Verfügbarkeitsstatus in HA. Es findet keine Kommunikation mit dem Backend statt.
+
+Die Übersteuerung bleibt bestehen: Das Gerät wird danach auch bei einem echten Ausfall als verfügbar angezeigt. Sie endet, wenn die Verbindung zur CCU neu aufgebaut oder die Integration neu geladen wird, beim Backend openccu-loom nur beim Neuladen der Integration.
 
 ### homematicip_local.confirm_all_delayed_devices
 
