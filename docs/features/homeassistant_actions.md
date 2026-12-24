@@ -533,7 +533,7 @@ Reactivate a device in HA that was made unavailable by an UNREACH event.
 !!! warning "Not a fix for communication problems"
 This only overrides availability status in HA. No communication with the backend occurs.
 
-The override stays in place: from then on the device is shown as available even when it really fails. It ends when the connection to the CCU is re-established or the integration is reloaded; on the openccu-loom backend only when the integration is reloaded.
+The override stays in place: from then on the device is shown as available even when it really fails. It ends when the connection to the CCU is re-established or the integration is reloaded.
 
 ### homematicip_local.confirm_all_delayed_devices
 
