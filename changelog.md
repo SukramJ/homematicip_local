@@ -2,8 +2,34 @@
 
 ## What's Changed
 
-> **Experimental, opt-in: system variable values arrive when they change** instead of every 30 seconds. How to enable
-> it, what it needs (currently only OpenCCU nightly builds) and where to give feedback:
+### Introducing openccu-loom (Beta)
+
+**[openccu-loom](https://sukramj.dev/openccu-loom/) is a local service that takes over the connection to your CCU** and
+passes your devices on to Home Assistant. This integration can use it instead of the direct CCU connection. What you gain:
+
+- **CUxD values arrive immediately**, through the daemon's own callback: no polling, no MQTT broker, no CCU-Jack
+- **No callback port in Home Assistant**, which helps with Docker and separated networks
+- **Home Assistant restarts no longer touch the CCU connection**
+- **OpenCCU Lite** is supported, only through this backend
+- **A local alarm system** that appears as alarm control panels in Home Assistant
+- **More than Home Assistant:** a web interface, several CCUs in one daemon, and optionally MQTT, InfluxDB and Matter (alpha)
+
+We recommend installing openccu-loom as an add-on directly on the CCU (64-bit OpenCCU or OpenCCU Lite), even though
+there is a Home Assistant app as well.
+
+An existing entry switches in place and keeps its devices, entities and history; switching back works too. The direct CCU
+connection stays, and remains the recommended setup for CCU2/3, OpenCCU and Debmatic.
+
+openccu-loom has been running in production at the developer's home for months, but it is still Beta: **please try it on a
+test system first. Feedback is very welcome.**
+
+**➡ [Advantages, who it is for, and how to start](https://sukramj.dev/homematicip_local/loom_introduction/)**
+([Deutsch](https://sukramj.dev/homematicip_local/de/loom_introduction/))
+
+### Experimental
+
+> **Experimental, opt-in: system variable values arrive when they change** instead of every 30 seconds. It needs
+> OpenCCU 3.89.16.20261223 or newer. How to enable it and where to give feedback:
 > [Discussion #1431](https://github.com/SukramJ/homematicip_local/discussions/1431).
 
 ### Integration
@@ -172,7 +198,7 @@
 - **Experimental, opt-in: system variable values arrive when they change** instead of with the next scan. The new
   optional setting `SYSVAR_VALUE_CHANGE` (advanced options → optional settings, direct-CCU backend) long-polls the
   CCU's JSON-RPC `ValueChange.*` API; the periodic scan keeps running. A CCU without that API falls back to the scan
-  alone — as of 2026-12-04 only OpenCCU nightly builds have it
+  alone; OpenCCU has it since release 3.89.16.20261223
 - Routine dependency and tooling bumps
 
 #### Bump openccu-loom-client to [2026.12.13](https://github.com/SukramJ/openccu-loom-client/compare/2026.11.15...2026.12.13)

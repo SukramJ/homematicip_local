@@ -30,7 +30,7 @@ The list is exhaustive. Homegear and other third-party hubs that reimplement the
 
 ### What is the openccu-loom backend?
 
-A second way to connect, next to the direct CCU connection: Home Assistant talks to an [openccu-loom](https://sukramj.dev/openccu-loom/) daemon, which owns the CCU connection. OpenCCU Lite is supported through this backend only; it is still in Beta; for every other hub the direct CCU connection remains the recommended setup. See [openccu-loom Backend](loom.md).
+A second way to connect, next to the direct CCU connection: Home Assistant talks to an [openccu-loom](https://sukramj.dev/openccu-loom/) daemon, which owns the CCU connection. OpenCCU Lite is supported through this backend only; it is still in Beta; for every other hub the direct CCU connection remains the recommended setup. See [Introducing openccu-loom](loom_introduction.md) for the advantages and [openccu-loom Backend](loom.md) for the setup.
 
 ### What are the minimum requirements?
 

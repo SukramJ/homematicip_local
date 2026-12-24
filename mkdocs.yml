@@ -57,6 +57,7 @@ nav:
   - Home: index.md
   - User Guide:
       - Overview: homeassistant_integration.md
+      - Introducing openccu-loom (Beta): loom_introduction.md
       - openccu-loom Backend (Beta): loom.md
       - Device Support: device_support.md
       - Features:

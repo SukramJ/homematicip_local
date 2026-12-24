@@ -21,6 +21,7 @@ Homematic(IP) Local for OpenCCU is a custom [integration](https://www.home-assis
 | Resource | Link |
 |----------|------|
 | **Full Documentation** | [User Guide](https://sukramj.dev/homematicip_local/homeassistant_integration/) |
+| **openccu-loom (Beta)** | [Introducing openccu-loom](https://sukramj.dev/homematicip_local/loom_introduction/) |
 | **Installation** | See [Installation](#installation) below |
 | **Alternative Setup (OpenCCU)** | [OpenCCU Wiki](https://github.com/OpenCCU/OpenCCU/wiki/HomeAssistant-Integration) |
 | **Changelog** | [changelog.md](changelog.md) |

@@ -1,7 +1,7 @@
 ---
 translation_source: docs/advanced/cuxd_ccu_jack.md
-translation_date: 2026-04-01
-translation_source_hash: 753ba50627ff
+translation_date: 2026-12-24
+translation_source_hash: 2959da6d0f1c
 ---
 
 # CUxD und CCU-Jack Einrichtungsanleitung
@@ -27,6 +27,9 @@ Beide verwenden ein grundlegend anderes Kommunikationsprotokoll als Standard-Hom
 | **Keep-Alive** | Ping/Pong-Mechanismus         | Nicht unterstützt          |
 
 **Wichtig**: CUxD- und CCU-Jack-Geräte aktualisieren sich möglicherweise weniger häufig als Standardgeräte, da sie auf Polling statt auf Push-Benachrichtigungen angewiesen sind.
+
+!!! tip "CUxD ohne Polling: openccu-loom (Beta)"
+    Diese Seite beschreibt die direkte CCU-Verbindung. Mit dem openccu-loom-Backend meldet CUxD seine Werte direkt an den Daemon, ohne CCU-Jack und ohne MQTT-Broker. CCU-Jack selbst wird dort nicht unterstützt. Siehe [openccu-loom stellt sich vor](../loom_introduction.md).
 
 ## Einrichtung in Home Assistant
 
