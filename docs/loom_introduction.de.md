@@ -1,7 +1,7 @@
 ---
 translation_source: docs/loom_introduction.md
 translation_date: 2026-12-24
-translation_source_hash: a8f4f7c22cc6
+translation_source_hash: e4baf6ad5b6f
 ---
 
 # openccu-loom stellt sich vor (Beta)
@@ -21,7 +21,7 @@ Die direkte CCU-Verbindung bleibt erhalten. openccu-loom ist ein zweites Backend
 !!! warning "Beta: zuerst auf einem Testsystem ausprobieren"
     Beim Entwickler läuft openccu-loom seit Monaten produktiv. In vielen unterschiedlichen Installationen hat es sich aber noch nicht bewährt. Beginne deshalb auf einem Testsystem und erstelle vorher ein CCU-Backup: Der Daemon kann deine CCU auch verändern, zum Beispiel Geräte anlernen oder löschen. Für CCU2/3, OpenCCU und Debmatic bleibt die direkte CCU-Verbindung der empfohlene Weg.
 
-    **Feedback ist ausdrücklich erwünscht**, auch wenn einfach alles funktioniert: [schreib uns in den Diskussionen](https://github.com/SukramJ/homematicip_local/discussions/categories/announcements).
+    **Feedback ist ausdrücklich erwünscht**, auch wenn einfach alles funktioniert: [schreib uns in der Diskussion](https://github.com/SukramJ/homematicip_local/discussions/1489).
 
 ## Deine Vorteile
 
@@ -101,7 +101,7 @@ Ist die CCU in diesem Home Assistant bereits eingerichtet, **wechselt der vorhan
 
 ## Dein Feedback
 
-Am meisten helfen openccu-loom jetzt Rückmeldungen aus anderen Installationen. Schreib bitte in den [Diskussionen](https://github.com/SukramJ/homematicip_local/discussions/categories/announcements):
+Am meisten helfen openccu-loom jetzt Rückmeldungen aus anderen Installationen. Schreib bitte in die [Diskussion](https://github.com/SukramJ/homematicip_local/discussions/1489):
 
 - deine Zentrale und ihre Firmware-Version,
 - wo der Daemon läuft, und die Versionen von openccu-loom und der Integration,

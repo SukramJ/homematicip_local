@@ -21,7 +21,8 @@ An existing entry switches in place and keeps its devices, entities and history;
 connection stays, and remains the recommended setup for CCU2/3, OpenCCU and Debmatic.
 
 openccu-loom has been running in production at the developer's home for months, but it is still Beta: **please try it on a
-test system first. Feedback is very welcome.**
+test system first. Feedback is very welcome** in [Discussion #1488](https://github.com/SukramJ/homematicip_local/discussions/1488)
+([Deutsch: #1489](https://github.com/SukramJ/homematicip_local/discussions/1489)).
 
 **➡ [Advantages, who it is for, and how to start](https://sukramj.dev/homematicip_local/loom_introduction/)**
 ([Deutsch](https://sukramj.dev/homematicip_local/de/loom_introduction/))
