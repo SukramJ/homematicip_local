@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import threading
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -83,7 +84,9 @@ class TestReconcile:
     """The diagnosis issues of an entry equal its open set."""
 
     async def test_cleared_object_raises_no_issue(self, hass: HomeAssistant, entry: MockConfigEntry) -> None:
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
 
         repairs.reconcile(open_set=_open_set(_diagnosis(code="ccu-booting", state="cleared")))
 
@@ -92,7 +95,9 @@ class TestReconcile:
     async def test_code_change_on_the_same_key_replaces_the_issue(
         self, hass: HomeAssistant, entry: MockConfigEntry
     ) -> None:
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
         repairs.reconcile(open_set=_open_set(_diagnosis(code="ccu-booting")))
 
         repairs.reconcile(open_set=_open_set(_diagnosis(code="ccu-unreachable")))
@@ -101,7 +106,9 @@ class TestReconcile:
         assert [issue.translation_key for issue in issues.values()] == ["diagnosis_ccu_unreachable"]
 
     async def test_creates_one_issue_per_open_diagnosis(self, hass: HomeAssistant, entry: MockConfigEntry) -> None:
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
 
         repairs.reconcile(open_set=_open_set(_diagnosis(code="ccu-booting", severity="warning")))
 
@@ -114,7 +121,9 @@ class TestReconcile:
         assert issue.is_fixable is False
 
     async def test_deletes_the_issue_of_a_closed_diagnosis(self, hass: HomeAssistant, entry: MockConfigEntry) -> None:
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
         repairs.reconcile(
             open_set=_open_set(_diagnosis(code="ccu-booting", key="k1"), _diagnosis(code="ccu-unreachable", key="k2"))
         )
@@ -128,16 +137,20 @@ class TestReconcile:
     async def test_empty_set_deletes_leftovers_of_an_earlier_session(
         self, hass: HomeAssistant, entry: MockConfigEntry
     ) -> None:
-        DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True).reconcile(
-            open_set=_open_set(_diagnosis(code="ccu-booting"))
-        )
+        DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        ).reconcile(open_set=_open_set(_diagnosis(code="ccu-booting")))
 
-        DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True).reconcile(open_set={})
+        DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        ).reconcile(open_set={})
 
         assert _issues(hass, entry.entry_id) == {}
 
     async def test_every_severity_maps(self, hass: HomeAssistant, entry: MockConfigEntry) -> None:
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
 
         repairs.reconcile(
             open_set=_open_set(
@@ -157,7 +170,9 @@ class TestReconcile:
                 hass, DOMAIN, issue_id, is_fixable=False, severity=ir.IssueSeverity.ERROR, translation_key="x"
             )
 
-        DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True).reconcile(open_set={})
+        DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        ).reconcile(open_set={})
 
         registry = ir.async_get(hass)
         assert registry.async_get_issue(DOMAIN, "entry1_connection_failed_ccu-main-HmIP-RF") is not None
@@ -166,13 +181,13 @@ class TestReconcile:
     async def test_notifications_off_raises_none_and_withdraws(
         self, hass: HomeAssistant, entry: MockConfigEntry
     ) -> None:
-        DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True).reconcile(
-            open_set=_open_set(_diagnosis(code="ccu-booting"))
-        )
+        DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        ).reconcile(open_set=_open_set(_diagnosis(code="ccu-booting")))
 
-        DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=False).reconcile(
-            open_set=_open_set(_diagnosis(code="ccu-booting"))
-        )
+        DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=False, catalog=diagnosis_catalog()
+        ).reconcile(open_set=_open_set(_diagnosis(code="ccu-booting")))
 
         assert _issues(hass, entry.entry_id) == {}
 
@@ -201,7 +216,9 @@ class TestTranslationKey:
     async def test_unknown_code_uses_the_nearest_known_ancestor(
         self, hass: HomeAssistant, entry: MockConfigEntry
     ) -> None:
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
 
         repairs.reconcile(
             open_set=_open_set(_diagnosis(code="ccu-booting-slowly", parent=("ccu-also-new", "ccu-booting")))
@@ -212,7 +229,9 @@ class TestTranslationKey:
     async def test_unknown_code_without_known_ancestor_is_diagnosis_unknown(
         self, hass: HomeAssistant, entry: MockConfigEntry
     ) -> None:
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
 
         repairs.reconcile(open_set=_open_set(_diagnosis(code="something-new", parent=("also-new",))))
 
@@ -225,7 +244,9 @@ class TestReauth:
     """A catalogue action ``reauth`` starts reauthentication once per opening and still raises the issue."""
 
     async def test_code_without_action_starts_no_reauth(self, hass: HomeAssistant, entry: MockConfigEntry) -> None:
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
 
         with patch.object(entry, "async_start_reauth") as start_reauth:
             repairs.reconcile(open_set=_open_set(_diagnosis(code="ccu-booting")))
@@ -234,7 +255,9 @@ class TestReauth:
 
     async def test_reauth_action_starts_reauth_once(self, hass: HomeAssistant, entry: MockConfigEntry) -> None:
         (code,) = self._reauth_codes()
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
 
         with patch.object(entry, "async_start_reauth") as start_reauth:
             repairs.reconcile(open_set=_open_set(_diagnosis(code=code)))
@@ -247,7 +270,9 @@ class TestReauth:
 
     async def test_reauth_ignores_notifications_off(self, hass: HomeAssistant, entry: MockConfigEntry) -> None:
         (code,) = self._reauth_codes()
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=False)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=False, catalog=diagnosis_catalog()
+        )
 
         with patch.object(entry, "async_start_reauth") as start_reauth:
             repairs.reconcile(open_set=_open_set(_diagnosis(code=code)))
@@ -258,7 +283,9 @@ class TestReauth:
         self, hass: HomeAssistant, entry: MockConfigEntry
     ) -> None:
         (code,) = self._reauth_codes()
-        repairs = DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True)
+        repairs = DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        )
 
         with patch.object(entry, "async_start_reauth") as start_reauth:
             repairs.reconcile(open_set=_open_set(_diagnosis(code=code)))
@@ -285,7 +312,9 @@ def _control_unit(*, hass: HomeAssistant, backend: str, central: Any) -> tuple[C
     control_unit._mqtt_consumer = None
     control_unit._orphan_cleanup_unsub = None
     control_unit._subscription_group = bus.create_subscription_group(name="homematicip_local")
-    control_unit._diagnosis_repairs = DiagnosisRepairs(hass=hass, entry_id="entry1", notifications_enabled=True)
+    control_unit._diagnosis_repairs = DiagnosisRepairs(
+        hass=hass, entry_id="entry1", notifications_enabled=True, catalog=diagnosis_catalog()
+    )
     return control_unit, bus
 
 
@@ -305,9 +334,9 @@ class TestControlUnitWiring:
     async def test_ccu_backend_without_diagnoses_withdraws_leftovers(
         self, hass: HomeAssistant, entry: MockConfigEntry
     ) -> None:
-        DiagnosisRepairs(hass=hass, entry_id=entry.entry_id, notifications_enabled=True).reconcile(
-            open_set=_open_set(_diagnosis(code="ccu-booting"))
-        )
+        DiagnosisRepairs(
+            hass=hass, entry_id=entry.entry_id, notifications_enabled=True, catalog=diagnosis_catalog()
+        ).reconcile(open_set=_open_set(_diagnosis(code="ccu-booting")))
         central = MagicMock(spec=["name", "event_bus"])
         control_unit, bus = _control_unit(hass=hass, backend=BACKEND_CCU, central=central)
 
@@ -358,3 +387,21 @@ class TestControlUnitWiring:
         await _start(control_unit)
 
         assert [issue.translation_key for issue in _issues(hass, entry.entry_id).values()] == ["diagnosis_ccu_booting"]
+
+
+async def test_control_unit_loads_the_catalog_outside_the_event_loop(hass: HomeAssistant) -> None:
+    """Creating the control unit must not read the catalogue file in the event loop."""
+    loader_threads: list[int] = []
+
+    def _raw() -> dict[str, Any]:
+        loader_threads.append(threading.get_ident())
+        return raw_diagnosis_catalog()
+
+    config = MagicMock(hass=hass, entry_id="entry1", create_central=AsyncMock(return_value=MagicMock()))
+    # The loader caches per process; only an empty cache shows where the file is read.
+    diagnosis_catalog.cache_clear()
+    with patch("openccu_data.diagnosis_catalog.raw_diagnosis_catalog", _raw):
+        await ControlUnit.async_create(control_config=config)
+
+    assert len(loader_threads) == 1
+    assert loader_threads[0] != threading.get_ident()

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 import logging
 from typing import TYPE_CHECKING, Final
 
-from openccu_data.diagnosis_catalog import Diagnosis, DiagnosisCatalog, diagnosis_catalog
+from openccu_data.diagnosis_catalog import Diagnosis, DiagnosisCatalog
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
@@ -140,13 +140,18 @@ class DiagnosisRepairs:
         hass: HomeAssistant,
         entry_id: str,
         notifications_enabled: bool,
-        catalog: DiagnosisCatalog | None = None,
+        catalog: DiagnosisCatalog,
     ) -> None:
-        """Initialise for one config entry."""
+        """
+        Initialise for one config entry.
+
+        The catalogue is passed in because loading it reads a file, which must
+        not happen in the event loop this constructor runs in.
+        """
         self._hass: Final = hass
         self._entry_id: Final = entry_id
         self._notifications_enabled: Final = notifications_enabled
-        self._catalog: Final = catalog if catalog is not None else diagnosis_catalog()
+        self._catalog: Final = catalog
         # The keys of open diagnoses that already started a reauth: one flow
         # per opening, not one per change of the set.
         self._reauth_started: set[str] = set()
