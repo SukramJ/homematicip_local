@@ -2,6 +2,11 @@
 
 ## What's Changed
 
+### Integration
+
+- Fix the Home Assistant warning about a blocking call (`Detected blocking call to read_text … diagnosis_catalog.json`) at
+  startup: the diagnosis catalogue is now loaded outside the event loop
+
 ### Dependencies
 
 #### Bump openccu-loom-client to [2026.12.14](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.13...2026.12.14)
