@@ -1,3 +1,13 @@
+# Version [2.14.1](https://github.com/SukramJ/homematicip_local/compare/2.14.0...2.14.1) (unreleased)
+
+## What's Changed
+
+### Dependencies
+
+#### Bump openccu-loom-client to [2026.12.14](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.13...2026.12.14)
+
+- For the openccu-loom backend (Beta) only: wire bindings for openccu-loom 0.124.0 (API 21.19.0)
+
 # Version [2.14.0](https://github.com/SukramJ/homematicip_local/compare/2.13.0...2.14.0) (unreleased)
 
 ## What's Changed
