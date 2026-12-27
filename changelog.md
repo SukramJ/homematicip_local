@@ -6,6 +6,11 @@
 
 - Fix the Home Assistant warning about a blocking call (`Detected blocking call to read_text … diagnosis_catalog.json`) at
   startup: the diagnosis catalogue is now loaded outside the event loop
+- Fix the unit of the CCU's total counters for the HM-ES-TX-WM
+  ([#1497](https://github.com/SukramJ/homematicip_local/issues/1497)). The gas counter was shown in kWh and is now a gas
+  sensor in m³ that can be used in the energy dashboard; the counter of an IEC sensor was too low by a factor of 1000. The
+  two sensors are now called "Gas Counter Total" and "IEC Energy Counter Total". Home Assistant may ask once to fix the
+  statistics of these sensors because their unit changed
 
 ### Dependencies
 

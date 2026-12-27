@@ -8,8 +8,8 @@ from aiohomematic.const import DataPointCategory
 from custom_components.homematicip_local.entity_helpers import REGISTRY
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.event import EventDeviceClass
-from homeassistant.components.sensor import SensorDeviceClass
-from homeassistant.const import UnitOfEnergy, UnitOfTime
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from homeassistant.const import UnitOfEnergy, UnitOfTime, UnitOfVolume
 
 
 class TestEntityHelper:
@@ -24,12 +24,13 @@ class TestEntityHelper:
         assert daemon.key != ccu.key
 
     @pytest.mark.parametrize(
-        ("var_name", "key", "translation_key", "native_unit", "suggested_unit"),
+        ("var_name", "key", "translation_key", "device_class", "native_unit", "suggested_unit"),
         [
             (
                 "svEnergyCounter_50811_VCU1295827:6",
                 "ENERGY_COUNTER",
                 "energy_counter_total",
+                SensorDeviceClass.ENERGY,
                 UnitOfEnergy.WATT_HOUR,
                 UnitOfEnergy.KILO_WATT_HOUR,
             ),
@@ -37,13 +38,31 @@ class TestEntityHelper:
                 "svEnergyCounterFeedIn_50811_VCU1295827:6",
                 "ENERGY_COUNTER_FEED_IN",
                 "energy_counter_feed_in_total",
+                SensorDeviceClass.ENERGY,
                 UnitOfEnergy.WATT_HOUR,
                 UnitOfEnergy.KILO_WATT_HOUR,
+            ),
+            (
+                "svEnergyCounterGas_2429_VCU0000141:1",
+                "ENERGY_COUNTER_GAS",
+                "energy_counter_gas_total",
+                SensorDeviceClass.GAS,
+                UnitOfVolume.CUBIC_METERS,
+                None,
+            ),
+            (
+                "svEnergyCounterIEC_2429_VCU0000141:1",
+                "ENERGY_COUNTER_IEC",
+                "energy_counter_iec_total",
+                SensorDeviceClass.ENERGY,
+                UnitOfEnergy.KILO_WATT_HOUR,
+                None,
             ),
             (
                 "svHmIPSunshineCounter_50812_VCU0000001:1",
                 "SUNSHINE_COUNTER",
                 "sunshine_counter_total",
+                SensorDeviceClass.DURATION,
                 UnitOfTime.MINUTES,
                 UnitOfTime.HOURS,
             ),
@@ -51,6 +70,7 @@ class TestEntityHelper:
                 "svHmIPSunshineCounterToday_50812_VCU0000001:1",
                 "SUNSHINE_COUNTER_TODAY",
                 "sunshine_counter_today",
+                SensorDeviceClass.DURATION,
                 UnitOfTime.MINUTES,
                 None,
             ),
@@ -58,6 +78,7 @@ class TestEntityHelper:
                 "svHmIPSunshineCounterYesterday_50812_VCU0000001:1",
                 "SUNSHINE_COUNTER_YESTERDAY",
                 "sunshine_counter_yesterday",
+                SensorDeviceClass.DURATION,
                 UnitOfTime.MINUTES,
                 None,
             ),
@@ -68,6 +89,7 @@ class TestEntityHelper:
         var_name: str,
         key: str,
         translation_key: str,
+        device_class: SensorDeviceClass,
         native_unit: str,
         suggested_unit: str | None,
     ) -> None:
@@ -79,13 +101,16 @@ class TestEntityHelper:
         priority the generic rule won, so the feed-in counter was named
         "Energy Counter Total" and the daily sunshine counters "Sunshine
         Counter Total" — and would have inherited the total counter's
-        suggested hours as well.
+        suggested hours as well. The gas (m³) and IEC (kWh) counters of the
+        HM-ES-TX-WM were read as Wh for the same reason (#1497).
         """
         description = REGISTRY.find(category=DataPointCategory.HUB_SENSOR, var_name=var_name)
         assert description is not None
         assert description.key == key
         assert description.translation_key == translation_key
+        assert description.device_class == device_class
         assert description.native_unit_of_measurement == native_unit
+        assert description.state_class == SensorStateClass.TOTAL_INCREASING
         assert description.suggested_unit_of_measurement == suggested_unit
 
     def test_registry_defaults(self) -> None:
