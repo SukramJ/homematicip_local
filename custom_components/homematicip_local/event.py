@@ -19,6 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import HomematicConfigEntry
 from .const import DOMAIN, EVENT_ADDRESS, EVENT_CHANNEL_NO, EVENT_INTERFACE_ID, EVENT_MODEL
 from .control_unit import ControlUnit, signal_new_data_point
+from .entity_adds import async_track_entity_adds
 from .entity_helpers.base import HmEventEntityDescription
 from .entity_helpers.registry import REGISTRY
 
@@ -40,6 +41,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Homematic(IP) Local for OpenCCU event platform."""
     control_unit: ControlUnit = entry.runtime_data
+    async_add_entities = async_track_entity_adds(hass=hass, entry=entry, async_add_entities=async_add_entities)
 
     @callback
     def async_add_event(event_groups: tuple[ChannelEventGroupProtocol, ...]) -> None:

@@ -53,7 +53,7 @@ from .permissions import (
     require_scope,
 )
 from .repairs import REPAIR_CALLBACKS
-from .support import LOOM_ADMIN_ROLE_HINT, loom_forbidden_error
+from .support import LOOM_ADMIN_ROLE_HINT, async_get_feature_overview, loom_forbidden_error
 
 if TYPE_CHECKING:
     from .control_unit import ControlUnit
@@ -1635,7 +1635,7 @@ async def ws_get_feature_overview(
         connection.send_error(msg["id"], "not_found", "Config entry not found")
         return
 
-    connection.send_result(msg["id"], control.central.feature_overview.as_dict())
+    connection.send_result(msg["id"], await async_get_feature_overview(hass=hass, central=control.central))
 
 
 @websocket_command(

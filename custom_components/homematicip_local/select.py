@@ -19,6 +19,7 @@ from homeassistant.helpers.storage import Store
 from . import HomematicConfigEntry
 from .const import CONF_ACTION_SELECT_VALUES, DP_ACTION_SELECT_WHITELIST
 from .control_unit import ControlUnit, signal_new_data_point
+from .entity_adds import async_track_entity_adds
 from .generic_entity import AioHomematicGenericRestoreEntity, AioHomematicGenericSysvarEntity
 from .support import handle_homematic_errors
 
@@ -85,6 +86,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Homematic(IP) Local for OpenCCU select platform."""
     control_unit: ControlUnit = entry.runtime_data
+    async_add_entities = async_track_entity_adds(hass=hass, entry=entry, async_add_entities=async_add_entities)
 
     # Initialize action select store (does not trigger config entry reload)
     action_select_store = ActionSelectStore(hass=hass, entry_id=entry.entry_id)

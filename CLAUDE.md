@@ -1278,6 +1278,13 @@ These rules govern how the AI assistant communicates and works with the develope
      HA refuses a `config_entry_id` it does not know, so a test that raises a repair through
      a handler registers its `MockConfigEntry` first.
 
+10. **Every platform wraps its `async_add_entities` with `async_track_entity_adds()` (`entity_adds.py`):**
+    - A platform adds its entities one after the other and waits for each initial value. Home Assistant removes, on
+      unload, only what the platform holds at that moment; an entity added afterwards stays until the next restart, bound
+      to the stopped central, and its successor is refused on every reload with `does not generate unique IDs`.
+      `async_unload_entry` therefore awaits `async_cancel_entity_adds()` before it unloads the platforms. A new platform
+      that calls the raw callback brings the bug back for its domain.
+
 ### Refactoring Workflow
 
 When performing a refactoring task, follow this workflow:

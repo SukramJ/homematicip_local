@@ -19,6 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import HomematicConfigEntry
 from .backend_types import CUSTOM_DP_SWITCH, PROGRAM_DP_SWITCH, SYSVAR_DP_SWITCH
 from .control_unit import ControlUnit, signal_new_data_point
+from .entity_adds import async_track_entity_adds
 from .generic_entity import (
     AioHomematicGenericEntity,
     AioHomematicGenericProgramEntity,
@@ -39,6 +40,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Homematic(IP) Local for OpenCCU switch platform."""
     control_unit: ControlUnit = entry.runtime_data
+    async_add_entities = async_track_entity_adds(hass=hass, entry=entry, async_add_entities=async_add_entities)
 
     @callback
     def async_add_switch(data_points: tuple[CustomDpSwitch | DpSwitch, ...]) -> None:

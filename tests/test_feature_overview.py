@@ -12,9 +12,12 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import sys
+import threading
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
+from unittest.mock import patch
 
+from openccu_data import feature_catalog as feature_catalog_module
 from openccu_data.feature_catalog import feature_catalog, raw_feature_catalog
 from openccu_loom_client.compat.aiohomematic.central.feature_overview import (
     FeatureOverview as LoomOverview,
@@ -31,6 +34,7 @@ from aiohomematic.central.feature_overview import (
 )
 from aiohomematic.const import BackendVariant, CCUType, FeatureDelivery, FeatureReason, FeatureUnlockKind, Interface
 from custom_components.homematicip_local.control_unit import ControlUnit
+from custom_components.homematicip_local.support import async_get_feature_overview
 from homeassistant.core import HomeAssistant
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "script" / "generate_feature_matrix.py"
@@ -193,3 +197,31 @@ def test_feature_matrix_docs_match_the_catalog() -> None:
         if not file.exists() or file.read_text() != content
     ]
     assert outdated == [], f"outdated {outdated}: run `python3 script/generate_feature_matrix.py`"
+
+
+async def test_overview_reads_the_catalog_outside_the_event_loop(hass: HomeAssistant) -> None:
+    """Neither building nor serialising the direct overview may read the catalog file in the event loop."""
+    reader_threads: list[int] = []
+    read = feature_catalog_module._read
+
+    def _read() -> str:
+        reader_threads.append(threading.get_ident())
+        return read()
+
+    class _Central:
+        """A central that builds its overview on access, as aiohomematic does."""
+
+        @property
+        def feature_overview(self) -> DirectOverview:
+            """Return the overview."""
+            feature_catalog_module.feature_catalog()
+            return _direct_overview()
+
+    # The parsed catalog is cached per process; only an empty cache shows where the file is read.
+    feature_catalog_module.feature_catalog.cache_clear()
+    with patch.object(feature_catalog_module, "_read", _read):
+        overview = await async_get_feature_overview(hass=hass, central=cast("Any", _Central()))
+
+    assert overview["catalog"] is not None
+    assert reader_threads
+    assert threading.get_ident() not in reader_threads

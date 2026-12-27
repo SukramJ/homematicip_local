@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from . import HomematicConfigEntry
 from .const import CONF_LOOM_BOX_TOKEN, CONF_LOOM_TOKEN, LEGACY_LOOM_BOX_KEYS
 from .control_unit import ControlUnit
+from .support import async_get_feature_overview
 
 # The loom backend carries its own secrets next to the CCU credentials: the
 # daemon bearer token, the openccu-lite box token, and the box web account an
@@ -72,7 +73,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Homemat
     diag["system_health"] = central.health.to_dict()
     # What the backend offers and how each value arrives. The catalog document itself
     # is left out: it is the static content of the pinned openccu-data release.
-    feature_overview = central.feature_overview.as_dict()
+    feature_overview = await async_get_feature_overview(hass=hass, central=central)
     feature_overview.pop("catalog", None)
     diag["feature_overview"] = feature_overview
     if (metrics_aggregator := getattr(central, "metrics_aggregator", None)) is not None:

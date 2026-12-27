@@ -11,6 +11,11 @@
   sensor in m³ that can be used in the energy dashboard; the counter of an IEC sensor was too low by a factor of 1000. The
   two sensors are now called "Gas Counter Total" and "IEC Energy Counter Total". Home Assistant may ask once to fix the
   statistics of these sensors because their unit changed
+- Fix entities that stopped updating after the integration was reloaded while it was still starting, for example right
+  after switching to openccu-loom. The log then showed `does not generate unique IDs` on every further reload, until Home
+  Assistant was restarted
+- Fix the same blocking call warning for `feature_catalog.json`, when the feature overview was opened or diagnostics were
+  downloaded
 
 ### Dependencies
 
