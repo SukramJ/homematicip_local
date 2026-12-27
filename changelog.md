@@ -9,6 +9,12 @@
 
 ### Dependencies
 
+#### Bump aiohomematic to [2026.12.13](https://github.com/SukramJ/aiohomematic/compare/2026.12.12...2026.12.13)
+
+- **Fix: MAX! thermostats on Homegear have their climate entity again.** Since 2.14.0, `BC-RT-TRX-CyG`, `BC-RT-TRX-CyN`
+  and `BC-TC-C-WM` and their variants only showed single number and select entities
+  ([#1495](https://github.com/SukramJ/homematicip_local/issues/1495))
+
 #### Bump openccu-loom-client to [2026.12.14](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.13...2026.12.14)
 
 - For the openccu-loom backend (Beta) only: wire bindings for openccu-loom 0.124.0 (API 21.19.0)
