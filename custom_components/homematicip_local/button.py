@@ -20,6 +20,7 @@ from . import HomematicConfigEntry
 from .backend_types import LOOM_DP_ALARM_CONTROL_PANEL
 from .const import DOMAIN
 from .control_unit import ControlUnit, signal_central_state_changed, signal_new_data_point
+from .entity_adds import async_track_entity_adds
 from .generic_entity import (
     ATTR_DESCRIPTION,
     ATTR_NAME,
@@ -47,6 +48,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Homematic(IP) Local for OpenCCU binary_sensor platform."""
     control_unit: ControlUnit = entry.runtime_data
+    async_add_entities = async_track_entity_adds(hass=hass, entry=entry, async_add_entities=async_add_entities)
 
     @callback
     def async_add_button(data_points: tuple[DpButton, ...]) -> None:

@@ -72,6 +72,7 @@ from .const import (
 )
 from .control_unit import ControlConfig, ControlUnit, get_storage_directory
 from .device_icon import ICON_VIEW_REGISTERED_KEY, DeviceIconView
+from .entity_adds import async_cancel_entity_adds, async_create_entity_adds
 from .loom_editor import async_register_loom_editor_view
 from .panel import async_register_cards, async_register_panel, async_unregister_cards, async_unregister_panel
 from .services import async_get_loaded_config_entries, async_setup_services, async_unload_services
@@ -191,6 +192,7 @@ async def _async_undo_forwarded_setup(
     been setup"), so the reload after reauthentication or the retry would load
     an entry without entities.
     """
+    await async_cancel_entity_adds(hass=hass, entry=entry)
     await hass.config_entries.async_unload_platforms(entry, HMIP_LOCAL_PLATFORMS)
     await control.stop_central()
 
@@ -298,7 +300,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
         default_callback_port_xml_rpc=default_callback_port_xml_rpc,
     ).create_control_unit()
     entry.runtime_data = control
+    entity_adds = async_create_entity_adds(hass=hass, entry=entry)
     await hass.config_entries.async_forward_entry_setups(entry, HMIP_LOCAL_PLATFORMS)
+    entity_adds.async_platforms_ready()
     try:
         await control.start_central()
     except AuthFailure as err:
@@ -370,10 +374,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
 async def async_unload_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -> bool:
     """Unload a config entry."""
     await async_unload_services(hass)
-    # First unload platforms so entities can unsubscribe from events
+    # An entity added after the platforms are unloaded would never be removed
+    await async_cancel_entity_adds(hass=hass, entry=entry)
+    # Then unload platforms so entities can unsubscribe from events
     # (async_will_remove_from_hass is called for each entity)
     unload_ok = await hass.config_entries.async_unload_platforms(entry, HMIP_LOCAL_PLATFORMS)
-    # Then stop the central unit
+    # Finally stop the central unit
     if hasattr(entry, "runtime_data") and (control := entry.runtime_data):
         await control.stop_central()
     if len(async_get_loaded_config_entries(hass=hass)) == 0:

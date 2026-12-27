@@ -20,6 +20,7 @@ from homeassistant.helpers.storage import Store
 from . import HomematicConfigEntry
 from .const import CONF_ACTION_NUMBER_VALUES, DP_ACTION_NUMBER_WHITELIST, HmEntityState
 from .control_unit import ControlUnit, signal_new_data_point
+from .entity_adds import async_track_entity_adds
 from .entity_helpers import HmNumberEntityDescription
 from .generic_entity import (
     ATTR_VALUE_STATE,
@@ -92,6 +93,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Homematic(IP) Local for OpenCCU number platform."""
     control_unit: ControlUnit = entry.runtime_data
+    async_add_entities = async_track_entity_adds(hass=hass, entry=entry, async_add_entities=async_add_entities)
 
     # Initialize action number store (does not trigger config entry reload)
     action_number_store = ActionNumberStore(hass=hass, entry_id=entry.entry_id)

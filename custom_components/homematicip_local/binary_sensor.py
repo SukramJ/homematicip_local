@@ -16,6 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
 from .control_unit import ControlUnit, signal_new_data_point
+from .entity_adds import async_track_entity_adds
 from .generic_entity import AioHomematicGenericRestoreEntity, AioHomematicGenericSysvarEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Homematic(IP) Local for OpenCCU binary_sensor platform."""
     control_unit: ControlUnit = entry.runtime_data
+    async_add_entities = async_track_entity_adds(hass=hass, entry=entry, async_add_entities=async_add_entities)
 
     @callback
     def async_add_binary_sensor(data_points: tuple[DpBinarySensor, ...]) -> None:

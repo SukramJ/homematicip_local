@@ -7,8 +7,9 @@ from copy import deepcopy
 from functools import wraps
 import logging
 import re
-from typing import Any, Final, TypeAlias, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Final, TypeAlias, TypeVar, cast
 
+from openccu_data.feature_catalog import feature_catalog
 import probatio as vol
 from pydantic import ValidationError
 
@@ -62,6 +63,9 @@ from .const import (
     EVENT_UNAVAILABLE,
     EVENT_VALUE,
 )
+
+if TYPE_CHECKING:
+    from aiohomematic.central import CentralUnit
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -478,3 +482,15 @@ def loom_forbidden_error() -> type[Exception]:
 
         return _NeverRaisedForbidden
     return cast("type[Exception]", LoomForbiddenError)
+
+
+async def async_get_feature_overview(*, hass: HomeAssistant, central: CentralUnit) -> dict[str, Any]:
+    """
+    Return the central's feature overview as a dict, the catalog document included.
+
+    aiohomematic reads the catalog file twice: parsed and cached when the overview is
+    built, and again, uncached, by ``as_dict()``. Both reads belong in the executor;
+    building the overview stays in the event loop, because it reads the central's state.
+    """
+    await hass.async_add_executor_job(feature_catalog)
+    return await hass.async_add_executor_job(central.feature_overview.as_dict)
