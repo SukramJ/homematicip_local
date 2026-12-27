@@ -19,7 +19,7 @@ from custom_components.homematicip_local.entity_helpers.factories import diagnos
 from custom_components.homematicip_local.entity_helpers.registry import EntityDescriptionRule
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
-from homeassistant.const import UnitOfEnergy, UnitOfLength, UnitOfRatio, UnitOfTime
+from homeassistant.const import UnitOfEnergy, UnitOfLength, UnitOfRatio, UnitOfTime, UnitOfVolume
 
 HUB_RULES: list[EntityDescriptionRule] = [
     # Hub buttons
@@ -224,6 +224,33 @@ HUB_RULES: list[EntityDescriptionRule] = [
             suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
             state_class=SensorStateClass.TOTAL_INCREASING,
             translation_key="energy_counter_feed_in_total",
+        ),
+    ),
+    # Per channel of an HM-ES-TX-WM the CCU creates one variable per sensor kind, each in the
+    # unit of the data point it sums up: GAS_ENERGY_COUNTER (m³) and IEC_ENERGY_COUNTER (kWh).
+    # An HmIP-ESI is not covered: it counts gas in a plain svEnergyCounter_… variable.
+    EntityDescriptionRule(
+        category=DataPointCategory.HUB_SENSOR,
+        var_name_contains="svEnergyCounterGas",
+        priority=10,
+        description=HmSensorEntityDescription(
+            key="ENERGY_COUNTER_GAS",
+            device_class=SensorDeviceClass.GAS,
+            native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+            state_class=SensorStateClass.TOTAL_INCREASING,
+            translation_key="energy_counter_gas_total",
+        ),
+    ),
+    EntityDescriptionRule(
+        category=DataPointCategory.HUB_SENSOR,
+        var_name_contains="svEnergyCounterIEC",
+        priority=10,
+        description=HmSensorEntityDescription(
+            key="ENERGY_COUNTER_IEC",
+            device_class=SensorDeviceClass.ENERGY,
+            native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+            state_class=SensorStateClass.TOTAL_INCREASING,
+            translation_key="energy_counter_iec_total",
         ),
     ),
     # Hub sensors - Rain counter (system variables)

@@ -38,6 +38,12 @@
       "energy_counter_feed_in_total": {
         "default": "mdi:transmission-tower-export"
       },
+      "energy_counter_gas_total": {
+        "default": "mdi:meter-gas"
+      },
+      "energy_counter_iec_total": {
+        "default": "mdi:lightning-bolt"
+      },
       "energy_counter_total": {
         "default": "mdi:lightning-bolt"
       },

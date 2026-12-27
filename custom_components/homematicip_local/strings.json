@@ -506,6 +506,12 @@
             "energy_counter_feed_in_total": {
                 "name": "Energy Counter feed in Total"
             }, 
+            "energy_counter_gas_total": {
+                "name": "Gas Counter Total"
+            }, 
+            "energy_counter_iec_total": {
+                "name": "IEC Energy Counter Total"
+            }, 
             "energy_counter_total": {
                 "name": "Energy Counter Total"
             }, 

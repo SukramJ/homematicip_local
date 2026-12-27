@@ -247,6 +247,8 @@ ENTITY_TRANSLATION_KEYS: Final[frozenset[str]] = frozenset(
         # Hub sensor translations (entity descriptions)
         "connection_latency",
         "energy_counter_feed_in_total",
+        "energy_counter_gas_total",
+        "energy_counter_iec_total",
         "energy_counter_total",
         "inbox",
         "install_mode_bidcos",

@@ -506,6 +506,12 @@
             "energy_counter_feed_in_total": {
                 "name": "Energiezähler Einspeisung Gesamt"
             }, 
+            "energy_counter_gas_total": {
+                "name": "Gaszähler Gesamt"
+            }, 
+            "energy_counter_iec_total": {
+                "name": "IEC-Energiezähler Gesamt"
+            }, 
             "energy_counter_total": {
                 "name": "Energiezähler Gesamt"
             }, 
