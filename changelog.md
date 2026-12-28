@@ -28,9 +28,11 @@
   and `BC-TC-C-WM` and their variants only showed single number and select entities
   ([#1495](https://github.com/SukramJ/homematicip_local/issues/1495))
 
-#### Bump openccu-loom-client to [2026.12.15](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.13...2026.12.15)
+#### Bump openccu-loom-client to [2026.12.16](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.13...2026.12.16)
 
 - For the openccu-loom backend (Beta) only: wire bindings for openccu-loom 0.124.0 (API 21.19.0)
+- For the openccu-loom backend (Beta) only: after a restart of openccu-loom, entities show the current value. A value that
+  changed during the restart stayed at its old state in Home Assistant until the next change
 
 # Version [2.14.0](https://github.com/SukramJ/homematicip_local/compare/2.13.0...2.14.0) (unreleased)
 
