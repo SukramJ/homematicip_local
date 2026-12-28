@@ -14,6 +14,10 @@
 - Fix entities that stopped updating after the integration was reloaded while it was still starting, for example right
   after switching to openccu-loom. The log then showed `does not generate unique IDs` on every further reload, until Home
   Assistant was restarted
+- Fix the device configuration not opening after a CCU was removed in openccu-loom and added again
+  ([#1506](https://github.com/SukramJ/homematicip_local/issues/1506)). If openccu-loom has exactly one CCU, the entry now
+  takes over its new serial number by itself, and system variables and programs keep their entities. With several CCUs a
+  repair issue explains what to do
 - Fix the same blocking call warning for `feature_catalog.json`, when the feature overview was opened or diagnostics were
   downloaded
 
