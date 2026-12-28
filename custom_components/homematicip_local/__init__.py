@@ -32,7 +32,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PORT, EVENT_HOMEASSISTANT_STOP, __version__ as HA_VERSION_STR
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.entity_registry import async_migrate_entries
 from homeassistant.util.hass_dict import HassKey
 
@@ -74,6 +74,7 @@ from .control_unit import ControlConfig, ControlUnit, get_storage_directory
 from .device_icon import ICON_VIEW_REGISTERED_KEY, DeviceIconView
 from .entity_adds import async_cancel_entity_adds, async_create_entity_adds
 from .loom_editor import async_register_loom_editor_view
+from .loom_serial import async_follow_loom_serial, loom_central_issue_id
 from .panel import async_register_cards, async_register_panel, async_unregister_cards, async_unregister_panel
 from .services import async_get_loaded_config_entries, async_setup_services, async_unload_services
 from .support import (
@@ -364,6 +365,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
     # Register on HA stop event to gracefully shutdown Homematic(IP) Local connection
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, control.stop_central)
     entry.async_on_unload(entry.add_update_listener(update_listener))
+    # After the update listener: it reloads the entry when the check takes over a new serial.
+    async_follow_loom_serial(hass=hass, entry=entry)
     # Home Assistant rebuilds its backup agents the moment it is notified, and
     # async_get_backup_agents only sees a loaded entry. Inside this function the
     # entry is still in setup, so the notification follows the entry's state.
@@ -393,6 +396,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -
 
 async def async_remove_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -> None:
     """Handle removal of an entry."""
+    ir.async_delete_issue(hass=hass, domain=DOMAIN, issue_id=loom_central_issue_id(entry_id=entry.entry_id))
     cleanup_files(central_name=entry.data[CONF_INSTANCE_NAME], storage_directory=get_storage_directory(hass=hass))
 
 
