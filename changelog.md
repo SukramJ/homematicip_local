@@ -19,8 +19,11 @@
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.13](https://github.com/SukramJ/aiohomematic/compare/2026.12.12...2026.12.13)
+#### Bump aiohomematic to [2026.12.14](https://github.com/SukramJ/aiohomematic/compare/2026.12.12...2026.12.14)
 
+- **Fix: the thermostat of a HmIP-eTRV-2 I9F is the main entity of its device, also if the channel names on the CCU
+  lack the "I9F".** Its entities repeated model and address in their names. Entity IDs do not change. Names you set in
+  Home Assistant stay as they are ([#1500](https://github.com/SukramJ/homematicip_local/issues/1500))
 - **Fix: MAX! thermostats on Homegear have their climate entity again.** Since 2.14.0, `BC-RT-TRX-CyG`, `BC-RT-TRX-CyN`
   and `BC-TC-C-WM` and their variants only showed single number and select entities
   ([#1495](https://github.com/SukramJ/homematicip_local/issues/1495))
