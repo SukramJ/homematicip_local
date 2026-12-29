@@ -33,6 +33,8 @@ The panel is organized into three main tabs:
 | **Integration** | Monitor integration health, performance, and incidents |
 | **OpenCCU**     | Manage the CCU hardware, RF interfaces, and firmware   |
 
+An entry that connects through openccu-loom has **Device Firmware** instead of the OpenCCU tab; see [Device Firmware Tab](#firmware-files).
+
 ---
 
 ## Devices Tab {#devices}
@@ -463,6 +465,25 @@ Install mode puts the CCU into **pairing mode**, allowing new devices to join th
 
 !!! tip
 Only interfaces that are actually configured in the integration are shown. If you don't see an interface, check your integration configuration.
+
+---
+
+## Device Firmware Tab {#firmware-files}
+
+The firmware files the CCU stores and offers its devices, as on the **Device firmware** page of the CCU's WebUI. The tab is shown to administrators, for an entry through openccu-loom 0.127.0 or newer. An openccu-lite system manages the files on its own page, so the tab is missing there.
+
+| Action               | What it does                                                                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Upload file**      | Stores a `.tgz` file as eQ-3 publishes it. A file the CCU cannot use is refused with the reason.                                                      |
+| **Search at eQ-3**   | Lists newer firmware for your updatable devices. The daemon asks eQ-3's server only when you click; it sends the CCU's firmware version, and the device type of a file you fetch. |
+| **Fetch**            | Downloads a listed firmware from eQ-3 and stores it on the CCU.                                                                                       |
+| **Changelog**        | Shows the changelog of a stored file.                                                                                                                 |
+| **Delete**           | Removes a stored file from the CCU. Firmware already installed on devices stays.                                                                      |
+
+Storing a file does not update any device. The CCU transfers it to the devices first; see [Device Firmware Updates](../homeassistant_integration.md#device-firmware-updates).
+
+!!! note "An admin token is needed"
+    The daemon allows this only with an **admin** token. A token from pairing has operator rights; see [Signing in](../loom.md#signing-in).
 
 ---
 

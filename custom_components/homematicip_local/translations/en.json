@@ -1894,6 +1894,9 @@
   "exceptions": {
     "backup_not_supported": {
       "message": "{name} cannot create a backup: this system does not support backups."
+    },
+    "firmware_needs_newer_system": {
+      "message": "The file needs CCU firmware {min_system_version} or newer."
     }
   }
 }
