@@ -1,7 +1,7 @@
 blueprint:
   name: Homematic(IP) reactivate single device
   description: Reactivate a single device marked as not available.
-    v2026-04-14
+    v2026-12-29
   domain: automation
   homeassistant:
     min_version: "2026.3.0"
@@ -24,7 +24,6 @@ blueprint:
           unit_of_measurement: seconds
 
 mode: restart
-max_exceeded: silent
 
 trigger:
   - platform: event
