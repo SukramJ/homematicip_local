@@ -291,6 +291,14 @@ class TestBlueprintSchemaValidation:
         assert bp.name
         assert bp.domain == "automation"
 
+    @pytest.mark.parametrize("path", _ALL_BLUEPRINT_FILES, ids=_bp_id)
+    def test_blueprint_max_exceeded_has_an_effect(self, *, path: Path) -> None:
+        """`mode: restart` never turns a run away, so `max_exceeded` does nothing there."""
+        data = load_blueprint(path=path).data
+        assert not (data.get("mode") == "restart" and "max_exceeded" in data), (
+            f"{path.name}: 'max_exceeded' has no effect with 'mode: restart'"
+        )
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 2. Input validation – defaults, required inputs, missing inputs

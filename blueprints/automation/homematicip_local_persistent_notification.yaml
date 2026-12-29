@@ -1,14 +1,13 @@
 blueprint:
   name: Homematic(IP) Local Persistent notification
   description: Display persistent notification if device is not available.
-    v2026-04-14
+    v2026-12-29
   domain: automation
   homeassistant:
     min_version: "2026.3.0"
   source_url: https://github.com/sukramj/homematicip_local/blob/main/blueprints/automation/homematicip_local_persistent_notification.yaml
 
 mode: restart
-max_exceeded: silent
 
 trigger:
   - platform: event

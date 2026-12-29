@@ -20,6 +20,9 @@
   repair issue explains what to do
 - Fix the same blocking call warning for `feature_catalog.json`, when the feature overview was opened or diagnostics were
   downloaded
+- Remove a setting without effect (`max_exceeded` with `mode: restart`) from the "Persistent notification", "Show device
+  error" and "Reactivate single device" blueprints. Spook reported it as a repair issue. The automations work as before;
+  re-import the blueprint to clear the message
 
 ### Dependencies
 
