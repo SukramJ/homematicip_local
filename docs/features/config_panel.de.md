@@ -39,6 +39,8 @@ Das Panel ist in drei Hauptregisterkarten unterteilt:
 | **Integration** | Zustand, Leistung und Vorkommnisse der Integration überwachen |
 | **OpenCCU**     | CCU-Hardware, Funkschnittstellen und Firmware verwalten       |
 
+Ein Eintrag, der über openccu-loom verbunden ist, hat statt der Registerkarte OpenCCU die Registerkarte **Geräte-Firmware**; siehe [Registerkarte Geräte-Firmware](#firmware-files).
+
 ---
 
 ## Registerkarte Geräte {#devices}
@@ -469,6 +471,25 @@ Der Anlernmodus versetzt die CCU in den **Kopplungsmodus**, damit neue Geräte d
 
 !!! tip
 Es werden nur Schnittstellen angezeigt, die tatsächlich in der Integration konfiguriert sind. Falls eine Schnittstelle nicht sichtbar ist, die Integrationskonfiguration prüfen.
+
+---
+
+## Registerkarte Geräte-Firmware {#firmware-files}
+
+Die Firmware-Dateien, die auf der CCU liegen und die sie ihren Geräten anbietet, wie auf der Seite **Geräte-Firmware** der CCU-WebUI. Die Registerkarte sehen Administratoren, bei einem Eintrag über openccu-loom 0.127.0 oder neuer. Ein openccu-lite-System verwaltet die Dateien auf seiner eigenen Seite, dort fehlt die Registerkarte.
+
+| Aktion                 | Wirkung                                                                                                                                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Datei hochladen**    | Legt eine `.tgz`-Datei ab, wie eQ-3 sie veröffentlicht. Eine Datei, die die CCU nicht verwenden kann, wird mit Angabe des Grundes abgelehnt.                                                                |
+| **Bei eQ-3 suchen**    | Listet neuere Firmware für die aktualisierbaren Geräte auf. Der Daemon fragt den Server von eQ-3 nur auf Klick; er übermittelt die Firmware-Version der CCU und beim Abruf einer Datei den Gerätetyp.       |
+| **Abrufen**            | Lädt eine gefundene Firmware von eQ-3 und legt sie auf der CCU ab.                                                                                                                                          |
+| **Änderungen**         | Zeigt das Änderungsprotokoll einer abgelegten Datei.                                                                                                                                                        |
+| **Löschen**            | Entfernt eine abgelegte Datei von der CCU. Auf Geräten bereits installierte Firmware bleibt.                                                                                                                |
+
+Das Ablegen einer Datei aktualisiert kein Gerät. Die CCU überträgt sie erst an die Geräte; siehe [Geräte-Firmware-Updates](../homeassistant_integration.md#device-firmware-updates).
+
+!!! note "Ein Admin-Token ist nötig"
+    Der Daemon erlaubt das nur mit einem **Admin**-Token. Ein Token aus der Kopplung hat Operator-Rechte; siehe [Anmelden](../loom.md#anmelden).
 
 ---
 

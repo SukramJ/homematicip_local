@@ -669,6 +669,9 @@
     "exceptions": {
         "backup_not_supported": {
             "message": "{name} kann kein Backup erstellen: Dieses System unterstützt keine Backups."
+        }, 
+        "firmware_needs_newer_system": {
+            "message": "Die Datei braucht die CCU-Firmware {min_system_version} oder neuer."
         }
     }, 
     "issues": {

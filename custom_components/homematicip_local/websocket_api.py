@@ -42,6 +42,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from .const import BACKEND_LOOM, CONF_BACKEND, DOMAIN
+from .firmware_files import async_register_firmware_file_commands, supports_firmware_files
 from .loom_editor import ws_loom_editor_manifest, ws_loom_editor_request, ws_loom_editor_subscribe
 from .permissions import (
     ALL_SCOPES,
@@ -159,6 +160,8 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     async_register_command(hass, ws_refresh_firmware_data)
     # Firmware update trigger
     async_register_command(hass, ws_update_firmware)
+    # Device firmware files stored on the CCU
+    async_register_firmware_file_commands(hass)
     # Link profile testing
     async_register_command(hass, ws_test_link_profile)
     # User permissions
@@ -2549,8 +2552,10 @@ async def ws_get_user_permissions(
         scopes = list(entry.options.get(CONF_NON_ADMIN_PERMISSIONS, []))
 
     backend: str | None = None
+    firmware_files = False
     if (control := _get_control_unit(hass, entry_id=msg["entry_id"])) is not None:
         backend = control.central.model
+        firmware_files = supports_firmware_files(control=control)
 
     connection.send_result(
         msg["id"],
@@ -2558,5 +2563,6 @@ async def ws_get_user_permissions(
             "is_admin": user.is_admin,
             "permissions": scopes,
             "backend": backend,
+            "firmware_files": firmware_files,
         },
     )

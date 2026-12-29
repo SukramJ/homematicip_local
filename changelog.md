@@ -18,6 +18,9 @@
   ([#1506](https://github.com/SukramJ/homematicip_local/issues/1506)). If openccu-loom has exactly one CCU, the entry now
   takes over its new serial number by itself, and system variables and programs keep their entities. With several CCUs a
   repair issue explains what to do
+- Add the tab "Device Firmware" to the configuration panel for entries through openccu-loom 0.127.0 or newer. It lists the
+  firmware files stored on the CCU, uploads and deletes them, shows their changelogs, and searches eQ-3 for newer firmware
+  and stores it on the CCU. An admin token is needed
 - Fix the same blocking call warning for `feature_catalog.json`, when the feature overview was opened or diagnostics were
   downloaded
 - Remove a setting without effect (`max_exceeded` with `mode: restart`) from the "Persistent notification", "Show device
@@ -35,9 +38,9 @@
   and `BC-TC-C-WM` and their variants only showed single number and select entities
   ([#1495](https://github.com/SukramJ/homematicip_local/issues/1495))
 
-#### Bump openccu-loom-client to [2026.12.16](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.13...2026.12.16)
+#### Bump openccu-loom-client to [2026.12.17](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.13...2026.12.17)
 
-- For the openccu-loom backend (Beta) only: wire bindings for openccu-loom 0.124.0 (API 21.19.0)
+- For the openccu-loom backend (Beta) only: wire bindings for openccu-loom 0.127.0 (API 21.21.0)
 - For the openccu-loom backend (Beta) only: after a restart of openccu-loom, entities show the current value. A value that
   changed during the restart stayed at its old state in Home Assistant until the next change
 
