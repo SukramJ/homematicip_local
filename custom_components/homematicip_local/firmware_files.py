@@ -29,6 +29,7 @@ from homeassistant.components.websocket_api.decorators import async_response, we
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
+from .firmware_notice import async_check_new_firmware
 from .permissions import SCOPE_SYSTEM_ADMIN, require_scope
 from .support import LOOM_ADMIN_ROLE_HINT, loom_forbidden_error
 
@@ -79,7 +80,7 @@ def _firmware_command(
     async def wrapper(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
         entry = hass.config_entries.async_get_entry(msg["entry_id"])
         control: ControlUnit | None = getattr(entry, "runtime_data", None)
-        if control is None:
+        if entry is None or control is None:
             connection.send_error(msg["id"], "not_found", "Config entry not found")
             return
         if (device_firmware := _device_firmware(control=control)) is None:
@@ -105,6 +106,9 @@ def _firmware_command(
             )
         else:
             connection.send_result(msg["id"], result)
+            if "refresh_failed" in result:
+                # The files changed: a stored one is no longer new.
+                await async_check_new_firmware(hass=hass, entry=entry)
 
     return wrapper
 

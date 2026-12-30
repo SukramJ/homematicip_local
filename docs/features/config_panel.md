@@ -482,6 +482,8 @@ The firmware files the CCU stores and offers its devices, as on the **Device fir
 
 Storing a file does not update any device. The CCU transfers it to the devices first; see [Device Firmware Updates](../homeassistant_integration.md#device-firmware-updates).
 
+With the daily search switched on in openccu-loom (Firmware page, **Search at eQ-3 once a day**, off by default), Home Assistant shows newer firmware as a repair issue. The issue disappears when the firmware is stored on the CCU. It needs an openccu-loom newer than 0.127.0 and no admin token.
+
 !!! note "An admin token is needed"
     The daemon allows this only with an **admin** token. A token from pairing has operator rights; see [Signing in](../loom.md#signing-in).
 

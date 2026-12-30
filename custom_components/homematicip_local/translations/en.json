@@ -735,6 +735,10 @@
       "description": "The entry **{instance_name}** belongs to the CCU with the serial `{serial}`. openccu-loom has no CCU with this serial. This happens when a CCU was removed in openccu-loom and added again.\n\nopenccu-loom currently has:\n{centrals}\n\nEntities keep working, but the device configuration cannot be opened. Home Assistant cannot tell which CCU is the right one, or another entry already uses it.\n\nTo fix this, do one of the following:\n- In openccu-loom, open the settings of the right CCU, enter `{serial}` as \"Key anchor (serial)\", then reload this entry.\n- If another entry already uses this CCU, delete the entry you no longer need.",
       "title": "openccu-loom no longer knows the CCU of {instance_name}"
     },
+    "new_device_firmware": {
+      "description": "eQ-3 has newer firmware for devices of **{instance_name}**:\n\n{firmware}\n\nNothing was downloaded. To store it on the CCU, open the Homematic device configuration, select the tab **Device Firmware** and search at eQ-3. The CCU then transfers it to the devices.\n\nTo stop these messages, switch off the daily search on the Firmware page of openccu-loom.",
+      "title": "New device firmware for {instance_name}"
+    },
     "paramset_inconsistency": {
       "description": "{device_count} device(s) have parameters in the schema that are not present in the actual MASTER paramset. This indicates stale device files in the HmIPServer (crRFD) after a firmware update.\n\n**Affected devices:** {device_addresses}\n\n**Missing parameters ({parameter_count}):** {missing_parameters}\n\n**Resolution:** Perform a factory reset on the affected device(s) via the CCU WebUI. This will force the HmIPServer to refresh its device data.",
       "title": "Device paramset inconsistency detected on {interface_id}"

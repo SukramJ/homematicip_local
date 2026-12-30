@@ -488,6 +488,8 @@ Die Firmware-Dateien, die auf der CCU liegen und die sie ihren Geräten anbietet
 
 Das Ablegen einer Datei aktualisiert kein Gerät. Die CCU überträgt sie erst an die Geräte; siehe [Geräte-Firmware-Updates](../homeassistant_integration.md#device-firmware-updates).
 
+Ist in openccu-loom die tägliche Suche eingeschaltet (Firmware-Seite, **Einmal täglich bei eQ-3 suchen**, standardmäßig aus), zeigt Home Assistant neuere Firmware als Eintrag unter „Reparaturen“. Er verschwindet, sobald die Firmware auf der CCU liegt. Nötig ist ein openccu-loom neuer als 0.127.0, aber kein Admin-Token.
+
 !!! note "Ein Admin-Token ist nötig"
     Der Daemon erlaubt das nur mit einem **Admin**-Token. Ein Token aus der Kopplung hat Operator-Rechte; siehe [Anmelden](../loom.md#anmelden).
 
