@@ -850,7 +850,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             vol.Optional(ATTR_ALIGNMENT): cv.string,
             vol.Optional(ATTR_DISPLAY_ID): vol.All(vol.Coerce(int), vol.Range(min=1, max=5)),
             vol.Optional(ATTR_SOUND): cv.string,
-            vol.Optional(ATTR_REPEAT): vol.All(vol.Coerce(int), vol.Range(min=0, max=15)),
+            vol.Optional(ATTR_REPEAT): vol.All(vol.Coerce(int), vol.Range(min=0, max=14)),
         },
         func="async_send_text_display",
     )

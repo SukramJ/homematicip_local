@@ -1,3 +1,16 @@
+# Version [2.15.1](https://github.com/SukramJ/homematicip_local/compare/2.15.0...2.15.1) (unreleased)
+
+## What's Changed
+
+### Integration
+
+- Fix the setup ending in "Error" (`KeyError: 'instance_name'` in the log) when a CCU is switched to openccu-loom and a
+  discovered card of the same CCU was ignored before
+  ([#1515](https://github.com/SukramJ/homematicip_local/issues/1515)). In the other direction, an ignored card no longer
+  leads to "already configured"
+- `homematicip_local.send_text_display` offers at most 14 sound repetitions. The HmIP-WRCD has no 15th, the value was
+  always refused
+
 # Version [2.15.0](https://github.com/SukramJ/homematicip_local/compare/2.14.0...2.15.0) (unreleased)
 
 ## What's Changed

@@ -2397,6 +2397,22 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             if flow["context"].get("unique_id") == daemon_unique_id:
                 self.hass.config_entries.flow.async_abort(flow["flow_id"])
 
+    @callback
+    def _async_configured_entry(self, *, serial: str | None) -> ConfigEntry | None:
+        """
+        Return the entry that is set up for the CCU serial.
+
+        A discovery the user ignored is stored as an entry with the same
+        unique_id and without data. It is no setup of the CCU, and
+        async_set_unique_id would return it, even beside the real entry.
+        """
+        if serial is None:
+            return None
+        return next(
+            (entry for entry in self._async_current_entries(include_ignore=False) if entry.unique_id == serial),
+            None,
+        )
+
     async def _async_create_loom_entry(self, ccu: dict[str, Any]) -> ConfigFlowResult:
         """Create the config entry for the chosen CCU on a discovered daemon.
 
@@ -2414,17 +2430,14 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         # the live serial, as the direct-CCU setup and SSDP discovery key theirs.
         serial = ccu["serial"]
         anchor = ccu.get("key_serial")
-        if (
-            anchor
-            and anchor != serial
-            and self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, anchor) is not None
-        ):
+        if anchor and anchor != serial and self._async_configured_entry(serial=anchor) is not None:
             serial = anchor
         # A concurrent CCU discovery (e.g. SSDP) may hold an in-progress flow
         # with this serial; we have already committed to the loom backend here,
         # so do not abort our own flow. Finishing the flow below auto-aborts
         # the now-redundant discovery card.
-        existing_entry = await self.async_set_unique_id(serial, raise_on_progress=False)
+        await self.async_set_unique_id(serial, raise_on_progress=False)
+        existing_entry = self._async_configured_entry(serial=serial)
         # The daemon's discovery card is stale in every outcome below.
         self._async_abort_daemon_discovery_flows()
         instance_name = self._loom_instance_name or ccu["name"]
@@ -2869,7 +2882,8 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             if system_information is not None:
                 serial = system_information.serial
-                existing_entry = await self.async_set_unique_id(serial)
+                await self.async_set_unique_id(serial)
+                existing_entry = self._async_configured_entry(serial=serial)
                 if existing_entry is not None:
                     if existing_entry.data.get(CONF_BACKEND, BACKEND_CCU) != BACKEND_LOOM:
                         return self.async_abort(

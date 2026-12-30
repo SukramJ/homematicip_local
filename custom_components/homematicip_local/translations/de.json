@@ -1654,7 +1654,7 @@
                     "name": "Symbol"
                 }, 
                 "repeat": {
-                    "description": "Anzahl der Soundwiederholungen (0-15)", 
+                    "description": "Anzahl der Soundwiederholungen (0-14)", 
                     "name": "Wiederholungen"
                 }, 
                 "sound": {

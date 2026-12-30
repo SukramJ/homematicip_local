@@ -1031,7 +1031,7 @@ send_text_display:
       selector:
         number:
           min: 0
-          max: 15
+          max: 14
 
 clear_text_display:
   target:

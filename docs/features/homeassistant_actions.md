@@ -477,7 +477,7 @@ Send text to a notify entity (text display devices like HmIP-WRCD).
 | `alignment`        | No       | Text alignment: `left`, `center`, `right`                                                                                                          |
 | `display_id`       | No       | Display ID (1-5) for multi-display devices                                                                                                         |
 | `sound`            | No       | Sound: `disarmed`, `externally_armed`, `internally_armed`, `delayed_externally_armed`, `delayed_internally_armed`, `event`, `error`, `low_battery` |
-| `repeat`           | No       | Repeat count (0-15)                                                                                                                                |
+| `repeat`           | No       | Repeat count (0-14)                                                                                                                                |
 
 **Available icons:**
 

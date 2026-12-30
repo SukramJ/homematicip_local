@@ -292,6 +292,27 @@ class TestAsyncUnloadServices:
         assert len(removed) == len(list(hm_services.HmipLocalServices))
 
 
+class TestSendTextDisplayRepeatRange:
+    """send_text_display accepts the repetitions the device value list offers."""
+
+    def test_action_form_offers_no_fifteenth_repetition(self) -> None:
+        """The services.yaml selector ends at the last value of the device."""
+        services_yaml = yaml.safe_load(
+            (pathlib.Path(hm_services.__file__).parent / "services.yaml").read_text(encoding="utf-8")
+        )
+        number = services_yaml["send_text_display"]["fields"]["repeat"]["selector"]["number"]
+        assert (number["min"], number["max"]) == (0, 14)
+
+    @pytest.mark.asyncio
+    async def test_schema_ends_at_fourteen(self, hass: HomeAssistant, monkeypatch) -> None:
+        """14 passes the schema, 15 is refused before it reaches the device."""
+        schemas = await TestSoundServiceRepetitionsRange._entity_schemas(hass, monkeypatch)
+        schema = vol.Schema(schemas[str(hm_services.HmipLocalServices.SEND_TEXT_DISPLAY)])
+        assert schema({"text": "x", "repeat": 14})["repeat"] == 14
+        with pytest.raises(vol.Invalid):
+            schema({"text": "x", "repeat": 15})
+
+
 class TestSoundServiceRepetitionsRange:
     """play_sound and set_sound_led accept the repetitions the device value list offers."""
 
