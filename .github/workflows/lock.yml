@@ -16,7 +16,7 @@ jobs:
       - uses: dessant/lock-threads@89ae32b08ed1a541efecbab17912962a5e38981c
         with:
           github-token: ${{ github.token }}
-          issue-inactive-days: "0.1"
+          issue-inactive-days: "3"
           issue-lock-reason: ""
           pr-inactive-days: "0.1"
           pr-lock-reason: ""
