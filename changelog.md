@@ -21,6 +21,8 @@
 - Add the tab "Device Firmware" to the configuration panel for entries through openccu-loom 0.127.0 or newer. It lists the
   firmware files stored on the CCU, uploads and deletes them, shows their changelogs, and searches eQ-3 for newer firmware
   and stores it on the CCU. An admin token is needed
+- Add a repair issue that names newer device firmware at eQ-3. It appears when the daily search is switched on in
+  openccu-loom (newer than 0.127.0; off by default) and disappears when the firmware is stored on the CCU
 - Fix the same blocking call warning for `feature_catalog.json`, when the feature overview was opened or diagnostics were
   downloaded
 - Remove a setting without effect (`max_exceeded` with `mode: restart`) from the "Persistent notification", "Show device
@@ -38,7 +40,7 @@
   and `BC-TC-C-WM` and their variants only showed single number and select entities
   ([#1495](https://github.com/SukramJ/homematicip_local/issues/1495))
 
-#### Bump openccu-loom-client to [2026.12.17](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.13...2026.12.17)
+#### Bump openccu-loom-client to [2026.12.18](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.13...2026.12.18)
 
 - For the openccu-loom backend (Beta) only: wire bindings for openccu-loom 0.127.0 (API 21.21.0)
 - For the openccu-loom backend (Beta) only: after a restart of openccu-loom, entities show the current value. A value that

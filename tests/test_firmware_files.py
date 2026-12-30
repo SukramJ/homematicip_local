@@ -65,6 +65,7 @@ async def device_firmware(hass: HomeAssistant) -> Mock:
         delete_file=AsyncMock(return_value=CHANGE),
         get_offers=AsyncMock(return_value=(SimpleNamespace(**OFFER),)),
         download_offer=AsyncMock(return_value=CHANGE),
+        get_new_firmware=AsyncMock(return_value=()),
     )
     entry.runtime_data = SimpleNamespace(central=SimpleNamespace(model="openccu-loom", device_firmware=firmware))
     return firmware

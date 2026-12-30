@@ -867,6 +867,10 @@
             "description": "Der Eintrag **{instance_name}** gehört zur CCU mit der Seriennummer `{serial}`. In openccu-loom gibt es keine CCU mit dieser Seriennummer. Das passiert, wenn eine CCU in openccu-loom entfernt und neu hinzugefügt wurde.\n\nIn openccu-loom sind derzeit eingerichtet:\n{centrals}\n\nDie Entitäten funktionieren weiter, aber die Gerätekonfiguration lässt sich nicht öffnen. Home Assistant kann nicht erkennen, welche CCU die richtige ist, oder ein anderer Eintrag verwendet sie bereits.\n\nSo lässt es sich beheben:\n- In openccu-loom die Einstellungen der richtigen CCU öffnen, `{serial}` als „Schlüsselanker (Seriennummer)“ eintragen und diesen Eintrag neu laden.\n- Falls ein anderer Eintrag diese CCU bereits verwendet, den nicht mehr benötigten Eintrag löschen.", 
             "title": "openccu-loom kennt die CCU von {instance_name} nicht mehr"
         }, 
+        "new_device_firmware": {
+            "description": "eQ-3 hat neuere Firmware für Geräte von **{instance_name}**:\n\n{firmware}\n\nEs wurde nichts heruntergeladen. Um sie auf der CCU abzulegen, öffne die Homematic-Gerätekonfiguration, wähle den Tab **Geräte-Firmware** und suche bei eQ-3. Die CCU überträgt sie danach an die Geräte.\n\nWenn du diese Meldungen nicht willst, schalte die tägliche Suche auf der Firmware-Seite von openccu-loom aus.", 
+            "title": "Neue Gerätefirmware für {instance_name}"
+        }, 
         "paramset_inconsistency": {
             "description": "{device_count} Gerät(e) haben Parameter im Schema, die nicht im tatsächlichen MASTER-Paramset vorhanden sind. Dies deutet auf veraltete Gerätedateien im HmIPServer (crRFD) nach einem Firmware-Update hin.\n\n**Betroffene Geräte:** {device_addresses}\n\n**Fehlende Parameter ({parameter_count}):** {missing_parameters}\n\n**Lösung:** Führe einen Werksreset auf dem/den betroffenen Gerät(en) über die CCU-WebUI durch. Dadurch wird der HmIPServer gezwungen, seine Gerätedaten zu aktualisieren.", 
             "title": "Inkonsistenz bei Geräte-Paramsets erkannt auf {interface_id}"
