@@ -11,6 +11,13 @@
 - `homematicip_local.send_text_display` offers at most 14 sound repetitions. The HmIP-WRCD has no 15th, the value was
   always refused
 
+### Dependencies
+
+#### Bump aiohomematic to [2026.12.15](https://github.com/SukramJ/aiohomematic/compare/2026.12.14...2026.12.15)
+
+- **Fix: CUxD blinds have their cover entity again.** Since 2.14.0, a CUxD blind that is set up as `HM-LC-Bl1-FM` only
+  showed single number entities ([#1517](https://github.com/SukramJ/homematicip_local/issues/1517))
+
 # Version [2.15.0](https://github.com/SukramJ/homematicip_local/compare/2.14.0...2.15.0) (unreleased)
 
 ## What's Changed
