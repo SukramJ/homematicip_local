@@ -18,6 +18,23 @@
 - **Fix: CUxD blinds have their cover entity again.** Since 2.14.0, a CUxD blind that is set up as `HM-LC-Bl1-FM` only
   showed single number entities ([#1517](https://github.com/SukramJ/homematicip_local/issues/1517))
 
+#### Bump openccu-loom-client to [2026.12.19](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.18...2026.12.19)
+
+For the openccu-loom backend (Beta) only:
+
+- **Fix: the slats of a blind can be moved again**
+  ([#1513](https://github.com/SukramJ/homematicip_local/issues/1513)). With openccu-loom 0.129.0, a HmIP blind actuator
+  that is set to roller shutter on the CCU is no longer shown with slats
+- **Fix: text with a sound reaches an HmIP-WRCD again**
+  ([#1514](https://github.com/SukramJ/homematicip_local/issues/1514)). It ended in `Unknown operation`
+- **Fix: a long key press no longer raises an error.** Remotes such as the HM-PB-6-WM55 caused
+  `Invalid event type press_long_release`
+- **Fix: the position of a garage door can be set**, and the ventilation position is shown as 10 instead of 50
+- **The door mode of a garage door is a select** (closed, open, ventilation). It replaces the sensor "door mode", which
+  never had a value
+- **No error when a newer command overtakes an older one**, for example while a dimmer is moved quickly with
+  openccu-loom 0.129.0 or newer
+
 # Version [2.15.0](https://github.com/SukramJ/homematicip_local/compare/2.14.0...2.15.0) (unreleased)
 
 ## What's Changed
