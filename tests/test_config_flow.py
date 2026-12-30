@@ -3843,6 +3843,49 @@ class TestLoomZeroconfDiscovery:
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert not [f for f in hass.config_entries.flow.async_progress() if f["flow_id"] == card["flow_id"]]
 
+    async def test_ignored_card_alone_is_replaced_by_the_loom_entry(self, hass: HomeAssistant) -> None:
+        """With nothing but an ignored discovery of the CCU, the setup creates the entry (#1515)."""
+        ignored = MockConfigEntry(domain=HMIP_DOMAIN, source=config_entries.SOURCE_IGNORE, unique_id="ABC123", data={})
+        ignored.add_to_hass(hass)
+        ccus = [{"name": "Home", "serial": "ABC123", "host": "ccu.local", "model": "CCU3", "available": True}]
+        with (
+            patch(_LOOM_LIST, return_value=ccus),
+            patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
+        ):
+            init = await self._init_zeroconf(hass, _loom_zeroconf_info())
+            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            await hass.async_block_till_done()
+        assert result["type"] == FlowResultType.CREATE_ENTRY
+        entries = hass.config_entries.async_entries(HMIP_DOMAIN)
+        assert [entry.unique_id for entry in entries] == ["ABC123"]
+        assert entries[0].entry_id != ignored.entry_id
+
+    async def test_ignored_card_beside_the_ccu_entry_does_not_stop_the_switch(self, hass: HomeAssistant) -> None:
+        """An ignored discovery of the same CCU is not taken for the entry to switch (#1515)."""
+        MockConfigEntry(
+            domain=HMIP_DOMAIN, source=config_entries.SOURCE_IGNORE, unique_id="ABC123", data={}
+        ).add_to_hass(hass)
+        existing = MockConfigEntry(
+            domain=HMIP_DOMAIN,
+            unique_id="ABC123",
+            title=const.INSTANCE_NAME,
+            version=DomainConfigFlow.VERSION,
+            data={CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "ccu.local"},
+        )
+        existing.add_to_hass(hass)
+        ccus = [{"name": "Home", "serial": "ABC123", "host": "ccu.local", "model": "CCU3", "available": True}]
+        with (
+            patch(_LOOM_LIST, return_value=ccus),
+            patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
+        ):
+            init = await self._init_zeroconf(hass, _loom_zeroconf_info())
+            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            await hass.async_block_till_done()
+        assert result["type"] == FlowResultType.ABORT
+        assert result["reason"] == "backend_switched"
+        assert existing.data[CONF_BACKEND] == BACKEND_LOOM
+        assert existing.data[CONF_INSTANCE_NAME] == const.INSTANCE_NAME
+
     async def test_ignored_daemon_card_is_not_offered_again(self, hass: HomeAssistant) -> None:
         """A daemon card the user ignored stays ignored on the next announcement."""
         MockConfigEntry(
@@ -4047,6 +4090,35 @@ class TestBackendSwitchToCcu:
         assert result3["type"] == FlowResultType.ABORT
         assert result3["reason"] == "already_configured"
         assert result3["description_placeholders"] == {"serial": const.SERIAL}
+
+    async def test_ignored_card_alone_is_replaced_by_the_ccu_entry(self, hass: HomeAssistant) -> None:
+        """An ignored discovery of the CCU is not reported as already configured."""
+        ignored = MockConfigEntry(
+            domain=HMIP_DOMAIN, source=config_entries.SOURCE_IGNORE, unique_id=const.SERIAL, data={}
+        )
+        ignored.add_to_hass(hass)
+        result3 = await self._run_central_flow(hass)
+        assert result3["type"] == FlowResultType.CREATE_ENTRY
+        entries = hass.config_entries.async_entries(HMIP_DOMAIN)
+        assert [entry.unique_id for entry in entries] == [const.SERIAL]
+        assert entries[0].entry_id != ignored.entry_id
+
+    async def test_ignored_card_beside_the_loom_entry_does_not_stop_the_switch(self, hass: HomeAssistant) -> None:
+        """An ignored discovery of the same CCU does not hide the loom entry to switch back."""
+        MockConfigEntry(
+            domain=HMIP_DOMAIN, source=config_entries.SOURCE_IGNORE, unique_id=const.SERIAL, data={}
+        ).add_to_hass(hass)
+        existing = MockConfigEntry(
+            domain=HMIP_DOMAIN,
+            unique_id=const.SERIAL,
+            title=const.INSTANCE_NAME,
+            version=DomainConfigFlow.VERSION,
+            data={CONF_BACKEND: BACKEND_LOOM, CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "daemon.local"},
+        )
+        existing.add_to_hass(hass)
+        result3 = await self._run_central_flow(hass)
+        assert result3["reason"] == "backend_switched"
+        assert existing.data[CONF_BACKEND] == BACKEND_CCU
 
     async def test_loom_entry_switched_to_ccu_in_place(self, hass: HomeAssistant) -> None:
         existing = MockConfigEntry(
@@ -5860,6 +5932,23 @@ class TestMoveToNewHardware:
         # Device keys carry no central slot and stay as they are.
         assert registry.async_get(device.entity_id).unique_id == f"{HMIP_DOMAIN}_0008dd8997b338_1_state"
         reload.assert_called_once_with(entry.entry_id)
+
+    async def test_ignored_card_on_the_anchor_leaves_the_entry_on_the_live_serial(self, hass: HomeAssistant) -> None:
+        """An ignored discovery holding the anchor is not taken for the entry of the system before the move."""
+        MockConfigEntry(
+            domain=HMIP_DOMAIN, source=config_entries.SOURCE_IGNORE, unique_id=_OLD_SERIAL, data={}
+        ).add_to_hass(hass)
+        entry = self._ccu_entry(hass, unique_id=_NEW_SERIAL)
+        ccus = [
+            {"name": "Home", "serial": _NEW_SERIAL, "key_serial": _OLD_SERIAL, "host": "ccu.local", "available": True}
+        ]
+        with patch(_LOOM_LIST, return_value=ccus), patch.object(hass.config_entries, "async_schedule_reload"):
+            init = await hass.config_entries.flow.async_init(
+                HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
+            )
+            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+        assert result["reason"] == "backend_switched"
+        assert entry.data[CONF_BACKEND] == BACKEND_LOOM
 
     async def test_loom_central_with_the_entry_on_its_live_serial_switches_in_place(self, hass: HomeAssistant) -> None:
         """An entry already moved to the live serial (reconfigure) is found when the daemon still reports the old anchor."""

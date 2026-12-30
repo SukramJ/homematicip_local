@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/homeassistant_actions.md
-translation_date: 2026-12-24
-translation_source_hash: 816da9cde4f5
+translation_date: 2026-12-30
+translation_source_hash: 838911c3fed7
 ---
 
 # Actions-Referenz
@@ -483,7 +483,7 @@ Text an eine Notify-Entity senden (Textanzeigegeräte wie HmIP-WRCD).
 | `alignment`        | Nein         | Textausrichtung: `left`, `center`, `right`                                                                                                         |
 | `display_id`       | Nein         | Display-ID (1-5) für Geräte mit mehreren Anzeigen                                                                                                  |
 | `sound`            | Nein         | Sound: `disarmed`, `externally_armed`, `internally_armed`, `delayed_externally_armed`, `delayed_internally_armed`, `event`, `error`, `low_battery` |
-| `repeat`           | Nein         | Wiederholungsanzahl (0-15)                                                                                                                         |
+| `repeat`           | Nein         | Wiederholungsanzahl (0-14)                                                                                                                         |
 
 **Verfügbare Symbole:**
 

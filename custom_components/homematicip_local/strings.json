@@ -1654,7 +1654,7 @@
                     "name": "Icon"
                 }, 
                 "repeat": {
-                    "description": "Number of sound repetitions (0-15)", 
+                    "description": "Number of sound repetitions (0-14)", 
                     "name": "Repeat"
                 }, 
                 "sound": {
