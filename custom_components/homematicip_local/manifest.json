@@ -23,6 +23,6 @@
       "manufacturerURL": "https://openccu.de"
     }
   ],
-  "version": "2.14.1",
+  "version": "2.15.0",
   "zeroconf": ["_openccu-loom._tcp.local."]
 }

@@ -1,4 +1,4 @@
-# Version [2.14.1](https://github.com/SukramJ/homematicip_local/compare/2.14.0...2.14.1) (unreleased)
+# Version [2.15.0](https://github.com/SukramJ/homematicip_local/compare/2.14.0...2.15.0) (unreleased)
 
 ## What's Changed
 
