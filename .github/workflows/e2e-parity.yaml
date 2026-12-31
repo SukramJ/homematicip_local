@@ -82,12 +82,6 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Build backend binaries (godevccu-e2e + daemon)
-        run: |
-          cd openccu-loom
-          mkdir -p bin
-          go build -o bin/godevccu-e2e ./cmd/godevccu-e2e
-          go build -o bin/openccu-loom ./cmd/openccu-loom
       - name: Install Mosquitto broker
         run: |
           sudo apt-get update
@@ -109,6 +103,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements_test.txt
+      - name: Sign the editor component for this run
+        # The integration loads the editor only with a signature it knows. The
+        # key exists for this run only; go build embeds the signature.
+        run: |
+          key="$(python tests/e2e/sign_editor.py openccu-loom/internal/north/ui/spa_dist/component)"
+          echo "E2E_EDITOR_PUBLIC_KEY=$key" >> "$GITHUB_ENV"
+      - name: Build backend binaries (godevccu-e2e + daemon)
+        run: |
+          cd openccu-loom
+          mkdir -p bin
+          go build -o bin/godevccu-e2e ./cmd/godevccu-e2e
+          go build -o bin/openccu-loom ./cmd/openccu-loom
       - name: Run three-way parity suite
         env:
           GODEVCCU_E2E_BINARY: ${{ github.workspace }}/openccu-loom/bin/godevccu-e2e
@@ -168,12 +174,6 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Build backend binaries (godevccu-e2e + daemon)
-        run: |
-          cd openccu-loom
-          mkdir -p bin
-          go build -o bin/godevccu-e2e ./cmd/godevccu-e2e
-          go build -o bin/openccu-loom ./cmd/openccu-loom
       - name: Install Mosquitto broker
         run: |
           sudo apt-get update
@@ -202,6 +202,18 @@ jobs:
           # installation carries, pinned by the installed Home Assistant.
           pip install $(python tests/e2e_browser/ha_requirements.py)
           python -m playwright install --with-deps chromium
+      - name: Sign the editor component for this run
+        # The integration loads the editor only with a signature it knows. The
+        # key exists for this run only; go build embeds the signature.
+        run: |
+          key="$(python tests/e2e/sign_editor.py openccu-loom/internal/north/ui/spa_dist/component)"
+          echo "E2E_EDITOR_PUBLIC_KEY=$key" >> "$GITHUB_ENV"
+      - name: Build backend binaries (godevccu-e2e + daemon)
+        run: |
+          cd openccu-loom
+          mkdir -p bin
+          go build -o bin/godevccu-e2e ./cmd/godevccu-e2e
+          go build -o bin/openccu-loom ./cmd/openccu-loom
       - name: Run the browser leg
         env:
           GODEVCCU_E2E_BINARY: ${{ github.workspace }}/openccu-loom/bin/godevccu-e2e
