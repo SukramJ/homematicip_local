@@ -4,6 +4,19 @@ This page documents all custom actions provided by the Homematic(IP) Local for O
 
 ---
 
+## Who May Use the Actions {#permissions}
+
+Automations without a user and administrators can use every action. For any other user:
+
+- **An action on a device** needs the control permission for at least one entity of exactly this device. The `get_…` actions need the read permission. A device without entities is left to administrators
+- **The configuration of a device** (`MASTER` paramset) is read and written by administrators only
+- **Some values are reserved for administrators**, because they change who has access or how a device is paired: `ACCESS_AUTHORIZATION`, `PERMISSION_STATE`, `CODE_ID`, `CODE_COMMAND`, `INSTALL_MODE`, `ENTER_BOOTLOADER`, the `TEACH_IN_…` options of `LOCK_TARGET_LEVEL`, and a `COMBINED_PARAMETER` that contains one of them
+- **System actions and direct links** are for administrators only
+
+A script that a user starts runs with the permissions of this user. An automation runs without a user.
+
+---
+
 ## Device Value Operations
 
 ### homematicip_local.get_device_value
@@ -27,7 +40,7 @@ Too much writing to the device MASTER paramset could damage your device's storag
 | `value_type`        | No       | string  | Type: `boolean`, `int`, `double`, `string`, `dateTime.iso8601` |
 | `wait_for_callback` | No       |         | Seconds to wait for CCU confirmation                           |
 | `rx_mode`           | No       |         | `BURST` or `WAKEUP` (BidCos-RF only)                           |
-| `retry`             | No       | true    | Retry on transient failures (timeout, device unreachable)      |
+| `retry`             | No       |         | Retry on transient failures, see [Repetition](#repetition)     |
 
 **Example - Turn on a switch:**
 
@@ -66,6 +79,12 @@ data:
   retry: false
 ```
 
+#### Repetition {#repetition}
+
+After a transient failure (timeout, device unreachable) a command is sent again. A command that opens a lock or a door, or that presses a key, is sent only once: the first one may have arrived although the answer is missing. `retry: true` repeats these as well, `retry: false` repeats nothing.
+
+If a newer command replaces a command for a lock or a garage door before it was sent, the action reports an error.
+
 ---
 
 ## Paramset Operations
@@ -90,7 +109,7 @@ Too much writing to the device MASTER paramset could damage your device's storag
 | `paramset`          | Yes      |         | Dictionary of parameters and values                       |
 | `wait_for_callback` | No       |         | Seconds to wait for CCU confirmation                      |
 | `rx_mode`           | No       |         | `BURST` or `WAKEUP` (BidCos-RF only)                      |
-| `retry`             | No       | true    | Retry on transient failures (timeout, device unreachable) |
+| `retry`             | No       |         | Retry on transient failures, see [Repetition](#repetition) |
 
 **Example - Set week program:**
 
@@ -365,7 +384,7 @@ Get the value of a variable from your Homematic hub.
 
 ### homematicip_local.set_variable_value
 
-Set the value of a variable on your Homematic hub.
+Set the value of a variable on your Homematic hub. The action reports an error for a name that Home Assistant does not know as a system variable of this hub.
 
 **Value lists:** Accept 0-based position or the value as input.
 
@@ -465,7 +484,7 @@ Set on time for a valve entity. Must be followed by `valve.open`. Use 0 to reset
 
 ### homematicip_local.send_text_display
 
-Send text to a notify entity (text display devices like HmIP-WRCD).
+Send text to a notify entity (text display devices like HmIP-WRCD). The text can have up to 1000 characters.
 
 | Field              | Required | Description                                                                                                                                        |
 | ------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -537,7 +556,7 @@ The override stays in place: from then on the device is shown as available even 
 
 ### homematicip_local.confirm_all_delayed_devices
 
-Confirms all delayed devices (CCU inbox) at once and adds them to Home Assistant without custom names.
+Confirms all delayed devices (CCU inbox) at once and adds them to Home Assistant without custom names. With `entry_id` only the devices of this hub are confirmed.
 
 ---
 
@@ -559,7 +578,7 @@ Create and download a system backup from CCU.
 !!! note "OpenCCU only"
 This feature is only available for OpenCCU (formerly RaspberryMatic). Not supported on CCU2, CCU3, Debmatic, or piVCCU.
 
-Backup saved to: `{HA_storage}/homematicip_local/backup/`
+Backup saved to: `{HA_storage}/homematicip_local/backup/`. If a file with this name exists, the new one gets a number (`…_2.sbk`).
 
 **Returns:**
 

@@ -280,6 +280,8 @@ Each entry shows:
 Click an entry to expand the details and see each parameter's old and new value.
 
 !!! info "Storage"
+A text, such as a PIN code or a name, is shown as `***`: the history says that it was changed, not what it is. Texts of older entries are hidden as well.
+
 The history is stored via Home Assistant's storage system with a 500-entry limit per config entry. When the limit is reached, the oldest entries are removed automatically.
 
 The **Clear History** button permanently deletes all entries (with confirmation).
@@ -506,7 +508,7 @@ By default, only admin users can edit device schedules. You can allow non-admin 
 - Non-admin users can edit schedules through the Lovelace schedule cards
 - The backend enforces permissions — if a non-admin user tries to edit a schedule without this option enabled, the card shows an "insufficient permissions" error
 - All other operations (device configuration, direct links, system administration) remain admin-only
-- Read operations (viewing schedules, device parameters) are always available to all authenticated users
+- Viewing schedules, the status of the devices and the messages of the CCU is available to all authenticated users, so dashboard cards work for everybody. Device parameters, direct links, the change history and the system pages are for admin users
 
 !!! note
 The configuration panel itself remains admin-only. This setting only affects the schedule cards on dashboards.

@@ -1,12 +1,25 @@
 ---
 translation_source: docs/features/homeassistant_actions.md
-translation_date: 2026-12-30
-translation_source_hash: 838911c3fed7
+translation_date: 2026-12-31
+translation_source_hash: 6b8c2b50b0ba
 ---
 
 # Actions-Referenz
 
 Diese Seite dokumentiert alle benutzerdefinierten Actions, die von der Homematic(IP) Local for OpenCCU-Integration bereitgestellt werden.
+
+---
+
+## Wer die Actions verwenden darf {#permissions}
+
+Automationen ohne Benutzer und Administratoren können jede Action verwenden. Für alle anderen Benutzer gilt:
+
+- **Eine Action auf ein Gerät** braucht das Recht, mindestens eine Entität genau dieses Geräts zu steuern. Für die `get_…`-Actions genügt das Leserecht. Ein Gerät ohne Entitäten bleibt Administratoren vorbehalten
+- **Die Konfiguration eines Geräts** (Paramset `MASTER`) lesen und schreiben nur Administratoren
+- **Einige Werte sind Administratoren vorbehalten**, weil sie ändern, wer Zugang hat oder wie ein Gerät angelernt wird: `ACCESS_AUTHORIZATION`, `PERMISSION_STATE`, `CODE_ID`, `CODE_COMMAND`, `INSTALL_MODE`, `ENTER_BOOTLOADER`, die Optionen `TEACH_IN_…` von `LOCK_TARGET_LEVEL` und ein `COMBINED_PARAMETER`, der einen davon enthält
+- **System-Actions und Direktverknüpfungen** sind nur für Administratoren
+
+Ein Skript, das ein Benutzer startet, läuft mit den Rechten dieses Benutzers. Eine Automation läuft ohne Benutzer.
 
 ---
 
@@ -33,7 +46,7 @@ Zu häufiges Schreiben in das MASTER-Paramset des Geräts kann den Speicher des 
 | `value_type`        | Nein    | string   | Typ: `boolean`, `int`, `double`, `string`, `dateTime.iso8601`         |
 | `wait_for_callback` | Nein    |          | Sekunden auf CCU-Bestätigung warten                                   |
 | `rx_mode`           | Nein    |          | `BURST` oder `WAKEUP` (nur BidCos-RF)                                 |
-| `retry`             | Nein    | true     | Bei transienten Fehlern wiederholen (Timeout, Gerät nicht erreichbar) |
+| `retry`             | Nein    |          | Bei transienten Fehlern wiederholen, siehe [Wiederholung](#repetition) |
 
 **Beispiel - Einen Schalter einschalten:**
 
@@ -72,6 +85,12 @@ data:
   retry: false
 ```
 
+#### Wiederholung {#repetition}
+
+Nach einem transienten Fehler (Timeout, Gerät nicht erreichbar) wird ein Befehl erneut gesendet. Ein Befehl, der ein Schloss oder eine Tür öffnet oder eine Taste drückt, wird nur einmal gesendet: Der erste kann angekommen sein, obwohl die Antwort fehlt. `retry: true` wiederholt auch diese, `retry: false` wiederholt nichts.
+
+Ersetzt ein neuerer Befehl einen Befehl für ein Schloss oder ein Garagentor, bevor dieser gesendet wurde, meldet die Action einen Fehler.
+
 ---
 
 ## Paramset-Operationen
@@ -96,7 +115,7 @@ Zu häufiges Schreiben in das MASTER-Paramset des Geräts kann den Speicher des 
 | `paramset`          | Ja      |          | Dictionary mit Parametern und Werten                                  |
 | `wait_for_callback` | Nein    |          | Sekunden auf CCU-Bestätigung warten                                   |
 | `rx_mode`           | Nein    |          | `BURST` oder `WAKEUP` (nur BidCos-RF)                                 |
-| `retry`             | Nein    | true     | Bei transienten Fehlern wiederholen (Timeout, Gerät nicht erreichbar) |
+| `retry`             | Nein    |          | Bei transienten Fehlern wiederholen, siehe [Wiederholung](#repetition) |
 
 **Beispiel - Wochenprogramm setzen:**
 
@@ -371,7 +390,7 @@ Den Wert einer Variablen vom Homematic-Hub abrufen.
 
 ### homematicip_local.set_variable_value
 
-Den Wert einer Variablen auf dem Homematic-Hub setzen.
+Den Wert einer Variablen auf dem Homematic-Hub setzen. Bei einem Namen, den Home Assistant nicht als Systemvariable dieses Hubs kennt, meldet die Action einen Fehler.
 
 **Wertelisten:** Akzeptieren 0-basierte Position oder den Wert als Eingabe.
 
@@ -471,7 +490,7 @@ Einschaltzeit für eine Ventil-Entity setzen. Muss von `valve.open` gefolgt werd
 
 ### homematicip_local.send_text_display
 
-Text an eine Notify-Entity senden (Textanzeigegeräte wie HmIP-WRCD).
+Text an eine Notify-Entity senden (Textanzeigegeräte wie HmIP-WRCD). Der Text kann bis zu 1000 Zeichen lang sein.
 
 | Feld               | Erforderlich | Beschreibung                                                                                                                                       |
 | ------------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -543,7 +562,7 @@ Die Übersteuerung bleibt bestehen: Das Gerät wird danach auch bei einem echten
 
 ### homematicip_local.confirm_all_delayed_devices
 
-Bestätigt alle verzögerten Geräte (CCU-Posteingang) auf einmal und fügt sie ohne benutzerdefinierte Namen zu Home Assistant hinzu.
+Bestätigt alle verzögerten Geräte (CCU-Posteingang) auf einmal und fügt sie ohne benutzerdefinierte Namen zu Home Assistant hinzu. Mit `entry_id` werden nur die Geräte dieses Hubs bestätigt.
 
 ---
 
@@ -565,7 +584,7 @@ Eine Systemsicherung von der CCU erstellen und herunterladen.
 !!! note "Nur OpenCCU"
 Diese Funktion ist nur für OpenCCU (ehemals RaspberryMatic) verfügbar. Nicht unterstützt auf CCU2, CCU3, Debmatic oder piVCCU.
 
-Sicherung gespeichert unter: `{HA_storage}/homematicip_local/backup/`
+Sicherung gespeichert unter: `{HA_storage}/homematicip_local/backup/`. Gibt es bereits eine Datei mit diesem Namen, erhält die neue eine Nummer (`…_2.sbk`).
 
 **Rückgabe:**
 
