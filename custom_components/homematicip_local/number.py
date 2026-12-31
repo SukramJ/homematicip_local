@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import logging
+import math
 from typing import Any, Final, override
 
+from aiohomematic.central.events import DataPointStateChangedEvent
 from aiohomematic.const import DataPointCategory, DataPointType, HubValueType, ParameterType
 from aiohomematic.interfaces import CombinedDataPointProtocol
 from aiohomematic.model.generic import BaseDpActionNumber, BaseDpNumber
@@ -13,14 +15,15 @@ from aiohomematic.model.hub import SysvarDpNumber
 from homeassistant.components.number import NumberEntity, NumberMode, RestoreNumber
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 
 from . import HomematicConfigEntry
-from .const import CONF_ACTION_NUMBER_VALUES, DP_ACTION_NUMBER_WHITELIST, HmEntityState
+from .const import CONF_ACTION_NUMBER_VALUES, DOMAIN, DP_ACTION_NUMBER_WHITELIST, HmEntityState
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .entity_helpers import HmNumberEntityDescription
 from .generic_entity import (
     ATTR_VALUE_STATE,
@@ -107,13 +110,13 @@ async def async_setup_entry(
         """Add number from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_NUMBER: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicNumber(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicNumber(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -121,9 +124,10 @@ async def async_setup_entry(
         """Add sysvar number from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_HUB_NUMBER: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicSysvarNumber(control_unit=control_unit, data_point=data_point) for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicSysvarNumber(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -131,15 +135,18 @@ async def async_setup_entry(
         """Add action number from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_ACTION_NUMBER: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicActionNumber(
-                control_unit=control_unit,
-                data_point=data_point,
-                store=action_number_store,
-            )
-            for data_point in data_points
-            if data_point.parameter in DP_ACTION_NUMBER_WHITELIST
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: (
+                AioHomematicActionNumber(
+                    control_unit=control_unit,
+                    data_point=data_point,
+                    store=action_number_store,
+                )
+                if data_point.parameter in DP_ACTION_NUMBER_WHITELIST
+                else None
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -150,13 +157,13 @@ async def async_setup_entry(
             return
         _LOGGER.debug("ASYNC_ADD_COMBINED_NUMBER: Adding %i data points", len(combined_dps))
 
-        if entities := [
-            AioHomematicCombinedNumber(
+        if entities := async_create_entities(
+            data_points=combined_dps,
+            create=lambda data_point: AioHomematicCombinedNumber(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in combined_dps
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -205,6 +212,16 @@ async def async_setup_entry(
     async_add_action_number(data_points=action_number_dps)
 
     async_add_combined_number(data_points=action_number_dps)
+
+
+def _validate_finite(*, entity_id: str, value: float) -> None:
+    """Refuse a value no device can take, which passes the range check of Home Assistant."""
+    if not math.isfinite(value):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="number_not_finite",
+            translation_placeholders={"entity_id": entity_id, "value": str(value)},
+        )
 
 
 class AioHomematicNumber(AioHomematicGenericEntity[BaseDpNumber[Any]], RestoreNumber):
@@ -279,7 +296,16 @@ class AioHomematicNumber(AioHomematicGenericEntity[BaseDpNumber[Any]], RestoreNu
     @handle_homematic_errors
     async def async_set_native_value(self, value: float) -> None:
         """Update the current value."""
+        _validate_finite(entity_id=self.entity_id, value=value)
         await self._data_point.send_value(value=value / self._multiplier)
+
+    @callback
+    @override
+    def _async_data_point_updated(self, *, event: DataPointStateChangedEvent) -> None:
+        """Drop the restored value at the first valid value."""
+        if self._data_point.is_valid:
+            self._restored_native_value = None
+        super()._async_data_point_updated(event=event)
 
 
 class AioHomematicSysvarNumber(AioHomematicGenericSysvarEntity[SysvarDpNumber], NumberEntity):
@@ -294,9 +320,9 @@ class AioHomematicSysvarNumber(AioHomematicGenericSysvarEntity[SysvarDpNumber], 
     ) -> None:
         """Initialize the number entity."""
         super().__init__(control_unit=control_unit, data_point=data_point)
-        if data_point.min:
+        if data_point.min is not None:
             self._attr_native_min_value = float(data_point.min)
-        if data_point.max:
+        if data_point.max is not None:
             self._attr_native_max_value = float(data_point.max)
         if data_point.unit:
             self._attr_native_unit_of_measurement = data_point.unit
@@ -318,6 +344,7 @@ class AioHomematicSysvarNumber(AioHomematicGenericSysvarEntity[SysvarDpNumber], 
     @handle_homematic_errors
     async def async_set_native_value(self, value: float) -> None:
         """Update the current value."""
+        _validate_finite(entity_id=self.entity_id, value=value)
         await self._data_point.send_variable(value=value)
 
 
@@ -386,6 +413,7 @@ class AioHomematicActionNumber(AioHomematicGenericRestoreEntity[BaseDpActionNumb
     @override
     async def async_set_native_value(self, value: float) -> None:
         """Update the current value (store locally in DP, don't send to device)."""
+        _validate_finite(entity_id=self.entity_id, value=value)
         # Store in aiohomematic DP (local only, not sent to device)
         self._data_point.value = value / self._multiplier
 
@@ -466,4 +494,5 @@ class AioHomematicCombinedNumber(AioHomematicGenericEntity[CombinedDataPointProt
     @handle_homematic_errors
     async def async_set_native_value(self, value: float) -> None:
         """Update the current value."""
+        _validate_finite(entity_id=self.entity_id, value=value)
         await self._data_point.send_value(value=value)

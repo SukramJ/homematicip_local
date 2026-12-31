@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -26,7 +27,12 @@ from custom_components.homematicip_local.const import (
     CONF_LOOM_TOKEN,
     DOMAIN,
 )
-from custom_components.homematicip_local.diagnostics import _public_reports, async_get_config_entry_diagnostics
+from custom_components.homematicip_local.diagnostics import (
+    _identifier_pattern,
+    _mask,
+    _public_reports,
+    async_get_config_entry_diagnostics,
+)
 
 from tests.helper import loom_incident_store
 
@@ -298,7 +304,15 @@ class TestAsyncGetConfigEntryDiagnostics:
 
         # Models fall back to the device-derived set, sorted and deduplicated.
         assert diag["models"] == ("HmIP-BSM", "HmIP-SWDO")
-        assert diag["diagnoses"] == [diagnosis_wire]
+        # The central is the name the user gave the CCU.
+        assert diag["diagnoses"] == [
+            {
+                **diagnosis_wire,
+                "key": "ccu-reachability|**REDACTED**",
+                "scope": {"central": "**REDACTED**"},
+                "placeholders": {"central": "**REDACTED**"},
+            }
+        ]
         central.get_public_diagnostic_report.assert_awaited_once_with(report_id=_PUBLIC_REPORT["id"])
         assert diag["diagnostic_reports"] == [_PUBLIC_REPORT]
         # No in-process metrics aggregator -> no metrics section.
@@ -364,7 +378,7 @@ class TestLoomSecretsRedacted:
         diag = await async_get_config_entry_diagnostics(hass, entry)
 
         data = diag["config"]["data"]
-        assert data["host"] == "box.local"
+        assert data["host"] == "**REDACTED**"
         for key in (CONF_LOOM_TOKEN, CONF_LOOM_BOX_TOKEN, CONF_LOOM_BOX_USERNAME, CONF_LOOM_BOX_PASSWORD):
             assert data[key] == "**REDACTED**", key
         assert "secret-box-password" not in repr(diag)
@@ -400,3 +414,56 @@ class TestPublicReports:
         await _public_reports(get_report=get_report, report_ids=["a", "a", "b", "c", "d", "e", "f"])
 
         assert [call.kwargs["report_id"] for call in get_report.await_args_list] == ["a", "b", "c", "d", "e"]
+
+
+class TestInstallationIsMasked:
+    """A dump attached to a public issue does not name the CCU, its address or its devices."""
+
+    def test_a_plain_word_as_host_is_masked_in_a_url_only(self) -> None:
+        pattern = _identifier_pattern(hosts=("ccu",), identifiers=())
+        assert pattern is not None
+        masked = _mask(value=["http://ccu:80", "ccu-reachability"], pattern=pattern, masks={})
+        assert masked == ["http://**identifier 1**:80", "ccu-reachability"]
+
+    @pytest.mark.asyncio
+    async def test_identifiers_are_masked_wherever_they_appear(self, hass) -> None:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            unique_id="3014F711A0ABCDEF12",
+            data={
+                "host": "ccu.example",
+                "callback_host": "10.0.0.7",
+                "loom_instance_id": "f" * 32,
+                "instance_name": "Home",
+            },
+        )
+        central = MagicMock()
+        del central.metrics_aggregator
+        del central.get_public_diagnostic_report
+        central.device_registry.models = ("HmIP-BSM",)
+        central.device_coordinator.devices = (_device(address="VCU0000001"), _device(address="VCU00000011"))
+        central.system_information = _SystemInformation(serial="A0ABCDEF12", version="1.2.3")
+        central.health.to_dict.return_value = {"VCU0000001": 1, "hosts": ("http://ccu.example:80/", "10.0.0.7")}
+        central.feature_overview.as_dict.return_value = {}
+        central.cache_coordinator.incident_store.get_diagnostics = AsyncMock(
+            return_value={"messages": ["vcu0000001:1 and VCU00000011:2", "a0abcdef12 3014F711A0ABCDEF12"]}
+        )
+        central.client_coordinator.clients = ()
+        control_unit = MagicMock()
+        control_unit.central = central
+        control_unit.open_diagnoses = {}
+        entry.runtime_data = control_unit
+
+        diag = await async_get_config_entry_diagnostics(hass, entry)
+        text = json.dumps(diag, default=str).lower()
+
+        for identifier in ("vcu0000001", "a0abcdef12", "ccu.example", "10.0.0.7", "f" * 32):
+            assert identifier not in text
+        assert '"home"' in text
+        # One device keeps one replacement, so its lines still belong together.
+        first, second = (part.split(":")[0] for part in diag["incident_store"]["messages"][0].split(" and "))
+        assert first in diag["system_health"]
+        assert first != second
+
+    def test_nothing_to_mask(self) -> None:
+        assert _identifier_pattern(hosts=("",), identifiers=("",)) is None

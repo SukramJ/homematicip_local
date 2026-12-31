@@ -50,9 +50,9 @@ A daemon that cannot announce itself over mDNS — for example when Home Assista
 - **Use TLS on** → only HTTPS is tried.
 - **Use TLS off** → HTTPS is tried first, then plain HTTP. The scheme that answered is stored with the entry.
 
-Out of the box the daemon serves plain HTTP on port 8119. With **Use TLS** left on, such a daemon does not answer and the form shows *Cannot connect to CCU …* — switch TLS off and submit again.
+Out of the box the daemon serves plain HTTP on port 8119. With **Use TLS** left on, such a daemon does not answer and the form shows *Cannot connect to CCU …* — switch TLS off and submit again. Without TLS the sign-in page asks you to confirm **Use this connection without encryption**; until then no token is sent and no pairing starts.
 
-A certificate that fails verification counts as "no HTTPS answer"; the check is never repeated without verification. For a self-signed certificate switch **Verify TLS certificate** off. During setup that switch exists only on the manual form; a daemon set up from its discovery card or picked from the network search verifies the certificate. To set up a found daemon with a self-signed certificate, choose **Manual entry** and enter its address. Afterwards it can be changed under **Configure → Daemon connection**.
+A certificate that Home Assistant does not trust never leads to plain HTTP, and the check is not repeated without verification. The form says so; for a self-signed certificate of your own system switch **Verify TLS certificate** off. A daemon set up from its discovery card or picked from the network search verifies the certificate; if that fails, the manual form opens with the address filled in. Afterwards it can be changed under **Configure → Daemon connection**.
 
 ### Signing in
 
@@ -80,14 +80,16 @@ After signing in, Home Assistant asks the daemon for the CCUs it serves.
 The entry is keyed on the CCU's **serial number**:
 
 - That CCU already has an openccu-loom entry → *Entry with the serial … is already configured*.
-- That CCU already has a direct-CCU entry → the existing entry switches backend in place ([see below](#switching-backends)).
-- Otherwise a new entry is created. Its title is the instance name from the manual form, or the CCU name the daemon reports.
+- That CCU already has a direct-CCU entry → after you confirm it, the existing entry switches backend in place ([see below](#switching-backends)).
+- Otherwise a new entry is created. Its title is the instance name from the manual form, or the CCU name the daemon reports; if another entry already has that name, a number is added.
 
 ---
 
 ## Discovery
 
-A daemon announces itself over mDNS (`_openccu-loom._tcp`). Home Assistant then shows a discovery card titled `<name>/<host> (openccu-loom Beta)`; confirming it leads directly to the sign-in page.
+A daemon announces itself over mDNS (`_openccu-loom._tcp`). Home Assistant then shows a discovery card titled `<name>/<host> (openccu-loom Beta)`; opening it shows the name and address and waits for your confirmation, because anybody in the network can send such an announcement. Home Assistant contacts the daemon only then, and the sign-in page follows.
+
+At most ten found daemons wait at a time; further ones appear once you have set up or ignored some.
 
 The card does **not** appear when every CCU the daemon announces already has an openccu-loom entry. A CCU that is only configured on the direct-CCU backend keeps the card visible — that card is the way to switch it to openccu-loom.
 
@@ -104,7 +106,7 @@ Confirming updates host and port and reloads the entry. Ignore the card if you d
 
 ## Switching backends {#switching-backends}
 
-Setting up a CCU that is already configured on the **other** backend switches the existing entry in place. The dialog ends with *Backend switched for the already configured CCU. The existing entry keeps its settings, entities and history.*
+Setting up a CCU that is already configured on the **other** backend switches the existing entry in place. The dialog **Switch the existing entry?** first shows the old and the new address; the entry stays as it is until you confirm. The dialog ends with *Backend switched for the already configured CCU. The existing entry keeps its settings, entities and history.*
 
 | | Direct CCU → openccu-loom | openccu-loom → direct CCU |
 | --- | --- | --- |
@@ -125,13 +127,13 @@ An entry only ever holds the credentials of its current backend. Switching back 
 
 | Menu item | Content |
 | --- | --- |
-| **Daemon connection** | Host, port, TLS, certificate check, and the entry's credential — the box token for an entry through an openccu-lite box, the API token otherwise. A box token left empty keeps the stored one. Switching between box and direct connection is not possible here. |
+| **Daemon connection** | Host, port, TLS, certificate check, and the entry's credential — the box token for an entry through an openccu-lite box, the API token otherwise. The credential field starts empty; left empty, the stored one stays. Switching between box and direct connection is not possible here. |
 | **Advanced settings** | System notifications and sub devices — the other advanced options belong to the daemon. |
 | **Schedule editing** | Allow non-admin users to edit schedules. |
 
 ### Changing the connection {#changing-the-connection}
 
-**Daemon connection** in the options and **Reconfigure** on the entry use the same form. Before anything is saved, Home Assistant connects to the daemon with the new values. A wrong host, port or token is answered on the form with *Cannot connect to CCU …* or *Authentication failed for CCU …* (the text says CCU, it means the daemon); nothing is stored until the daemon accepts the connection. The check does not verify that the daemon serves this entry's CCU. These forms use the TLS switch exactly as set — there is no HTTPS-first fallback.
+**Daemon connection** in the options and **Reconfigure** on the entry use the same form. Before anything is saved, Home Assistant connects to the daemon with the new values. A wrong host, port or token is answered on the form with *Cannot connect to CCU …* or *Authentication failed for CCU …* (the text says CCU, it means the daemon); nothing is stored until the daemon accepts the connection. If the daemon serves other CCUs than the one of this entry, the dialog **Different CCU?** asks before the entry changes. These forms use the TLS switch exactly as set — there is no HTTPS-first fallback.
 
 ### Signing in again {#signing-in-again}
 
@@ -173,7 +175,7 @@ The `alarm_control_panel` platform exists only on the openccu-loom backend. All 
 
 ### Device configuration panel
 
-On an openccu-loom entry the [configuration panel](features/config_panel.md) shows the **daemon's own device editor** instead of its own pages for device and channel configuration, change history, device links and the schedule device list; the integration refuses its own commands for those pages there. A daemon without the editor component leaves the editor off for that entry.
+On an openccu-loom entry the [configuration panel](features/config_panel.md) shows the **daemon's own device editor** instead of its own pages for device and channel configuration, change history, device links and the schedule device list; the integration refuses its own commands for those pages there. A daemon without the editor component leaves the editor off for that entry. The editor runs in your browser with your rights, so the integration loads it only with a valid signature of an openccu-loom release; this needs openccu-loom 0.131.0 or newer.
 
 The **Visit** link on a device page leads to the device in the daemon's web UI. It uses the public address the daemon reports; without one it is derived from the connection address and can be wrong behind a proxy.
 

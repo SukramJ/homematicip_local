@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
 
 import custom_components.homematicip_local as hm_init
 from custom_components.homematicip_local.const import DOMAIN
@@ -143,6 +144,18 @@ class TestAsyncRemoveEntry:
     """Tests for async_remove_entry."""
 
     @pytest.mark.asyncio
+    async def test_files_shared_with_an_entry_of_the_same_name_stay(self, hass) -> None:
+        """Removing one of two entries with one name leaves the files the other still uses."""
+        entries = [MockConfigEntry(domain=hm_init.DOMAIN, data={"instance_name": name}) for name in ("Home", "home")]
+        for entry in entries:
+            entry.add_to_hass(hass)
+        with patch("custom_components.homematicip_local.cleanup_files") as cleanup:
+            await hass.config_entries.async_remove(entries[0].entry_id)
+            cleanup.assert_not_called()
+            await hass.config_entries.async_remove(entries[1].entry_id)
+        cleanup.assert_called_once()
+
+    @pytest.mark.asyncio
     async def test_noop(self, hass) -> None:
         """async_remove_entry should call cleanup and stop central when runtime_data present."""
         from custom_components.homematicip_local.const import CONF_INSTANCE_NAME
@@ -156,4 +169,3 @@ class TestAsyncRemoveEntry:
             patch("custom_components.homematicip_local.get_storage_directory", return_value=tempfile.gettempdir()),
         ):
             await hm_init.async_remove_entry(hass, entry)  # type: ignore[arg-type]
-            # stop_central may or may not be awaited by implementation; primary goal is no exception

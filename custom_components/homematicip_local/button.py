@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, override
 
 from aiohomematic.const import DataPointCategory, DataPointType
@@ -17,10 +16,11 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
-from .backend_types import LOOM_DP_ALARM_CONTROL_PANEL
+from .backend_types import LOOM_DP_ALARM_CONTROL_PANEL, is_install_mode_button
+from .backup_files import async_save_backup
 from .const import DOMAIN
 from .control_unit import ControlUnit, signal_central_state_changed, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import (
     ATTR_DESCRIPTION,
     ATTR_NAME,
@@ -28,6 +28,7 @@ from .generic_entity import (
     AioHomematicGenericEntity,
     AioHomematicGenericHubEntity,
 )
+from .permissions import async_require_admin
 from .support import LOOM_ADMIN_ROLE_HINT, handle_homematic_errors, loom_forbidden_error
 
 if TYPE_CHECKING:
@@ -55,13 +56,13 @@ async def async_setup_entry(
         """Add button from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_BUTTON: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicButton(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicButton(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -69,9 +70,10 @@ async def async_setup_entry(
         """Add program button from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_PROGRAM_BUTTON: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicProgramButton(control_unit=control_unit, data_point=data_point) for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicProgramButton(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -79,12 +81,15 @@ async def async_setup_entry(
         """Add a motion-reset button per alarm panel (openccu-loom only)."""
         _LOGGER.debug("ASYNC_ADD_ALARM_MOTION_RESET_BUTTON: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicAlarmMotionResetButton(control_unit=control_unit, data_point=data_point)
-            for data_point in data_points
+        if entities := async_create_entities(
+            data_points=data_points,
             # Loom-only surface: the tuple is empty on a CCU-only install.
-            if isinstance(data_point, LOOM_DP_ALARM_CONTROL_PANEL)
-        ]:
+            create=lambda data_point: (
+                AioHomematicAlarmMotionResetButton(control_unit=control_unit, data_point=data_point)
+                if isinstance(data_point, LOOM_DP_ALARM_CONTROL_PANEL)
+                else None
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -156,6 +161,7 @@ class AioHomematicButton(AioHomematicGenericEntity[DpButton], ButtonEntity):
     """Representation of the Homematic(IP) Local for OpenCCU button."""
 
     @override
+    @handle_homematic_errors
     async def async_press(self) -> None:
         """Execute a button press."""
         await self._data_point.press()
@@ -181,8 +187,11 @@ class AioHomematicProgramButton(AioHomematicGenericHubEntity, ButtonEntity):
         }
 
     @override
+    @handle_homematic_errors
     async def async_press(self) -> None:
-        """Execute a button press."""
+        """Execute a button press; pairing is reserved for administrators and automations."""
+        if is_install_mode_button(self._data_point):
+            await async_require_admin(hass=self.hass, context=self._context)
         await self._data_point.press()
 
 
@@ -326,21 +335,16 @@ class HmipLocalCreateBackupButton(ButtonEntity):
 
     @override
     async def async_press(self) -> None:
-        """Handle the button press."""
+        """Create a backup; reserved for administrators and automations."""
+        await async_require_admin(hass=self.hass, context=self._context)
         try:
             backup_data = await self._cu.central.create_backup_and_download()
             if backup_data is None:
                 raise HomeAssistantError("Failed to create and download CCU backup")
 
-            # Save backup to file
-            backup_dir = Path(self._cu.backup_directory)
-            backup_path = backup_dir / backup_data.filename
-
-            def _write_backup() -> None:
-                backup_dir.mkdir(parents=True, exist_ok=True)
-                backup_path.write_bytes(backup_data.content)
-
-            await self.hass.async_add_executor_job(_write_backup)
+            backup_path = await async_save_backup(
+                hass=self.hass, directory=self._cu.backup_directory, backup_data=backup_data
+            )
 
             _LOGGER.info("CCU backup saved to %s (%d bytes)", backup_path, len(backup_data.content))
         except loom_forbidden_error() as err:

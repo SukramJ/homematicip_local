@@ -16,6 +16,7 @@ import concurrent.futures
 import contextlib
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -27,6 +28,7 @@ import uuid
 
 import aiohttp
 
+from tests.e2e.sign_editor import KEY_ID
 from tests.e2e.stack import _Managed, _pick_free_port, _spawn, _wait_for_http_ok
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -115,7 +117,15 @@ def _write_config(config_dir: Path, *, port: int, entry: dict[str, Any]) -> None
     )
     custom = config_dir / "custom_components"
     custom.mkdir()
-    (custom / "homematicip_local").symlink_to(_INTEGRATION_DIR, target_is_directory=True)
+    integration = custom / "homematicip_local"
+    if public_key := os.environ.get("E2E_EDITOR_PUBLIC_KEY"):
+        # The daemon under test is signed for this run (tests/e2e/sign_editor.py).
+        # Its key goes into a copy, so the integration itself has no way to add one.
+        shutil.copytree(_INTEGRATION_DIR, integration)
+        with (integration / "loom_editor_signature.py").open("a", encoding="utf-8") as module:
+            module.write(f"\nEDITOR_PUBLIC_KEYS[{KEY_ID!r}] = {public_key!r}\n")
+    else:
+        integration.symlink_to(_INTEGRATION_DIR, target_is_directory=True)
     storage = config_dir / ".storage"
     storage.mkdir()
     # Every onboarding step but the user step is done (see _onboard); the

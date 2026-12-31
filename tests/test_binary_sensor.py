@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 
 from tests import const, helper
 from tests.helper import Factory
@@ -34,7 +34,7 @@ class TestHmBinarySensor:
             hass=hass, control=control, entity_id=entity_id, entity_name=entity_name
         )
 
-        assert ha_state.state == STATE_OFF
+        assert ha_state.state == STATE_UNKNOWN
 
         await control.central.event_coordinator.data_point_event(
             interface_id=const.INTERFACE_ID, channel_address="VCU5864966:1", parameter="STATE", value=1
@@ -55,7 +55,7 @@ class TestHmBinarySensor:
         )
         await hass.async_block_till_done()
         await hass.async_block_till_done()
-        assert hass.states.get(entity_id).state == STATE_OFF
+        assert hass.states.get(entity_id).state == STATE_UNKNOWN
 
 
 class TestSysvarDpBinarySensor:

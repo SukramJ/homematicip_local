@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import dataclasses
 from functools import wraps
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import probatio as vol
 from pydantic import ValidationError
 
 from aiohomematic.ccu_translations import get_device_icon
-from aiohomematic.const import Interface, Parameter, ParamsetKey
+from aiohomematic.const import Interface, Parameter, ParameterData, ParamsetKey
 from aiohomematic.exceptions import BaseHomematicException
 from aiohomematic.support.address import get_device_address
 from aiohomematic_config import (
@@ -33,14 +32,17 @@ from aiohomematic_config import (
     set_device_schedule,
     set_schedule_enabled,
 )
+from aiohomematic_config.change_log import HIDDEN_VALUE
 from homeassistant.components.websocket_api import async_register_command
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import async_response, websocket_command
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.issue_registry import async_delete_issue
 from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
+from .backup_files import async_save_backup
 from .const import BACKEND_LOOM, CONF_BACKEND, DOMAIN
 from .firmware_files import async_register_firmware_file_commands, supports_firmware_files
 from .loom_editor import ws_loom_editor_manifest, ws_loom_editor_request, ws_loom_editor_subscribe
@@ -53,29 +55,73 @@ from .permissions import (
     SCOPE_SYSTEM_ADMIN,
     require_scope,
 )
-from .repairs import REPAIR_CALLBACKS
-from .support import LOOM_ADMIN_ROLE_HINT, async_get_feature_overview, loom_forbidden_error
+from .repairs import REPAIR_CALLBACKS, async_get_delayed_issue_ids
+from .support import (
+    LOOM_ADMIN_ROLE_HINT,
+    async_get_feature_overview,
+    loom_forbidden_error,
+    validate_channel_address,
+    validate_parameter_name,
+    validate_temperature,
+)
 
 if TYPE_CHECKING:
+    from aiohomematic.interfaces import DeviceProtocol
+
     from .control_unit import ControlUnit
 
 _LOGGER: Final = logging.getLogger(__name__)
 
 
-SESSIONS_KEY: HassKey[dict[str, ConfigSession]] = HassKey("homematicip_local_config_sessions")
+# Entry id, user id, channel address, paramset key
+type SessionKey = tuple[str, str, str, str]
+
+# More steps back than anybody takes in one form; each value set adds one.
+MAX_UNDO_STEPS: Final = 1000
+
+SESSIONS_KEY: HassKey[dict[SessionKey, ConfigSession]] = HassKey("homematicip_local_config_sessions")
 PROFILE_STORE_KEY: HassKey[ProfileStore] = HassKey("homematicip_local_profile_store")
 CHANGE_LOG_KEY: HassKey[ConfigChangeLog] = HassKey("homematicip_local_change_log")
+# What every user sees of an incident
+_PUBLIC_INCIDENT_KEYS: Final = frozenset({"incident_id", "interface_id", "message", "severity", "timestamp", "type"})
 HISTORY_STORE_KEY: Final = "homematicip_local.config_changes"
 
 
-def _get_session_key(*, entry_id: str, channel_address: str, paramset_key: str) -> str:
-    """Return a unique key for a config session."""
-    return f"{entry_id}_{channel_address}_{paramset_key}"
+def _get_session_key(*, user_id: str, entry_id: str, channel_address: str, paramset_key: str) -> SessionKey:
+    """Return the key of a config session; every user edits a channel in a session of their own."""
+    return (entry_id, user_id, channel_address, paramset_key)
+
+
+class _HistoryStore(Store[list[dict[str, Any]]]):
+    """Store of the change history."""
+
+    async def _async_migrate_func(
+        self, old_major_version: int, old_minor_version: int, old_data: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """
+        Hide the texts of entries written before minor version 2.
+
+        Such a text can be a code. An entry does not tell whether it is one or the name
+        of an option, so all of them are hidden; numbers and switching states stay.
+        """
+        return [
+            {
+                **entry,
+                "changes": {
+                    parameter: {
+                        key: value if value is None or isinstance(value, bool | int | float) else HIDDEN_VALUE
+                        for key, value in change.items()
+                    }
+                    for parameter, change in entry.get("changes", {}).items()
+                },
+            }
+            for entry in old_data
+        ]
 
 
 def _get_history_store(hass: HomeAssistant) -> Store[list[dict[str, Any]]]:
     """Return the change history store."""
-    return Store[list[dict[str, Any]]](hass, 1, HISTORY_STORE_KEY)
+    return _HistoryStore(hass, 1, HISTORY_STORE_KEY, minor_version=2)
 
 
 async def _get_change_log(hass: HomeAssistant) -> ConfigChangeLog:
@@ -212,7 +258,7 @@ def _lit_device_command(func: Callable[..., Any]) -> Callable[..., Any]:
 
 def _get_control_unit(hass: HomeAssistant, *, entry_id: str) -> ControlUnit | None:
     """Return the ControlUnit for a config entry."""
-    if (entry := hass.config_entries.async_get_entry(entry_id)) is None:
+    if (entry := hass.config_entries.async_get_entry(entry_id)) is None or entry.domain != DOMAIN:
         return None
     if not hasattr(entry, "runtime_data"):
         return None
@@ -220,11 +266,19 @@ def _get_control_unit(hass: HomeAssistant, *, entry_id: str) -> ControlUnit | No
     return control_unit
 
 
-def _get_sessions(hass: HomeAssistant) -> dict[str, ConfigSession]:
+def _get_sessions(hass: HomeAssistant) -> dict[SessionKey, ConfigSession]:
     """Return the sessions dict, creating it if needed."""
     if SESSIONS_KEY not in hass.data:
         hass.data[SESSIONS_KEY] = {}
     return hass.data[SESSIONS_KEY]
+
+
+@callback
+def async_discard_sessions(*, hass: HomeAssistant, entry_id: str) -> None:
+    """Drop the editing sessions of a config entry that is unloaded."""
+    sessions = _get_sessions(hass)
+    for session_key in [key for key in sessions if key[0] == entry_id]:
+        del sessions[session_key]
 
 
 def _get_profile_store(hass: HomeAssistant) -> ProfileStore:
@@ -267,6 +321,7 @@ async def ws_list_devices(
 
 
 @_lit_device_command
+@require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_form_schema",
@@ -328,7 +383,8 @@ async def ws_get_form_schema(
         vol.Required("channel_address"): str,
         vol.Required("values"): dict,
         vol.Optional("paramset_key", default="MASTER"): vol.In(["MASTER", "VALUES"]),
-        vol.Optional("validate", default=True): bool,
+        # The panel always asks for the validation; writing without it is not offered.
+        vol.Optional("validate", default=True): vol.All(bool, True),
     }
 )
 @async_response
@@ -361,7 +417,7 @@ async def ws_put_paramset(
             channel_address=msg["channel_address"],
             paramset_key=paramset_key,
             values=msg["values"],
-            validate=msg.get("validate", True),
+            validate=True,
         )
     except BaseHomematicException as err:
         connection.send_error(msg["id"], "write_failed", str(err))
@@ -369,7 +425,13 @@ async def ws_put_paramset(
 
     # Log to change history on success
     if result.success:
-        changes = build_change_diff(old_values=old_values, new_values=msg["values"])
+        changes = build_change_diff(
+            old_values=old_values,
+            new_values=msg["values"],
+            descriptions=facade.get_paramset_description(
+                interface_id=msg["interface_id"], channel_address=msg["channel_address"], paramset_key=paramset_key
+            ),
+        )
         if changes:
             device_name, device_model = _get_device_info(
                 control=control,
@@ -446,6 +508,7 @@ async def ws_session_open(
 
     session = ConfigSession(descriptions=descriptions, initial_values=initial_values)
     session_key = _get_session_key(
+        user_id=connection.user.id,
         entry_id=msg["entry_id"],
         channel_address=msg["channel_address"],
         paramset_key=msg["paramset_key"],
@@ -463,7 +526,7 @@ async def ws_session_open(
         vol.Required("type"): "homematicip_local/config/session_set",
         vol.Required("entry_id"): str,
         vol.Required("channel_address"): str,
-        vol.Required("parameter"): str,
+        vol.Required("parameter"): validate_parameter_name,
         vol.Required("value"): vol.Any(str, int, float, bool),
         vol.Optional("paramset_key", default="MASTER"): vol.In(["MASTER", "VALUES"]),
     }
@@ -476,6 +539,7 @@ async def ws_session_set(
 ) -> None:
     """Set a parameter value in the active session."""
     session_key = _get_session_key(
+        user_id=connection.user.id,
         entry_id=msg["entry_id"],
         channel_address=msg["channel_address"],
         paramset_key=msg["paramset_key"],
@@ -487,6 +551,7 @@ async def ws_session_set(
         return
 
     session.set(parameter=msg["parameter"], value=msg["value"])
+    del session._undo_stack[:-MAX_UNDO_STEPS]  # noqa: SLF001
     validation_errors = session.validate_changes()
 
     connection.send_result(
@@ -518,6 +583,7 @@ async def ws_session_undo(
 ) -> None:
     """Undo the last change in the active session."""
     session_key = _get_session_key(
+        user_id=connection.user.id,
         entry_id=msg["entry_id"],
         channel_address=msg["channel_address"],
         paramset_key=msg["paramset_key"],
@@ -559,6 +625,7 @@ async def ws_session_redo(
 ) -> None:
     """Redo the last undone change in the active session."""
     session_key = _get_session_key(
+        user_id=connection.user.id,
         entry_id=msg["entry_id"],
         channel_address=msg["channel_address"],
         paramset_key=msg["paramset_key"],
@@ -605,6 +672,7 @@ async def ws_session_save(
         return
 
     session_key = _get_session_key(
+        user_id=connection.user.id,
         entry_id=msg["entry_id"],
         channel_address=msg["channel_address"],
         paramset_key=msg["paramset_key"],
@@ -671,7 +739,13 @@ async def ws_session_save(
 
     if result.success:
         # Log to change history and remove session
-        change_diff = build_change_diff(old_values=old_values, new_values=changes)
+        change_diff = build_change_diff(
+            old_values=old_values,
+            new_values=changes,
+            descriptions=facade.get_paramset_description(
+                interface_id=msg["interface_id"], channel_address=msg["channel_address"], paramset_key=paramset_key
+            ),
+        )
         if change_diff:
             device_name, device_model = _get_device_info(
                 control=control,
@@ -720,6 +794,7 @@ async def ws_session_discard(
 ) -> None:
     """Discard the active session without saving."""
     session_key = _get_session_key(
+        user_id=connection.user.id,
         entry_id=msg["entry_id"],
         channel_address=msg["channel_address"],
         paramset_key=msg["paramset_key"],
@@ -736,6 +811,7 @@ async def ws_session_discard(
 
 
 @_lit_device_command
+@require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/export_paramset",
@@ -866,7 +942,13 @@ async def ws_import_paramset(
         return
 
     if result.success:
-        change_diff = build_change_diff(old_values=old_values, new_values=imported.values)
+        change_diff = build_change_diff(
+            old_values=old_values,
+            new_values=imported.values,
+            descriptions=facade.get_paramset_description(
+                interface_id=msg["interface_id"], channel_address=msg["channel_address"], paramset_key=paramset_key
+            ),
+        )
         if change_diff:
             device_name, device_model = _get_device_info(
                 control=control,
@@ -908,6 +990,7 @@ async def ws_import_paramset(
 
 
 @_lit_device_command
+@require_scope(SCOPE_DEVICE_CONFIG)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_change_history",
@@ -962,6 +1045,7 @@ async def ws_clear_change_history(
 
 
 @_lit_device_command
+@require_scope(SCOPE_DEVICE_LINKS)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/list_device_links",
@@ -989,13 +1073,14 @@ async def ws_list_device_links(
 
 
 @_lit_device_command
+@require_scope(SCOPE_DEVICE_LINKS)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_link_form_schema",
         vol.Required("entry_id"): str,
         vol.Required("interface_id"): str,
-        vol.Required("sender_channel_address"): str,
-        vol.Required("receiver_channel_address"): str,
+        vol.Required("sender_channel_address"): validate_channel_address,
+        vol.Required("receiver_channel_address"): validate_channel_address,
     }
 )
 @async_response
@@ -1056,13 +1141,14 @@ async def ws_get_link_form_schema(
 
 
 @_lit_device_command
+@require_scope(SCOPE_DEVICE_LINKS)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_link_profiles",
         vol.Required("entry_id"): str,
         vol.Required("interface_id"): str,
-        vol.Required("sender_channel_address"): str,
-        vol.Required("receiver_channel_address"): str,
+        vol.Required("sender_channel_address"): validate_channel_address,
+        vol.Required("receiver_channel_address"): validate_channel_address,
     }
 )
 @async_response
@@ -1137,6 +1223,62 @@ async def ws_get_link_profiles(
     )
 
 
+async def _async_get_link_values(
+    *, device: DeviceProtocol, sender_address: str, receiver_address: str
+) -> dict[str, Any]:
+    """Return the values of a link before a write, for the change history."""
+    try:
+        return dict(
+            await device.client.get_paramset(
+                channel_address=receiver_address,
+                paramset_key=sender_address,
+                convert_from_pd=True,
+            )
+        )
+    except BaseHomematicException:
+        return {}
+
+
+async def _log_link_change(
+    *,
+    hass: HomeAssistant,
+    control: ControlUnit,
+    msg: dict[str, Any],
+    old_values: dict[str, Any],
+    new_values: dict[str, Any],
+) -> None:
+    """Add a written link paramset to the change history."""
+    sender_addr = msg["sender_channel_address"]
+    receiver_addr = msg["receiver_channel_address"]
+    # Only a text needs the descriptions: they tell the name of an option from any other text.
+    descriptions: Mapping[str, ParameterData] = {}
+    if any(isinstance(value, str) for value in new_values.values()):
+        try:
+            descriptions = await control.central.configuration.get_link_paramset_description(
+                interface_id=msg["interface_id"], channel_address=receiver_addr
+            )
+        except BaseHomematicException:
+            _LOGGER.debug("No link descriptions for %s, the history hides the texts", receiver_addr)
+    changes = build_change_diff(old_values=old_values, new_values=new_values, descriptions=descriptions)
+    if changes:
+        device_name, device_model = _get_device_info(
+            control=control,
+            channel_address=receiver_addr,
+        )
+        log = await _get_change_log(hass)
+        log.add(
+            entry_id=msg["entry_id"],
+            interface_id=msg["interface_id"],
+            channel_address=f"{sender_addr} -> {receiver_addr}",
+            device_name=device_name,
+            device_model=device_model,
+            paramset_key="LINK",
+            changes=changes,
+            source="manual",
+        )
+        await _persist_change_log(hass, log=log)
+
+
 @_lit_device_command
 @require_scope(SCOPE_DEVICE_LINKS)
 @websocket_command(
@@ -1144,8 +1286,8 @@ async def ws_get_link_profiles(
         vol.Required("type"): "homematicip_local/config/put_link_paramset",
         vol.Required("entry_id"): str,
         vol.Required("interface_id"): str,
-        vol.Required("sender_channel_address"): str,
-        vol.Required("receiver_channel_address"): str,
+        vol.Required("sender_channel_address"): validate_channel_address,
+        vol.Required("receiver_channel_address"): validate_channel_address,
         vol.Required("values"): dict,
     }
 )
@@ -1169,14 +1311,7 @@ async def ws_put_link_paramset(
         return
 
     # Read old values for change history
-    try:
-        old_values = await device.client.get_paramset(
-            channel_address=receiver_addr,
-            paramset_key=sender_addr,
-            convert_from_pd=True,
-        )
-    except BaseHomematicException:
-        old_values = {}
+    old_values = await _async_get_link_values(device=device, sender_address=sender_addr, receiver_address=receiver_addr)
 
     try:
         await device.client.put_paramset(
@@ -1190,24 +1325,13 @@ async def ws_put_link_paramset(
         return
 
     # Log to change history
-    changes = build_change_diff(old_values=old_values, new_values=msg["values"])
-    if changes:
-        device_name, device_model = _get_device_info(
-            control=control,
-            channel_address=receiver_addr,
-        )
-        log = await _get_change_log(hass)
-        log.add(
-            entry_id=msg["entry_id"],
-            interface_id=msg["interface_id"],
-            channel_address=f"{sender_addr} -> {receiver_addr}",
-            device_name=device_name,
-            device_model=device_model,
-            paramset_key="LINK",
-            changes=changes,
-            source="manual",
-        )
-        await _persist_change_log(hass, log=log)
+    await _log_link_change(
+        hass=hass,
+        control=control,
+        msg=msg,
+        old_values=old_values,
+        new_values=msg["values"],
+    )
 
     connection.send_result(msg["id"], {"success": True})
 
@@ -1218,8 +1342,8 @@ async def ws_put_link_paramset(
     {
         vol.Required("type"): "homematicip_local/config/add_link",
         vol.Required("entry_id"): str,
-        vol.Required("sender_channel_address"): str,
-        vol.Required("receiver_channel_address"): str,
+        vol.Required("sender_channel_address"): validate_channel_address,
+        vol.Required("receiver_channel_address"): validate_channel_address,
         vol.Optional("name", default=""): str,
         vol.Optional("description", default="created by HA"): str,
     }
@@ -1254,8 +1378,8 @@ async def ws_add_link(
     {
         vol.Required("type"): "homematicip_local/config/remove_link",
         vol.Required("entry_id"): str,
-        vol.Required("sender_channel_address"): str,
-        vol.Required("receiver_channel_address"): str,
+        vol.Required("sender_channel_address"): validate_channel_address,
+        vol.Required("receiver_channel_address"): validate_channel_address,
     }
 )
 @async_response
@@ -1281,6 +1405,7 @@ async def ws_remove_link(
 
 
 @_lit_device_command
+@require_scope(SCOPE_DEVICE_LINKS)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/get_linkable_channels",
@@ -1316,6 +1441,7 @@ async def ws_get_linkable_channels(
 
 
 @_lit_device_command
+@require_scope(SCOPE_SCHEDULE_EDIT)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/config/list_schedule_devices",
@@ -1381,7 +1507,7 @@ async def ws_get_climate_schedule(
         vol.Required("device_address"): str,
         vol.Required("profile"): str,
         vol.Required("weekday"): str,
-        vol.Required("base_temperature"): vol.Coerce(float),
+        vol.Required("base_temperature"): validate_temperature,
         vol.Required("simple_weekday_list"): list,
     }
 )
@@ -1616,6 +1742,7 @@ async def ws_get_system_health(
     connection.send_result(msg["id"], control.central.health.to_dict())
 
 
+@require_scope(SCOPE_SYSTEM_ADMIN)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/integration/get_feature_overview",
@@ -1641,6 +1768,7 @@ async def ws_get_feature_overview(
     connection.send_result(msg["id"], await async_get_feature_overview(hass=hass, central=control.central))
 
 
+@require_scope(SCOPE_SYSTEM_ADMIN)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/integration/get_command_throttle_stats",
@@ -1701,6 +1829,13 @@ async def ws_get_incidents(
         incident_list = [i.to_dict() for i in incidents[-msg["limit"] :]]
     else:
         incident_list = await incident_store.get_recent_incidents(limit=msg["limit"])
+
+    if not (connection.user.is_admin or connection.user.is_owner):
+        # The dashboard card shows what happened and when; the technical context is for administrators.
+        incident_list = [
+            {key: value for key, value in incident.items() if key in _PUBLIC_INCIDENT_KEYS}
+            for incident in incident_list
+        ]
 
     diagnostics = await incident_store.get_diagnostics()
 
@@ -1822,6 +1957,7 @@ async def ws_get_device_statistics(
 # ---------------------------------------------------------------------------
 
 
+@require_scope(SCOPE_SYSTEM_ADMIN)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/ccu/get_system_information",
@@ -1889,14 +2025,7 @@ async def ws_create_backup(
             connection.send_error(msg["id"], "backup_failed", "Failed to create backup from CCU")
             return
 
-        backup_dir = Path(control.backup_directory)
-        backup_path = backup_dir / backup_data.filename
-
-        def _write_backup() -> None:
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            backup_path.write_bytes(backup_data.content)
-
-        await hass.async_add_executor_job(_write_backup)
+        backup_path = await async_save_backup(hass=hass, directory=control.backup_directory, backup_data=backup_data)
 
         _LOGGER.info("CCU backup saved to %s (%d bytes)", backup_path, len(backup_data.content))
 
@@ -1904,15 +2033,16 @@ async def ws_create_backup(
             msg["id"],
             {
                 "success": True,
-                "filename": backup_data.filename,
+                "filename": backup_path.name,
                 "path": str(backup_path),
                 "size": len(backup_data.content),
             },
         )
-    except BaseHomematicException as err:
+    except (BaseHomematicException, HomeAssistantError) as err:
         connection.send_error(msg["id"], "backup_failed", str(err))
 
 
+@require_scope(SCOPE_SYSTEM_ADMIN)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/ccu/get_install_mode_status",
@@ -1989,6 +2119,7 @@ async def ws_trigger_install_mode(
     connection.send_result(msg["id"], {"success": True})
 
 
+@require_scope(SCOPE_SYSTEM_ADMIN)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/ccu/get_signal_quality",
@@ -2036,6 +2167,7 @@ async def ws_get_signal_quality(
     connection.send_result(msg["id"], {"devices": devices_data})
 
 
+@require_scope(SCOPE_SYSTEM_ADMIN)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/ccu/get_firmware_overview",
@@ -2114,6 +2246,7 @@ async def ws_refresh_firmware_data(
     connection.send_result(msg["id"], {"success": True})
 
 
+@require_scope(SCOPE_SYSTEM_ADMIN)
 @websocket_command(
     {
         vol.Required("type"): "homematicip_local/ccu/get_inbox_devices",
@@ -2185,17 +2318,14 @@ async def ws_accept_inbox_device(
     # Auto-confirm the repair issue that will be created when the CCU sends
     # the newDevices callback. Wait for the callback to arrive and then
     # execute the repair callback so the device appears in HA immediately.
+    entry_id = msg["entry_id"]
     device_address = msg["device_address"]
     device_name_for_confirm = msg.get("device_name", "")
 
     async def _auto_confirm_delayed_device() -> None:
         # Wait for the repair callback to be registered (max 30s)
         for _ in range(60):
-            matching = [
-                issue_id
-                for issue_id in REPAIR_CALLBACKS
-                if issue_id.startswith("devices_delayed|") and issue_id.endswith(f"|{device_address}")
-            ]
+            matching = async_get_delayed_issue_ids(hass=hass, entry_id=entry_id, device_address=device_address)
             if matching:
                 for issue_id in matching:
                     if cb := REPAIR_CALLBACKS.pop(issue_id, None):
@@ -2358,7 +2488,7 @@ async def ws_acknowledge_alarm_message(
         vol.Required("entry_id"): str,
         vol.Required("interface_id"): str,
         vol.Required("channel_address"): str,
-        vol.Required("parameter_id"): str,
+        vol.Required("parameter_id"): validate_parameter_name,
     }
 )
 @async_response
@@ -2444,8 +2574,8 @@ async def ws_update_firmware(
         vol.Required("type"): "homematicip_local/config/test_link_profile",
         vol.Required("entry_id"): str,
         vol.Required("interface_id"): str,
-        vol.Required("sender_channel_address"): str,
-        vol.Required("receiver_channel_address"): str,
+        vol.Required("sender_channel_address"): validate_channel_address,
+        vol.Required("receiver_channel_address"): validate_channel_address,
         vol.Required("profile_id"): int,
     }
 )
@@ -2508,6 +2638,11 @@ async def ws_test_link_profile(
         connection.send_error(msg["id"], "no_values", "Profile has no values to apply")
         return
 
+    # Read old values for change history
+    old_values = await _async_get_link_values(
+        device=receiver_device, sender_address=sender_addr, receiver_address=receiver_addr
+    )
+
     try:
         await receiver_device.client.put_paramset(
             channel_address=receiver_addr,
@@ -2518,6 +2653,14 @@ async def ws_test_link_profile(
     except BaseHomematicException as err:
         connection.send_error(msg["id"], "apply_failed", str(err))
         return
+
+    await _log_link_change(
+        hass=hass,
+        control=control,
+        msg=msg,
+        old_values=old_values,
+        new_values=values_to_apply,
+    )
 
     connection.send_result(msg["id"], {"success": True, "applied_values": values_to_apply})
 

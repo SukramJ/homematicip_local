@@ -24,17 +24,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import (
-    BACKEND_LOOM,
-    CONF_BACKEND,
-    CONF_INSTANCE_NAME,
-    CONF_LOOM_PORT,
-    CONF_LOOM_TOKEN,
-    CONF_TLS,
-    CONF_VERIFY_TLS,
-    DOMAIN,
-)
-from .control_unit import signal_central_state_changed
+from .const import BACKEND_LOOM, CONF_BACKEND, CONF_INSTANCE_NAME, CONF_LOOM_PORT, CONF_LOOM_TOKEN, DOMAIN
+from .control_unit import get_tls_settings, signal_central_state_changed
+from .support import plain_text
 
 if TYPE_CHECKING:
     from openccu_loom_client.compat.aiohomematic.central.adapter import LoomCentralAdapter
@@ -139,7 +131,9 @@ async def async_align_loom_serial(*, hass: HomeAssistant, entry: ConfigEntry[Con
             translation_placeholders={
                 "instance_name": str(entry.data.get(CONF_INSTANCE_NAME, entry.title)),
                 "serial": old_serial,
-                "centrals": "\n".join(f"- {name} ({serial})" for name, serial in serials.items()),
+                "centrals": "\n".join(
+                    f"- {plain_text(text=name)} ({plain_text(text=serial)})" for name, serial in serials.items()
+                ),
             },
         )
         return
@@ -165,12 +159,13 @@ async def _async_list_ccus(*, hass: HomeAssistant, entry: ConfigEntry[ControlUni
     from .config_flow import _async_loom_list_ccus  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     data = entry.data
+    tls_settings = get_tls_settings(data=data)
     return await _async_loom_list_ccus(
         hass,
         host=data[CONF_HOST],
         port=data.get(CONF_LOOM_PORT),
-        tls=data.get(CONF_TLS, False),
-        verify_tls=data.get(CONF_VERIFY_TLS, False),
+        tls=tls_settings.tls,
+        verify_tls=tls_settings.verify_tls,
         token=data.get(CONF_LOOM_TOKEN),
         base_path=None,
         box=dict(data),

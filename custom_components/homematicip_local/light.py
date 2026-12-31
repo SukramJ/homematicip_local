@@ -17,13 +17,15 @@ from homeassistant.components.light import LightEntity, LightEntityStateAttribut
 from homeassistant.components.light.const import ColorMode, LightEntityFeature
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
 from .backend_types import CUSTOM_DP_IP_FIXED_COLOR_LIGHT, CUSTOM_DP_SOUND_PLAYER_LED
+from .const import DOMAIN
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericEntity, AioHomematicGenericRestoreEntity
 from .services import ATTR_AVAILABLE_COLORS
 from .support import handle_homematic_errors
@@ -50,13 +52,13 @@ async def async_setup_entry(
         """Add light from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_LIGHT: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicLight(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicLight(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -170,7 +172,7 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
     def is_on(self) -> bool | None:
         """Return true if dimmer is on."""
         if self._data_point.is_valid:
-            return self._data_point.is_on is True
+            return self._data_point.is_on
         if (
             self.is_restored
             and self._restored_state
@@ -228,11 +230,12 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
         """Restore last_brightness from previous state."""
         await super().async_added_to_hass()
 
-        # Restore last_non_default_value from HA state for persistence across restarts
+        # Restore last_non_default_value from HA state for persistence across restarts,
+        # also for a light whose state is known and needs no restoring itself
         if (
-            self._restored_state is not None
-            and (stored := self._restored_state.attributes.get(ATTR_LAST_BRIGHTNESS)) is not None
-            and self._data_point.last_level is None
+            self._data_point.last_level is None
+            and (last_state := await self.async_get_last_state()) is not None
+            and (stored := last_state.attributes.get(ATTR_LAST_BRIGHTNESS)) is not None
         ):
             stored_level = self._data_point.brightness_to_level(int(stored))
             self._data_point.set_last_level(value=stored_level)
@@ -256,24 +259,22 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
     ) -> None:
         """Set LED on HmIP-MP3P devices."""
         if not isinstance(self._data_point, CUSTOM_DP_SOUND_PLAYER_LED):
-            _LOGGER.warning(
-                "set_led is only supported for HmIP-MP3P LED entities, not %s",
-                type(self._data_point).__name__,
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="not_a_sound_player",
+                translation_placeholders={"entity_id": self.entity_id},
             )
-            return
 
         kwargs: SoundPlayerLedOnArgs = {}
         if color is not None:
             # Convert fixed color name to hs_color tuple for aiohomematic
-            hs_color = FIXED_COLOR_TO_HS_CONVERTER.get(color.upper())
-            if hs_color is not None:
-                kwargs["hs_color"] = hs_color
-            else:
-                _LOGGER.warning(
-                    "Invalid color '%s'. Must be one of: %s",
-                    color,
-                    ", ".join(FIXED_COLOR_TO_HS_CONVERTER.keys()),
+            if (hs_color := FIXED_COLOR_TO_HS_CONVERTER.get(color.upper())) is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="led_color_not_supported",
+                    translation_placeholders={"color": color, "colors": ", ".join(FIXED_COLOR_TO_HS_CONVERTER)},
                 )
+            kwargs["hs_color"] = hs_color
         if brightness is not None:
             kwargs["brightness"] = brightness
         if on_time is not None:
@@ -289,8 +290,8 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
 
     @callback
     def async_set_on_time(self, on_time: float) -> None:
-        """Set the on time of the light."""
-        self._data_point.set_timer_on_time(on_time=on_time)
+        """Stage the on time for the next switch-on."""
+        self._async_stage_on_time(on_time=on_time)
 
     @override
     @handle_homematic_errors

@@ -18,7 +18,7 @@ from aiohomematic.interfaces import (
 from aiohomematic.model.hub import SysvarDpSensor
 from aiohomematic.model.week_profile_data_point import WeekProfileDataPoint
 from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import ATTR_CONFIG_ENTRY_ID, EntityCategory
+from homeassistant.const import ATTR_CONFIG_ENTRY_ID, MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -29,7 +29,7 @@ from . import HomematicConfigEntry
 from .backend_types import LOOM_DP_ALARM_CONTROL_PANEL, LOOM_DP_LAST_SEEN
 from .const import CLIMATE_SCHEDULE_API_VERSION, DOMAIN, SCHEDULE_API_VERSION, HmEntityState
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .entity_helpers import HmSensorEntityDescription
 from .generic_entity import (
     ATTR_SCHEDULE_DATA,
@@ -86,24 +86,26 @@ async def async_setup_entry(
         """Add sensor from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_SENSOR: Adding %i data points", len(data_points))
 
-        entities: list[SensorEntity] = []
-        for data_point in data_points:
+        def create_sensor(
+            data_point: GenericDataPointProtocol[Any]
+            | CalculatedDataPointProtocol
+            | CombinedDataPointProtocol
+            | LoomDpLastSeen,
+        ) -> SensorEntity | None:
+            """Return the entity for the data point."""
             if isinstance(data_point, CombinedDataPointProtocol):
-                continue
+                return None
             # The loom "last seen" data point rides the sensor category but is
-            # no generic data point: AioHomematicSensor would fail on it, and
-            # with it every sensor of the same announce.
+            # no generic data point, so AioHomematicSensor would fail on it.
             if isinstance(data_point, LOOM_DP_LAST_SEEN):
-                entities.append(AioHomematicLastSeenSensor(control_unit=control_unit, data_point=data_point))
-                continue
+                return AioHomematicLastSeenSensor(control_unit=control_unit, data_point=data_point)
             # mypy cannot narrow away a variable-length isinstance tuple.
-            entities.append(
-                AioHomematicSensor(
-                    control_unit=control_unit,
-                    data_point=cast("GenericDataPointProtocol[Any] | CalculatedDataPointProtocol", data_point),
-                )
+            return AioHomematicSensor(
+                control_unit=control_unit,
+                data_point=cast("GenericDataPointProtocol[Any] | CalculatedDataPointProtocol", data_point),
             )
-        if entities:
+
+        if entities := async_create_entities(data_points=data_points, create=create_sensor):
             async_add_entities(entities)
 
     @callback
@@ -111,9 +113,10 @@ async def async_setup_entry(
         """Add sysvar sensor from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_HUB_SENSOR: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicSysvarSensor(control_unit=control_unit, data_point=data_point) for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicSysvarSensor(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -121,13 +124,13 @@ async def async_setup_entry(
         """Add week profile sensor from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_WEEK_PROFILE_SENSOR: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicWeekProfileSensor(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicWeekProfileSensor(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -135,12 +138,15 @@ async def async_setup_entry(
         """Add a latched-detector counter per alarm panel (openccu-loom only)."""
         _LOGGER.debug("ASYNC_ADD_ALARM_TRIGGERED_MOTION_SENSOR: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicAlarmTriggeredMotionSensor(control_unit=control_unit, data_point=data_point)
-            for data_point in data_points
+        if entities := async_create_entities(
+            data_points=data_points,
             # Loom-only surface: the tuple is empty on a CCU-only install.
-            if isinstance(data_point, LOOM_DP_ALARM_CONTROL_PANEL)
-        ]:
+            create=lambda data_point: (
+                AioHomematicAlarmTriggeredMotionSensor(control_unit=control_unit, data_point=data_point)
+                if isinstance(data_point, LOOM_DP_ALARM_CONTROL_PANEL)
+                else None
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -280,15 +286,20 @@ class AioHomematicSensor(
         """Take an entity_id change in place; nothing here is keyed on the entity_id."""
         super().async_entity_id_changed(old_entity_id)
 
+    @callback
+    @override
+    def _async_data_point_updated(self, *, event: DataPointStateChangedEvent) -> None:
+        """Drop the restored value at the first valid value."""
+        if self._data_point.is_valid:
+            self._restored_native_value = None
+        super()._async_data_point_updated(event=event)
+
 
 class AioHomematicSysvarSensor(AioHomematicGenericSysvarEntity[SysvarDpSensor], SensorEntity):
     """Representation of the HomematicIP hub sensor entity."""
 
-    _unrecorded_attributes = frozenset(
-        AioHomematicGenericHubEntity.NO_RECORDED_ATTRIBUTES
-        | {f"alarm_{i}" for i in range(1, 100)}
-        | {f"message_{i}" for i in range(1, 200)}
-    )
+    # The alarm and service messages carry one attribute each, however many there are.
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
         self,

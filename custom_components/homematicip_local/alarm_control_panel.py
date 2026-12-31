@@ -28,6 +28,7 @@ from homeassistant.components.alarm_control_panel.const import (
     AlarmControlPanelState,
     CodeFormat,
 )
+from homeassistant.const import MATCH_ALL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -35,7 +36,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import HomematicConfigEntry
 from .backend_types import LOOM_DP_ALARM_CONTROL_PANEL
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicAlarmEntity
 from .support import handle_homematic_errors
 
@@ -74,16 +75,19 @@ async def async_setup_entry(
         """Add alarm control panels from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_ALARM_CONTROL_PANEL: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicAlarmControlPanel(
-                control_unit=control_unit,
-                data_point=data_point,
-            )
-            for data_point in data_points
+        if entities := async_create_entities(
+            data_points=data_points,
             # Loom-only surface: the tuple is empty on a CCU-only install,
             # so a stray announce can never spawn a panel there.
-            if isinstance(data_point, LOOM_DP_ALARM_CONTROL_PANEL)
-        ]:
+            create=lambda data_point: (
+                AioHomematicAlarmControlPanel(
+                    control_unit=control_unit,
+                    data_point=data_point,
+                )
+                if isinstance(data_point, LOOM_DP_ALARM_CONTROL_PANEL)
+                else None
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -102,6 +106,9 @@ async def async_setup_entry(
 class AioHomematicAlarmControlPanel(AioHomematicAlarmEntity, AlarmControlPanelEntity):
     """Representation of the HomematicIP alarm control panel entity (openccu-loom)."""
 
+    # Countdowns, blockers and triggers change by the second and matter only live.
+    _unrecorded_attributes = frozenset({MATCH_ALL})
+
     def __init__(
         self,
         control_unit: ControlUnit,
@@ -115,10 +122,6 @@ class AioHomematicAlarmControlPanel(AioHomematicAlarmEntity, AlarmControlPanelEn
             # differ nominally, hence the cast.
             data_point=cast("GenericHubDataPointProtocol", data_point),
         )
-        features = AlarmControlPanelEntityFeature(0)
-        for mode in data_point.supported_modes:
-            features |= _FEATURE_BY_MODE.get(mode, AlarmControlPanelEntityFeature(0))
-        self._attr_supported_features = features
 
     @property
     def _panel(self) -> LoomDpAlarmControlPanel:
@@ -168,6 +171,15 @@ class AioHomematicAlarmControlPanel(AioHomematicAlarmEntity, AlarmControlPanelEn
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the panel's live detail (mode, countdown, readiness, incident)."""
         return dict(self._panel.attributes)
+
+    @property
+    @override
+    def supported_features(self) -> AlarmControlPanelEntityFeature:
+        """Return the modes the panel can be armed in; an edit of the area changes them while running."""
+        features = AlarmControlPanelEntityFeature(0)
+        for mode in self._panel.supported_modes:
+            features |= _FEATURE_BY_MODE.get(mode, AlarmControlPanelEntityFeature(0))
+        return features
 
     @handle_homematic_errors
     @override

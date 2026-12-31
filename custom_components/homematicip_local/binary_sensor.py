@@ -16,7 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericRestoreEntity, AioHomematicGenericSysvarEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -35,19 +35,20 @@ async def async_setup_entry(
     def async_add_binary_sensor(data_points: tuple[DpBinarySensor, ...]) -> None:
         """Add binary_sensor from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_BINARY_SENSOR: Adding %i data points", len(data_points))
-        if entities := [
-            AioHomematicBinarySensor(control_unit=control_unit, data_point=data_point) for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicBinarySensor(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     @callback
     def async_add_hub_binary_sensor(data_points: tuple[SysvarDpBinarySensor, ...]) -> None:
         """Add sysvar binary sensor from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_HUB_BINARY_SENSOR: Adding %i data points", len(data_points))
-        if entities := [
-            AioHomematicSysvarBinarySensor(control_unit=control_unit, data_point=data_point)
-            for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicSysvarBinarySensor(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -85,7 +86,7 @@ class AioHomematicBinarySensor(AioHomematicGenericRestoreEntity[DpBinarySensor],
             and (restored_state := self._restored_state.state) not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
         ):
             return restored_state == STATE_ON
-        return self._data_point.default
+        return None
 
 
 class AioHomematicSysvarBinarySensor(AioHomematicGenericSysvarEntity[SysvarDpBinarySensor], BinarySensorEntity):
@@ -95,4 +96,4 @@ class AioHomematicSysvarBinarySensor(AioHomematicGenericSysvarEntity[SysvarDpBin
     @override
     def is_on(self) -> bool | None:
         """Return the native value of the entity."""
-        return bool(self._data_point.value)
+        return None if (value := self._data_point.value) is None else bool(value)

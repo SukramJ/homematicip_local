@@ -11,6 +11,12 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 DOMAIN: Final = "homematicip_local"
 HMIP_LOCAL_MIN_HA_VERSION: Final = "2026.11.0"
 
+# Version of the config entry data. async_migrate_entry brings an older entry here. A
+# change an earlier release can still read raises the minor version only, so that Home
+# Assistant loads the entry after a downgrade.
+ENTRY_VERSION: Final = 18
+ENTRY_MINOR_VERSION: Final = 2
+
 # The openccu-loom alarm system gets a device registry object of its own
 # instead of hanging off a CCU. Alarm zones are daemon-level and may hold
 # sensors of several CCUs, so attributing them to one central states a

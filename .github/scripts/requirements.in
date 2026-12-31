@@ -1,0 +1,6 @@
+# What the issue scripts import; requirements.txt fixes it with hashes:
+# uv pip compile --generate-hashes --only-binary :all: --python-version 3.14 \
+#   --python-platform x86_64-manylinux_2_28 .github/scripts/requirements.in -o .github/scripts/requirements.txt
+anthropic
+PyGithub
+PyYAML

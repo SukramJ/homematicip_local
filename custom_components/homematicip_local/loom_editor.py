@@ -44,6 +44,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import BACKEND_LOOM, CONF_BACKEND
 from .control_unit import signal_central_state_changed
+from .loom_editor_signature import is_signed_by_release
 
 if TYPE_CHECKING:
     from openccu_loom_client.compat.aiohomematic.central.adapter import LoomCentralAdapter
@@ -217,7 +218,8 @@ class LoomEditorRelay:
         ``None`` when the daemon has no editor component this integration can
         host: a 404 (a build without the bundle, or a daemon older than the
         editor) or a manifest of an older shape (route strings instead of
-        method + prefix, before openccu-loom REST API 19.0.0).
+        method + prefix, before openccu-loom REST API 19.0.0). Also when the
+        module is not signed by a release (:mod:`.loom_editor_signature`).
         """
         if self._manifest_read:
             return self._manifest
@@ -226,6 +228,18 @@ class LoomEditorRelay:
         if manifest is not None and not _SHA256_HEX_RE.fullmatch(manifest.hash):
             _LOGGER.warning(
                 "The openccu-loom daemon names an editor module hash that is not SHA-256: %r", manifest.hash
+            )
+            manifest = None
+        # The signature covers the hash, and get_module() serves only bytes
+        # with that hash, so an unsigned module never reaches a browser.
+        if manifest is not None and not is_signed_by_release(
+            module_hash=manifest.hash,
+            signature=getattr(manifest, "signature", None),
+            key_id=getattr(manifest, "signature_key_id", None),
+        ):
+            _LOGGER.warning(
+                "The device editor of the openccu-loom daemon carries no valid signature of an openccu-loom release and "
+                "is not loaded. The configuration panel needs openccu-loom 0.131.0 or newer for it"
             )
             manifest = None
         if generation == self._generation:
@@ -509,13 +523,30 @@ async def ws_loom_editor_subscribe(
     def forward(frame: dict[str, Any]) -> None:
         connection.send_message(event_message(msg_id, frame))
 
+    # Registered before the wait, so that a connection that closes meanwhile is noticed.
+    remove: Callable[[], None] | None = None
+    closed = False
+
+    @callback
+    def unsubscribe() -> None:
+        nonlocal closed
+        closed = True
+        if remove is not None:
+            remove()
+
+    connection.subscriptions[msg_id] = unsubscribe
     try:
         remove = await relay.add_listener(on_frame=forward)
     except Exception as err:
+        connection.subscriptions.pop(msg_id, None)
+        if closed:
+            return
         if not _send_relay_error(connection=connection, msg_id=msg_id, err=err):
             raise
         return
-    connection.subscriptions[msg_id] = remove
+    if closed:
+        remove()
+        return
     connection.send_result(msg_id)
 
 

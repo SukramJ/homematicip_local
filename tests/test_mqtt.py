@@ -9,11 +9,22 @@ Covers:
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.homematicip_local.mqtt import MQTTConsumer
+from custom_components.homematicip_local.const import (
+    BACKEND_LOOM,
+    CONF_ADVANCED_CONFIG,
+    CONF_BACKEND,
+    CONF_ENABLE_MQTT,
+    CONF_MQTT_PREFIX,
+    DOMAIN,
+)
+from custom_components.homematicip_local.mqtt import MQTTConsumer, async_update_mqtt_prefix_issues
+from homeassistant.config_entries import ConfigEntryDisabler
+from homeassistant.helpers import issue_registry as ir
 
 
 class _QueryFacadeStub:
@@ -135,3 +146,68 @@ class TestMQTTConsumer:
         call_kwargs = central._mock_sv.event.call_args.kwargs
         assert call_kwargs["value"] == 42
         assert "received_at" in call_kwargs
+
+
+class TestPayload:
+    """Whatever a topic carries, the consumer takes only a readable value."""
+
+    @pytest.mark.parametrize("payload", ["", "no json", "[1]", "3", "null", "{}", '{"v": "' + "x" * 70000 + '"}'])
+    def test_unusable_payload_is_ignored(self, hass, caplog, payload: str) -> None:
+        caplog.set_level("INFO")
+        central = _CentralStub()
+        consumer = MQTTConsumer(hass=hass, central=central, mqtt_prefix="prefix")
+        consumer._on_device_mqtt_msg_receive(_msg("prefix/devices/a", payload))  # pylint: disable=protected-access
+        consumer._on_sysvar_mqtt_msg_receive(_msg("prefix/sysvar/a", payload))  # pylint: disable=protected-access
+        central._mock_dp.event.assert_not_called()
+        central.hub_coordinator.get_sysvar_data_point.assert_not_called()
+        assert not caplog.records
+
+
+class TestSharedPrefix:
+    """Entries that listen on one prefix get a repair until they no longer do."""
+
+    @staticmethod
+    def _entry(hass, title: str, **data) -> MockConfigEntry:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            title=title,
+            data={
+                "instance_name": title,
+                "host": "h",
+                CONF_ADVANCED_CONFIG: {CONF_ENABLE_MQTT: True, CONF_MQTT_PREFIX: "p"},
+                **data,
+            },
+        )
+        entry.add_to_hass(hass)
+        return entry
+
+    @pytest.mark.asyncio
+    async def test_issue_comes_and_goes(self, hass) -> None:
+        one = self._entry(hass, "One")
+        two = self._entry(hass, "[Two](x)")
+        self._entry(hass, "Loom", **{CONF_BACKEND: BACKEND_LOOM})
+        async_update_mqtt_prefix_issues(hass=hass)
+        issues = ir.async_get(hass)
+        issue = issues.async_get_issue(DOMAIN, f"{one.entry_id}_mqtt_prefix_shared")
+        assert issue is not None
+        assert issue.translation_placeholders["instance_name"] == "One"
+        assert "](" not in issue.translation_placeholders["other"]
+        assert len(issues.issues) == 2
+
+        with patch("custom_components.homematicip_local.cleanup_files"):
+            await hass.config_entries.async_remove(two.entry_id)
+        assert not issues.issues
+
+    @pytest.mark.asyncio
+    async def test_own_prefixes_or_a_disabled_entry(self, hass) -> None:
+        self._entry(hass, "One")
+        self._entry(hass, "Two", **{CONF_ADVANCED_CONFIG: {CONF_ENABLE_MQTT: True, CONF_MQTT_PREFIX: "q"}})
+        self._entry(hass, "Three", **{CONF_ADVANCED_CONFIG: {CONF_MQTT_PREFIX: "p"}})
+        MockConfigEntry(
+            domain=DOMAIN,
+            title="Four",
+            disabled_by=ConfigEntryDisabler.USER,
+            data={CONF_ADVANCED_CONFIG: {CONF_ENABLE_MQTT: True, CONF_MQTT_PREFIX: "p"}},
+        ).add_to_hass(hass)
+        async_update_mqtt_prefix_issues(hass=hass)
+        assert not ir.async_get(hass).issues

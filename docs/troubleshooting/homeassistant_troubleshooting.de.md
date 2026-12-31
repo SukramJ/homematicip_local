@@ -1,7 +1,7 @@
 ---
 translation_source: docs/troubleshooting/homeassistant_troubleshooting.md
-translation_date: 2026-12-06
-translation_source_hash: ce4d0e743e24
+translation_date: 2026-12-31
+translation_source_hash: 46d8b943c1f5
 ---
 
 # Häufige Probleme und Fehlerbehebung (Home Assistant)
@@ -41,6 +41,7 @@ Dieser Abschnitt bietet eine schnelle Übersicht über häufige Symptome und der
 | Reparaturmeldung "Incomplete device data"                    | Paramset-Beschreibungen für Geräte fehlen, CCU-Datenkorruption oder Kommunikationsproblem                                                 | [3M](#m-unvollstandige-geratedaten)                                        |
 | "GET_ALL_DEVICE_DATA failed" + JSONDecodeError               | Geräte-/Channel-Name enthält ungültige Zeichen, die die JSON-Ausgabe beschädigen                                                          | [3N](#n-get_all_device_data-fehlgeschlagen-json-parse-fehler)              |
 | openccu-loom-Eintrag startet nicht oder fragt nach einem Token | Daemon nicht erreichbar, Token abgelehnt, TLS-Einstellung oder Daemon und Integration passen nicht zusammen | [3O](#o-openccu-loom-backend) |
+| Reparaturhinweis „… meldet Entitäten von …“ | Dasselbe Gerät oder dieselbe CCU ist in zwei Einträgen der Integration eingerichtet | [3P](#p-entities-belong-to-another-entry) |
 
 ---
 
@@ -759,6 +760,20 @@ Eine Erkennungskarte, die wie die eines neuen Daemons aussieht, öffnet diesen D
 
 openccu-lite ohne sein Logic-Add-on bedient keinen Hub. Die Entitäten bleiben unter ihren Schlüsseln registriert und werden wieder aufgenommen, sobald das Add-on läuft; bleiben sie nicht verfügbar, den Eintrag neu laden.
 
+### P) Entities gehören zu einem anderen Eintrag {#p-entities-belong-to-another-entry}
+
+**Symptome:**
+
+- Reparaturhinweis: „… meldet Entitäten von …“
+- Entities fehlen in einem Eintrag der Integration und sind in einem anderen vorhanden
+
+**Ursache:** Zwei Einträge der Integration melden dieselben Entities, weil ein Gerät oder eine CCU doppelt eingerichtet ist. Die Entities bleiben bei dem Eintrag, der sie registriert hat.
+
+**Lösungen:**
+
+1. **Beide Einträge führen zur selben CCU**: einen der Einträge entfernen und den anderen neu laden. Keine Geräte löschen: Das entfernt sie auch aus der CCU
+2. **Die Geräte sind zu einer anderen CCU umgezogen**: im alten Eintrag löschen und den neuen neu laden. Ein Gerät, das die alte CCU noch kennt, wird auch dort entfernt
+
 ---
 
 ## 4) Netzwerk, Ports und Container
@@ -901,7 +916,7 @@ Die Integration bietet eine Funktion zum Herunterladen der Diagnose:
 3. Auf das Drei-Punkte-Menü klicken
 4. **Download diagnostics** auswählen
 
-Diese Datei enthält nützliche Verbindungs- und Konfigurationsdaten für die Fehlerbehebung.
+Diese Datei enthält nützliche Verbindungs- und Konfigurationsdaten für die Fehlerbehebung. Anmeldedaten, Adresse und Seriennummer der CCU und die Geräteadressen sind unkenntlich gemacht; der Name des Eintrags und andere Namen können darin stehen, deshalb die Datei vor dem Veröffentlichen durchsehen.
 
 ---
 

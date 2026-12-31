@@ -110,6 +110,13 @@ screenshot, the channel's text and a Playwright trace
 
 Build the Go binaries with `make ui-build && make build-all` in the
 openccu-loom repo (the SPA build embeds the editor component). The
+editor relay tests need the component signed between the two steps:
+
+```bash
+export E2E_EDITOR_PUBLIC_KEY="$(python tests/e2e/sign_editor.py <openccu-loom>/internal/north/ui/spa_dist/component)"
+```
+
+The
 backend stack must match the pinned Python clients:
 
 - The daemon must serve the wire surface the pinned `openccu-loom-client`

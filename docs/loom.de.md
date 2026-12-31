@@ -1,7 +1,7 @@
 ---
 translation_source: docs/loom.md
-translation_date: 2026-12-24
-translation_source_hash: 29f514c9b691
+translation_date: 2026-12-31
+translation_source_hash: 6fb558b0f68d
 ---
 
 # openccu-loom-Backend (Beta)
@@ -56,9 +56,9 @@ Ein Daemon, der sich nicht per mDNS ankündigen kann — etwa wenn Home Assistan
 - **TLS verwenden an** → nur HTTPS wird versucht.
 - **TLS verwenden aus** → erst HTTPS, dann unverschlüsseltes HTTP. Das Schema, das geantwortet hat, wird im Eintrag gespeichert.
 
-Ab Werk spricht der Daemon unverschlüsseltes HTTP auf Port 8119. Bleibt **TLS verwenden** eingeschaltet, antwortet ein solcher Daemon nicht und das Formular meldet *Verbindung zur CCU … nicht möglich* — TLS ausschalten und erneut absenden.
+Ab Werk spricht der Daemon unverschlüsseltes HTTP auf Port 8119. Bleibt **TLS verwenden** eingeschaltet, antwortet ein solcher Daemon nicht und das Formular meldet *Verbindung zur CCU … nicht möglich* — TLS ausschalten und erneut absenden. Ohne TLS verlangt die Anmeldeseite, **Diese Verbindung ohne Verschlüsselung verwenden** zu bestätigen; bis dahin wird kein Token gesendet und keine Kopplung gestartet.
 
-Ein Zertifikat, das die Prüfung nicht besteht, zählt als „keine HTTPS-Antwort“; die Anfrage wird nie ohne Prüfung wiederholt. Für ein selbstsigniertes Zertifikat **TLS-Zertifikat prüfen** ausschalten. Bei der Einrichtung gibt es diesen Schalter nur im manuellen Formular; ein über seine Erkennungskarte eingerichteter oder aus der Netzwerksuche gewählter Daemon prüft das Zertifikat. Um einen gefundenen Daemon mit selbstsigniertem Zertifikat einzurichten, **Manuelle Eingabe** wählen und seine Adresse eintragen. Danach lässt er sich unter **Konfigurieren → Daemon-Verbindung** ändern.
+Ein Zertifikat, dem Home Assistant nicht vertraut, führt nie zu unverschlüsseltem HTTP, und die Anfrage wird nicht ohne Prüfung wiederholt. Das Formular weist darauf hin; für ein selbstsigniertes Zertifikat des eigenen Systems **TLS-Zertifikat prüfen** ausschalten. Ein über seine Erkennungskarte eingerichteter oder aus der Netzwerksuche gewählter Daemon prüft das Zertifikat; schlägt das fehl, öffnet sich das manuelle Formular mit der eingetragenen Adresse. Danach lässt er sich unter **Konfigurieren → Daemon-Verbindung** ändern.
 
 ### Anmelden
 
@@ -86,14 +86,16 @@ Nach der Anmeldung fragt Home Assistant den Daemon nach den CCUs, die er bedient
 Der Eintrag ist an die **Seriennummer** der CCU gebunden:
 
 - Diese CCU hat bereits einen openccu-loom-Eintrag → *Eintrag mit der Seriennummer … ist bereits konfiguriert*.
-- Diese CCU hat bereits einen Eintrag mit direkter CCU-Verbindung → der bestehende Eintrag wechselt das Backend an Ort und Stelle ([siehe unten](#switching-backends)).
-- Sonst wird ein neuer Eintrag angelegt. Sein Titel ist der Instanzname aus dem manuellen Formular oder der CCU-Name, den der Daemon meldet.
+- Diese CCU hat bereits einen Eintrag mit direkter CCU-Verbindung → nach deiner Bestätigung wechselt der bestehende Eintrag das Backend an Ort und Stelle ([siehe unten](#switching-backends)).
+- Sonst wird ein neuer Eintrag angelegt. Sein Titel ist der Instanzname aus dem manuellen Formular oder der CCU-Name, den der Daemon meldet; trägt schon ein anderer Eintrag diesen Namen, kommt eine Zahl hinzu.
 
 ---
 
 ## Automatische Erkennung
 
-Ein Daemon kündigt sich per mDNS an (`_openccu-loom._tcp`). Home Assistant zeigt dann eine Erkennungskarte mit dem Titel `<Name>/<Host> (openccu-loom Beta)`; ein Klick darauf führt direkt zur Anmeldeseite.
+Ein Daemon kündigt sich per mDNS an (`_openccu-loom._tcp`). Home Assistant zeigt dann eine Erkennungskarte mit dem Titel `<Name>/<Host> (openccu-loom Beta)`; beim Öffnen zeigt sie Name und Adresse und wartet auf deine Bestätigung, denn eine solche Meldung kann jeder im Netzwerk senden. Erst dann fragt Home Assistant den Daemon, und die Anmeldeseite folgt.
+
+Höchstens zehn gefundene Daemons warten gleichzeitig; weitere erscheinen, sobald du einige eingerichtet oder ignoriert hast.
 
 Die Karte erscheint **nicht**, wenn jede CCU, die der Daemon ankündigt, schon einen openccu-loom-Eintrag hat. Eine CCU, die nur mit direkter CCU-Verbindung eingerichtet ist, lässt die Karte stehen — über diese Karte wechselt man sie zu openccu-loom.
 
@@ -110,7 +112,7 @@ Bestätigen übernimmt Host und Port und lädt den Eintrag neu. Hast du den Daem
 
 ## Backend wechseln {#switching-backends}
 
-Wird eine CCU eingerichtet, die schon mit dem **anderen** Backend konfiguriert ist, wechselt der bestehende Eintrag an Ort und Stelle. Der Dialog endet mit *Backend für die bereits konfigurierte CCU gewechselt. Der bestehende Eintrag behält Einstellungen, Entitäten und Verlauf.*
+Wird eine CCU eingerichtet, die schon mit dem **anderen** Backend konfiguriert ist, wechselt der bestehende Eintrag an Ort und Stelle. Der Dialog **Vorhandenen Eintrag umstellen?** zeigt vorher die alte und die neue Adresse; bis zur Bestätigung bleibt der Eintrag, wie er ist. Der Dialog endet mit *Backend für die bereits konfigurierte CCU gewechselt. Der bestehende Eintrag behält Einstellungen, Entitäten und Verlauf.*
 
 | | Direkte CCU → openccu-loom | openccu-loom → direkte CCU |
 | --- | --- | --- |
@@ -131,13 +133,13 @@ Ein Eintrag hält immer nur die Anmeldedaten seines aktuellen Backends. Wer zur�
 
 | Menüpunkt | Inhalt |
 | --- | --- |
-| **Daemon-Verbindung** | Host, Port, TLS, Zertifikatsprüfung und die Anmeldeinformation des Eintrags — das Box-Token bei einem Eintrag über eine openccu-lite-Box, sonst das API-Token. Ein leer gelassenes Box-Token behält das gespeicherte. Ein Wechsel zwischen Box und direkter Verbindung ist hier nicht möglich. |
+| **Daemon-Verbindung** | Host, Port, TLS, Zertifikatsprüfung und die Anmeldeinformation des Eintrags — das Box-Token bei einem Eintrag über eine openccu-lite-Box, sonst das API-Token. Das Feld der Anmeldeinformation ist zuerst leer; bleibt es leer, gilt die gespeicherte weiter. Ein Wechsel zwischen Box und direkter Verbindung ist hier nicht möglich. |
 | **Erweiterte Einstellungen** | Systembenachrichtigungen und Untergeräte — die übrigen erweiterten Optionen gehören dem Daemon. |
 | **Zeitplan-Bearbeitung** | Nicht-Administratoren das Bearbeiten von Zeitplänen erlauben. |
 
 ### Verbindung ändern {#changing-the-connection}
 
-**Daemon-Verbindung** in den Optionen und **Neu konfigurieren** am Eintrag nutzen dasselbe Formular. Bevor etwas gespeichert wird, verbindet sich Home Assistant mit den neuen Werten zum Daemon. Ein falscher Host, Port oder ein falsches Token wird im Formular mit *Verbindung zur CCU … nicht möglich* oder *Authentifizierung bei CCU … fehlgeschlagen* beantwortet (der Text spricht von der CCU, gemeint ist der Daemon); gespeichert wird erst, wenn der Daemon die Verbindung annimmt. Ob der Daemon die CCU dieses Eintrags bedient, prüft dieser Test nicht. Diese Formulare nutzen den TLS-Schalter genau wie eingestellt — ein Ausweichen von HTTPS auf HTTP gibt es hier nicht.
+**Daemon-Verbindung** in den Optionen und **Neu konfigurieren** am Eintrag nutzen dasselbe Formular. Bevor etwas gespeichert wird, verbindet sich Home Assistant mit den neuen Werten zum Daemon. Ein falscher Host, Port oder ein falsches Token wird im Formular mit *Verbindung zur CCU … nicht möglich* oder *Authentifizierung bei CCU … fehlgeschlagen* beantwortet (der Text spricht von der CCU, gemeint ist der Daemon); gespeichert wird erst, wenn der Daemon die Verbindung annimmt. Bedient der Daemon andere CCUs als die dieses Eintrags, fragt der Dialog **Andere CCU?** nach, bevor sich der Eintrag ändert. Diese Formulare nutzen den TLS-Schalter genau wie eingestellt — ein Ausweichen von HTTPS auf HTTP gibt es hier nicht.
 
 ### Erneut anmelden {#signing-in-again}
 
@@ -179,7 +181,7 @@ Die Plattform `alarm_control_panel` gibt es nur beim openccu-loom-Backend. Alle 
 
 ### Gerätekonfigurations-Panel
 
-Bei einem openccu-loom-Eintrag zeigt das [Konfigurations-Panel](features/config_panel.md) den **eigenen Geräte-Editor des Daemons** statt seiner eigenen Seiten für Geräte- und Kanalkonfiguration, Änderungsverlauf, Direktverknüpfungen und die Geräteliste der Zeitpläne; die Integration lehnt ihre eigenen Befehle für diese Seiten dort ab. Bei einem Daemon ohne Editor-Komponente bleibt der Editor für diesen Eintrag aus.
+Bei einem openccu-loom-Eintrag zeigt das [Konfigurations-Panel](features/config_panel.md) den **eigenen Geräte-Editor des Daemons** statt seiner eigenen Seiten für Geräte- und Kanalkonfiguration, Änderungsverlauf, Direktverknüpfungen und die Geräteliste der Zeitpläne; die Integration lehnt ihre eigenen Befehle für diese Seiten dort ab. Bei einem Daemon ohne Editor-Komponente bleibt der Editor für diesen Eintrag aus. Der Editor läuft in deinem Browser mit deinen Rechten, deshalb lädt ihn die Integration nur mit einer gültigen Signatur eines openccu-loom-Releases; dafür ist openccu-loom 0.131.0 oder neuer nötig.
 
 Der Link **Besuchen** auf einer Geräteseite führt zum Gerät in der Weboberfläche des Daemons. Er nutzt die öffentliche Adresse, die der Daemon meldet; ohne sie wird er aus der Verbindungsadresse abgeleitet und kann hinter einem Proxy falsch sein.
 

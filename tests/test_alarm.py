@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from custom_components.homematicip_local.alarm_control_panel import AioHomematicAlarmControlPanel
 from custom_components.homematicip_local.button import AioHomematicAlarmMotionResetButton
 from custom_components.homematicip_local.const import (
     ALARM_DEVICE_IDENTIFIER,
@@ -14,6 +15,7 @@ from custom_components.homematicip_local.const import (
     DOMAIN,
 )
 from custom_components.homematicip_local.sensor import AioHomematicAlarmTriggeredMotionSensor
+from homeassistant.components.alarm_control_panel.const import AlarmControlPanelEntityFeature
 
 # pylint: disable=protected-access
 
@@ -96,6 +98,22 @@ class TestAlarmDeviceInfo:
         not two describing the same zones.
         """
         assert ALARM_DEVICE_IDENTIFIER == "openccu-loom_alarm"
+
+
+class TestPanelModes:
+    """The modes a panel can be armed in."""
+
+    def test_an_edited_area_changes_the_modes(self) -> None:
+        """The daemon tells the modes of a running panel, not only of a new one."""
+        mock_dp = _create_mock_panel()
+        mock_dp.supported_modes = ("full",)
+        panel = _create_entity(AioHomematicAlarmControlPanel, mock_dp=mock_dp)
+        assert panel.supported_features == AlarmControlPanelEntityFeature.ARM_AWAY
+        mock_dp.supported_modes = ("full", "night")
+        assert (
+            panel.supported_features
+            == AlarmControlPanelEntityFeature.ARM_AWAY | AlarmControlPanelEntityFeature.ARM_NIGHT
+        )
 
 
 class TestMotionResetButton:

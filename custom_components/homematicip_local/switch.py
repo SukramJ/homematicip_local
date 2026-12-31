@@ -19,7 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import HomematicConfigEntry
 from .backend_types import CUSTOM_DP_SWITCH, PROGRAM_DP_SWITCH, SYSVAR_DP_SWITCH
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import (
     AioHomematicGenericEntity,
     AioHomematicGenericProgramEntity,
@@ -27,6 +27,7 @@ from .generic_entity import (
     AioHomematicGenericSysvarEntity,
     get_schedule_name,
 )
+from .permissions import async_require_admin, is_access_right_data_point
 from .support import handle_homematic_errors
 
 _LOGGER = logging.getLogger(__name__)
@@ -47,13 +48,13 @@ async def async_setup_entry(
         """Add switch from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_SWITCH: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicSwitch(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicSwitch(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -61,18 +62,24 @@ async def async_setup_entry(
         """Add sysvar switch from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_HUB_SWITCH: Adding %i data points", len(data_points))
 
-        if sysvar_entities := [
-            AioHomematicSysvarSwitch(control_unit=control_unit, data_point=data_point)
-            for data_point in data_points
-            if isinstance(data_point, SYSVAR_DP_SWITCH)
-        ]:
+        if sysvar_entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: (
+                AioHomematicSysvarSwitch(control_unit=control_unit, data_point=data_point)
+                if isinstance(data_point, SYSVAR_DP_SWITCH)
+                else None
+            ),
+        ):
             async_add_entities(sysvar_entities)
 
-        if program_entities := [
-            AioHomematicProgramSwitch(control_unit=control_unit, data_point=data_point)
-            for data_point in data_points
-            if isinstance(data_point, PROGRAM_DP_SWITCH)
-        ]:
+        if program_entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: (
+                AioHomematicProgramSwitch(control_unit=control_unit, data_point=data_point)
+                if isinstance(data_point, PROGRAM_DP_SWITCH)
+                else None
+            ),
+        ):
             async_add_entities(program_entities)
 
     @callback
@@ -80,9 +87,10 @@ async def async_setup_entry(
         """Add schedule channel switch from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_SCHEDULE_SWITCH: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicScheduleSwitch(control_unit=control_unit, data_point=data_point) for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicScheduleSwitch(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -147,7 +155,7 @@ class AioHomematicSwitch(AioHomematicGenericRestoreEntity[CustomDpSwitch | DpSwi
     def is_on(self) -> bool | None:
         """Return true if switch is on."""
         if self._data_point.is_valid:
-            return bool(self._data_point.value)
+            return None if (value := self._data_point.value) is None else bool(value)
         if (
             self.is_restored
             and self._restored_state
@@ -163,19 +171,26 @@ class AioHomematicSwitch(AioHomematicGenericRestoreEntity[CustomDpSwitch | DpSwi
     @handle_homematic_errors
     async def async_set_on_time(self, on_time: float) -> None:
         """Stage the on time for the next switch-on."""
-        self._data_point.set_timer_on_time(on_time=on_time)
+        self._async_stage_on_time(on_time=on_time)
 
     @override
     @handle_homematic_errors
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the switch off."""
+        await self._async_check_access_right()
         await self._data_point.turn_off()
 
     @override
     @handle_homematic_errors
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the switch on."""
+        await self._async_check_access_right()
         await self._data_point.turn_on()
+
+    async def _async_check_access_right(self) -> None:
+        """Leave a switch that grants or revokes access to administrators and automations."""
+        if is_access_right_data_point(self._data_point):
+            await async_require_admin(hass=self.hass, context=self._context)
 
 
 class AioHomematicSysvarSwitch(AioHomematicGenericSysvarEntity[SysvarDpSwitch], SwitchEntity):
@@ -185,7 +200,7 @@ class AioHomematicSysvarSwitch(AioHomematicGenericSysvarEntity[SysvarDpSwitch], 
     @override
     def is_on(self) -> bool | None:
         """Return true if switch is on."""
-        return bool(self._data_point.value)
+        return None if (value := self._data_point.value) is None else bool(value)
 
     @override
     @handle_homematic_errors
@@ -255,7 +270,7 @@ class AioHomematicProgramSwitch(AioHomematicGenericProgramEntity[ProgramDpSwitch
     @override
     def is_on(self) -> bool | None:
         """Return true if switch is on."""
-        return self._data_point.value is True
+        return None if (value := self._data_point.value) is None else value is True
 
     @override
     @handle_homematic_errors

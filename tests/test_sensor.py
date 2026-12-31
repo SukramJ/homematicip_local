@@ -7,6 +7,7 @@ from unittest.mock import PropertyMock, patch
 
 import pytest
 
+from custom_components.homematicip_local.const import DOMAIN
 from custom_components.homematicip_local.generic_entity import AioHomematicGenericEntity
 from custom_components.homematicip_local.sensor import AioHomematicSensor
 from homeassistant.components.sensor import SensorDeviceClass
@@ -49,15 +50,12 @@ class TestSensor:
 
     @pytest.mark.asyncio
     async def test_sensor_to_trans(self, factory_homegear: Factory) -> None:
-        """Test sensor without translation."""
-        entity_id = "sensor.hb_uni_sensor1_vcu7837366_absolute_humidity"
-        entity_name = "HB-UNI-Sensor1_VCU7837366 Absolute Humidity"
-
+        """Test the sensor of a parameter whose name the translation data can change."""
         hass, control = await factory_homegear.setup_environment(TEST_DEVICES)
-        ha_state, data_point = helper.get_and_check_state(
-            hass=hass, control=control, entity_id=entity_id, entity_name=entity_name
-        )
-        assert ha_state.state == STATE_UNKNOWN
+        # The entity id follows the translated name, the unique id only the device.
+        entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_vcu7837366_1_abs_luftfeuchte")
+        assert entity_id is not None
+        assert hass.states.get(entity_id).state == STATE_UNKNOWN
 
         await control.central.event_coordinator.data_point_event(
             interface_id=const.INTERFACE_ID, channel_address="VCU7837366:1", parameter="Abs_Luftfeuchte", value=1

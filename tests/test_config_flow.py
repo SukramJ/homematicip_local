@@ -38,6 +38,7 @@ from custom_components.homematicip_local.config_flow import (
     CONF_ENABLE_VIRTUAL_DEVICES,
     CONF_HMIP_RF_PORT,
     CONF_INSTANCE_NAME,
+    CONF_LOOM_ALLOW_UNENCRYPTED,
     CONF_LOOM_BASE_PATH,
     CONF_LOOM_DAEMON,
     CONF_LOOM_DEPLOY,
@@ -127,6 +128,7 @@ IF_BIDCOS_RF_TLS_PORT = get_interface_default_port(interface=Interface.BIDCOS_RF
 IF_BIDCOS_WIRED_PORT = get_interface_default_port(interface=Interface.BIDCOS_WIRED, tls=False)
 IF_VIRTUAL_DEVICES_PORT = get_interface_default_port(interface=Interface.VIRTUAL_DEVICES, tls=False)
 
+_FLOW = "custom_components.homematicip_local.config_flow"
 _PROBE = "openccu_loom_client.probe_daemon"
 
 
@@ -166,6 +168,13 @@ def _legacy_loom_probe() -> Iterator[AsyncMock]:
         yield probe
 
 
+@pytest.fixture(autouse=True)
+def ccu_tls_probe() -> Iterator[AsyncMock]:
+    """Let every CCU answer without TLS unless a test sets another answer."""
+    with patch(f"{_FLOW}._async_probe_ccu_tls", AsyncMock(return_value=None)) as probe:
+        yield probe
+
+
 def _get_default_detection_result(
     tls: bool = False,
     interfaces: tuple[Interface, ...] | None = None,
@@ -181,6 +190,38 @@ def _get_default_detection_result(
         auth_enabled=True,
         https_redirect_enabled=False,
     )
+
+
+async def _async_finish_detection(hass: HomeAssistant, result: Any) -> Any:
+    """Follow the backend detection to its end and agree to a CCU without encryption."""
+    while result["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE) or (
+        result.get("step_id") == "central_unencrypted"
+    ):
+        await hass.async_block_till_done()
+        user_input = {} if result.get("step_id") == "central_unencrypted" else None
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], user_input)
+        await hass.async_block_till_done()
+    return result
+
+
+async def _async_init_zeroconf(hass: HomeAssistant, info: ZeroconfServiceInfo) -> Any:
+    """Announce a daemon and continue with it when the flow asks whether to contact it."""
+    result = await hass.config_entries.flow.async_init(
+        HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=info
+    )
+    if result.get("step_id") == "loom_discovery_confirm":
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    return result
+
+
+async def _async_submit_loom(hass: HomeAssistant, form: Any, user_input: dict[str, Any]) -> Any:
+    """Submit a loom credentials form, agreeing to a connection without TLS and to a backend switch."""
+    if (schema := form["data_schema"]) and CONF_LOOM_ALLOW_UNENCRYPTED in schema.schema:
+        user_input = {**user_input, CONF_LOOM_ALLOW_UNENCRYPTED: True}
+    result = await hass.config_entries.flow.async_configure(form["flow_id"], user_input)
+    if result.get("step_id") == "backend_switch":
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    return result
 
 
 async def _async_init_user_flow_at_central(hass: HomeAssistant) -> Any:
@@ -283,10 +324,7 @@ async def async_check_form(
         # Handle progress step for backend detection (if detection takes time)
         # Since mock returns immediately, progress may complete before we see SHOW_PROGRESS
         # The first result might be SHOW_PROGRESS, SHOW_PROGRESS_DONE, or directly FORM
-        while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-            await hass.async_block_till_done()
-            result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-            await hass.async_block_till_done()
+        result2 = await _async_finish_detection(hass, result2)
 
         # After progress is done, we should be at interface form
         assert result2["type"] == FlowResultType.FORM, (
@@ -351,7 +389,7 @@ async def async_check_options_form(
                 available_interfaces=[],
                 auth_enabled=False,
                 https_redirect_enabled=False,
-                serial=const.SERIAL,
+                serial=const.CONFIG_ENTRY_UNIQUE_ID,
             ),
         ),
         patch(
@@ -607,10 +645,7 @@ class TestConfigFlowErrorHandling:
             await hass.async_block_till_done()
 
             # Handle progress step for backend detection (may complete immediately with mock)
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
             assert result2["type"] == FlowResultType.FORM
             assert result2["handler"] == HMIP_DOMAIN
@@ -665,10 +700,7 @@ class TestConfigFlowErrorHandling:
             await hass.async_block_till_done()
 
             # Handle progress step for backend detection
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
         # Should proceed to interface step with graceful degradation
         assert result2["type"] == FlowResultType.FORM
@@ -704,10 +736,7 @@ class TestConfigFlowErrorHandling:
             await hass.async_block_till_done()
 
             # Handle progress step for backend detection
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
         # Should proceed to interface step with graceful degradation
         assert result2["type"] == FlowResultType.FORM
@@ -743,10 +772,7 @@ class TestConfigFlowErrorHandling:
             await hass.async_block_till_done()
 
             # Handle progress step for backend detection
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
         # Should proceed to interface step with graceful degradation
         assert result2["type"] == FlowResultType.FORM
@@ -782,10 +808,7 @@ class TestConfigFlowErrorHandling:
             await hass.async_block_till_done()
 
             # Handle progress step for backend detection
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
         # Should proceed to interface step with graceful degradation
         assert result2["type"] == FlowResultType.FORM
@@ -826,10 +849,7 @@ class TestConfigFlowErrorHandling:
             await hass.async_block_till_done()
 
             # Handle progress step for backend detection (may complete immediately with mock)
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
             assert result2["type"] == FlowResultType.FORM
             assert result2["handler"] == HMIP_DOMAIN
@@ -889,10 +909,7 @@ class TestConfigFlowErrorHandling:
             await hass.async_block_till_done()
 
             # Handle progress step for backend detection (may complete immediately with mock)
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
             assert result2["type"] == FlowResultType.FORM
             assert result2["handler"] == HMIP_DOMAIN
@@ -1118,10 +1135,7 @@ class TestDiscoveryFlow:
             await hass.async_block_till_done()
 
             # Handle progress step for backend detection (may complete immediately with mock)
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
             assert result2["type"] == FlowResultType.FORM
             assert result2["handler"] == HMIP_DOMAIN
@@ -1411,10 +1425,7 @@ class TestAdvancedConfigurationFlow:
             await hass.async_block_till_done()
 
             # Handle progress step for backend detection (may complete immediately with mock)
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
         assert result2["type"] == FlowResultType.FORM
         assert result2["step_id"] == "interface"
@@ -1977,10 +1988,7 @@ class TestPortConfigErrorHandling:
             await hass.async_block_till_done()
 
             # Handle progress step
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
             assert result2["type"] == FlowResultType.FORM
             assert result2["step_id"] == "interface"
@@ -2052,10 +2060,7 @@ class TestPortConfigErrorHandling:
             )
             await hass.async_block_till_done()
 
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
             result3 = await hass.config_entries.flow.async_configure(
                 result["flow_id"],
@@ -2157,7 +2162,7 @@ class TestOptionsFlowProgramsSysvars:
                 available_interfaces=[],
                 auth_enabled=False,
                 https_redirect_enabled=False,
-                serial=const.SERIAL,
+                serial=const.CONFIG_ENTRY_UNIQUE_ID,
             ),
         ):
             result3 = await hass.config_entries.options.async_configure(
@@ -2511,10 +2516,7 @@ class TestBackendDetectionErrors:
             )
             await hass.async_block_till_done()
 
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
         # Should proceed to interface step with graceful degradation
         assert result2["type"] == FlowResultType.FORM
@@ -2542,10 +2544,7 @@ class TestBackendDetectionErrors:
             await hass.async_block_till_done()
 
             # Handle progress step
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
 
         # Should proceed to interface step with graceful degradation
         assert result2["type"] == FlowResultType.FORM
@@ -2651,7 +2650,7 @@ class TestOptionsFlowInterfacesValidation:
                 available_interfaces=[],
                 auth_enabled=False,
                 https_redirect_enabled=False,
-                serial=const.SERIAL,
+                serial=const.CONFIG_ENTRY_UNIQUE_ID,
             ),
         ):
             result3 = await hass.config_entries.options.async_configure(
@@ -3543,11 +3542,11 @@ class TestLoomFlowHelpers:
 
     def test_get_loom_data_sets_and_clears(self) -> None:
         base = {CONF_LOOM_PORT: 1, CONF_LOOM_TOKEN: "x"}
-        # blank port + token are removed; tls/verify default to True
+        # a blank port is removed, a blank token stays as stored; tls/verify default to True
         cleared = _get_loom_data(base, user_input={CONF_HOST: "h"})
         assert cleared[CONF_HOST] == "h"
         assert CONF_LOOM_PORT not in cleared
-        assert CONF_LOOM_TOKEN not in cleared
+        assert cleared[CONF_LOOM_TOKEN] == "x"
         assert cleared[CONF_TLS] is True
         # explicit port + token are set
         filled = _get_loom_data({}, user_input={CONF_HOST: "h", CONF_LOOM_PORT: 7, CONF_LOOM_TOKEN: "t"})
@@ -3632,7 +3631,7 @@ class TestLoomZeroconfDiscovery:
             patch(_LOOM_LIST, return_value=ccus),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "already_configured"
         assert result["description_placeholders"] == {"serial": "ABC123"}
@@ -3727,7 +3726,7 @@ class TestLoomZeroconfDiscovery:
             patch(_LOOM_LIST, side_effect=NoConnectionException("unreachable")),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "x"})
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "x"})
         assert result["type"] == FlowResultType.FORM
         assert result["errors"] == {"base": "cannot_connect"}
 
@@ -3753,7 +3752,7 @@ class TestLoomZeroconfDiscovery:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "backend_switched"
@@ -3785,7 +3784,7 @@ class TestLoomZeroconfDiscovery:
             init = await self._init_zeroconf(
                 hass, _loom_zeroconf_info(properties={"instance": "Loom", "ccus": "ABC123", "id": daemon_id})
             )
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {})
+            result = await _async_submit_loom(hass, init, {})
             await hass.async_block_till_done()
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "loom_moved"
@@ -3814,7 +3813,7 @@ class TestLoomZeroconfDiscovery:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            done = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: ""})
+            done = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: ""})
             await hass.async_block_till_done()
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert CONF_LOOM_TOKEN not in done["result"].data
@@ -3838,7 +3837,7 @@ class TestLoomZeroconfDiscovery:
                 pick["flow_id"], {CONF_LOOM_DAEMON: "192.168.1.50:8080"}
             )
             assert token["step_id"] == "loom_token"
-            done = await hass.config_entries.flow.async_configure(token["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            done = await _async_submit_loom(hass, token, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert not [f for f in hass.config_entries.flow.async_progress() if f["flow_id"] == card["flow_id"]]
@@ -3853,7 +3852,7 @@ class TestLoomZeroconfDiscovery:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert result["type"] == FlowResultType.CREATE_ENTRY
         entries = hass.config_entries.async_entries(HMIP_DOMAIN)
@@ -3879,7 +3878,7 @@ class TestLoomZeroconfDiscovery:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "backend_switched"
@@ -3894,9 +3893,7 @@ class TestLoomZeroconfDiscovery:
             unique_id="loom-daemon-192.168.1.50-8080",
             data={},
         ).add_to_hass(hass)
-        result = await hass.config_entries.flow.async_init(
-            HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
-        )
+        result = await _async_init_zeroconf(hass, _loom_zeroconf_info())
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "already_configured"
 
@@ -3908,7 +3905,7 @@ class TestLoomZeroconfDiscovery:
             patch(_LOOM_LIST, side_effect=LoomIncompatibleVersionError("daemon api 9 vs client api 3")),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "x"})
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "x"})
         assert result["type"] == FlowResultType.FORM
         assert result["errors"] == {"base": "incompatible_version"}
 
@@ -3917,7 +3914,7 @@ class TestLoomZeroconfDiscovery:
             patch(_LOOM_LIST, side_effect=AuthFailure("bad token")),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "x"})
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "x"})
         assert result["type"] == FlowResultType.FORM
         assert result["errors"] == {"base": "invalid_auth"}
 
@@ -3936,7 +3933,7 @@ class TestLoomZeroconfDiscovery:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            form = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            form = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
             assert form["type"] == FlowResultType.FORM
             assert form["step_id"] == "loom_select_ccu"
             done = await hass.config_entries.flow.async_configure(form["flow_id"], {"serial": "BBB"})
@@ -3951,7 +3948,7 @@ class TestLoomZeroconfDiscovery:
             patch(_LOOM_LIST, return_value=[]),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "x"})
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "x"})
         assert result["type"] == FlowResultType.FORM
         assert result["errors"] == {"base": "no_ccus"}
 
@@ -3977,7 +3974,7 @@ class TestLoomZeroconfDiscovery:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            done = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            done = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert done["result"].unique_id == const.CONFIG_ENTRY_UNIQUE_ID
@@ -4017,7 +4014,7 @@ class TestLoomZeroconfDiscovery:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            done = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            done = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert done["title"] == "Home"
@@ -4047,7 +4044,7 @@ class TestLoomZeroconfDiscovery:
             patch.object(hass.config_entries, "async_schedule_reload") as schedule_reload,
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "backend_switched"
@@ -4061,17 +4058,13 @@ class TestLoomZeroconfDiscovery:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             init = await self._init_zeroconf(hass, _loom_zeroconf_info())
-            done = await hass.config_entries.flow.async_configure(
-                init["flow_id"], {CONF_LOOM_TOKEN: "tok", CONF_ENABLE_SUB_DEVICES: False}
-            )
+            done = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok", CONF_ENABLE_SUB_DEVICES: False})
             await hass.async_block_till_done()
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert done["result"].data[CONST_ADVANCED_CONFIG] == {CONF_ENABLE_SUB_DEVICES: False}
 
     async def _init_zeroconf(self, hass: HomeAssistant, info: ZeroconfServiceInfo) -> dict:
-        return await hass.config_entries.flow.async_init(
-            HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=info
-        )
+        return await _async_init_zeroconf(hass, info)
 
 
 class TestBackendSwitchToCcu:
@@ -4184,10 +4177,7 @@ class TestBackendSwitchToCcu:
                 },
             )
             await hass.async_block_till_done()
-            while result2["type"] in (FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE):
-                await hass.async_block_till_done()
-                result2 = await hass.config_entries.flow.async_configure(result["flow_id"])
-                await hass.async_block_till_done()
+            result2 = await _async_finish_detection(hass, result2)
             assert result2["type"] == FlowResultType.FORM
             assert result2["step_id"] == "interface"
             result3 = await hass.config_entries.flow.async_configure(
@@ -4198,6 +4188,9 @@ class TestBackendSwitchToCcu:
                 result3 = await hass.config_entries.flow.async_configure(
                     result["flow_id"], {"next_step_id": "finish_setup"}
                 )
+                await hass.async_block_till_done()
+            if result3.get("step_id") == "backend_switch":
+                result3 = await hass.config_entries.flow.async_configure(result["flow_id"], {})
                 await hass.async_block_till_done()
             return result3
 
@@ -4269,8 +4262,8 @@ def _split_manual_input(user_input: dict[str, Any]) -> tuple[dict[str, Any], dic
 
 
 def _schema_keys(result: Any) -> set[str]:
-    """Return the field names of a form result's schema."""
-    return {str(k.schema) for k in result["data_schema"].schema}
+    """Return the field names of a form result's schema, without the confirmation of a missing encryption."""
+    return {str(k.schema) for k in result["data_schema"].schema} - {CONF_LOOM_ALLOW_UNENCRYPTED}
 
 
 def _loom_daemon(host: str, port: int, instance: str) -> dict:
@@ -4457,7 +4450,7 @@ class TestLoomActiveBrowse:
             assert pick["step_id"] == "loom_pick"
             token = await hass.config_entries.flow.async_configure(pick["flow_id"], {CONF_LOOM_DAEMON: "h2:8081"})
             assert token["step_id"] == "loom_token"
-            done = await hass.config_entries.flow.async_configure(token["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            done = await _async_submit_loom(hass, token, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert done["type"] == FlowResultType.CREATE_ENTRY
         entry = done["result"]
@@ -4552,7 +4545,7 @@ class TestLoomActiveBrowse:
             assert form["step_id"] == "loom"
             creds = await hass.config_entries.flow.async_configure(form["flow_id"], connection)
             assert creds["step_id"] == "loom_credentials"
-            result = await hass.config_entries.flow.async_configure(creds["flow_id"], credentials)
+            result = await _async_submit_loom(hass, creds, credentials)
             await hass.async_block_till_done()
         return result
 
@@ -4607,7 +4600,7 @@ class TestLoomPairing:
                 result["flow_id"], {CONF_LOOM_DAEMON: "daemon.local:8119"}
             )
             assert result["step_id"] == "loom_token"
-            result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_LOOM_PAIR: True})
+            result = await _async_submit_loom(hass, result, {CONF_LOOM_PAIR: True})
             result = await self._drain_progress(hass, result)
         assert result["type"] == FlowResultType.CREATE_ENTRY, result
         assert result["data"][CONF_LOOM_TOKEN] == "tok-paired"
@@ -4627,7 +4620,7 @@ class TestLoomPairing:
             step = await self._init_manual_loom(
                 hass, {CONF_INSTANCE_NAME: "Loom", CONF_HOST: "daemon.local", CONF_TLS: False, CONF_VERIFY_TLS: False}
             )
-            result = await hass.config_entries.flow.async_configure(step["flow_id"], {CONF_LOOM_PAIR: True})
+            result = await _async_submit_loom(hass, step, {CONF_LOOM_PAIR: True})
             result = await self._drain_progress(hass, result)
         assert result["type"] == FlowResultType.CREATE_ENTRY, result
         assert result["data"][CONF_LOOM_TOKEN] == "tok-paired"
@@ -4639,7 +4632,7 @@ class TestLoomPairing:
         session = _FakePairingSession(result=_pair_result("expired"))
         with patch(_START_PAIRING, AsyncMock(return_value=session)):
             step = await self._init_manual_loom(hass, {CONF_INSTANCE_NAME: "Loom", CONF_HOST: "daemon.local"})
-            result = await hass.config_entries.flow.async_configure(step["flow_id"], {CONF_LOOM_PAIR: True})
+            result = await _async_submit_loom(hass, step, {CONF_LOOM_PAIR: True})
             result = await self._drain_progress(hass, result)
         assert result["errors"] == {"base": "pairing_expired"}
 
@@ -4647,7 +4640,7 @@ class TestLoomPairing:
         session = _FakePairingSession(result=_pair_result("rejected"))
         with patch(_START_PAIRING, AsyncMock(return_value=session)):
             step = await self._init_manual_loom(hass, {CONF_INSTANCE_NAME: "Loom", CONF_HOST: "daemon.local"})
-            result = await hass.config_entries.flow.async_configure(step["flow_id"], {CONF_LOOM_PAIR: True})
+            result = await _async_submit_loom(hass, step, {CONF_LOOM_PAIR: True})
             result = await self._drain_progress(hass, result)
         assert result["type"] == FlowResultType.FORM
         # The pairing returns to the credentials step it started from.
@@ -4659,7 +4652,7 @@ class TestLoomPairing:
 
         with patch(_START_PAIRING, AsyncMock(side_effect=LoomPairingOffError(status=503, method="POST", url="x"))):
             step = await self._init_manual_loom(hass, {CONF_INSTANCE_NAME: "Loom", CONF_HOST: "daemon.local"})
-            result = await hass.config_entries.flow.async_configure(step["flow_id"], {CONF_LOOM_PAIR: True})
+            result = await _async_submit_loom(hass, step, {CONF_LOOM_PAIR: True})
             result = await self._drain_progress(hass, result)
         assert result["step_id"] == "loom_credentials"
         assert result["errors"] == {"base": "pairing_off"}
@@ -4780,13 +4773,11 @@ class TestLoomBoxIngress:
             patch(_START_BOX_PAIRING, AsyncMock(return_value=session)),
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
-            init = await hass.config_entries.flow.async_init(
-                HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
-            )
+            init = await _async_init_zeroconf(hass, _loom_zeroconf_info())
             assert init["step_id"] == "loom_token"
             keys = {str(k.schema) for k in init["data_schema"].schema}
             assert CONF_LOOM_BOX in keys
-            done = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_BOX: True})
+            done = await _async_submit_loom(hass, init, {CONF_LOOM_BOX: True})
             done = await self._drain(hass, done)
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert loom_list.await_args.kwargs["box"] == _BOX
@@ -5051,7 +5042,7 @@ class TestLoomBoxIngress:
             assert form["step_id"] == "loom"
             creds = await hass.config_entries.flow.async_configure(form["flow_id"], connection)
             assert creds["step_id"] == "loom_credentials"
-            result = await hass.config_entries.flow.async_configure(creds["flow_id"], extra)
+            result = await _async_submit_loom(hass, creds, extra)
             await hass.async_block_till_done()
             if drain:
                 result = await self._drain(hass, result)
@@ -5166,7 +5157,7 @@ class TestLoomDiscoveredOffer:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             form = await self._init(hass, _LITE_TXT)
-            done = await hass.config_entries.flow.async_configure(form["flow_id"], {})
+            done = await _async_submit_loom(hass, form, {})
             done = await TestLoomBoxIngress()._drain(hass, done)
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert start.await_args.kwargs["host"] == "192.168.1.50"
@@ -5186,7 +5177,7 @@ class TestLoomDiscoveredOffer:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             form = await self._init(hass, _LITE_TXT)
-            done = await hass.config_entries.flow.async_configure(form["flow_id"], {**_BOX})
+            done = await _async_submit_loom(hass, form, {**_BOX})
             await hass.async_block_till_done()
         assert done["type"] == FlowResultType.CREATE_ENTRY
         start.assert_not_awaited()
@@ -5203,7 +5194,7 @@ class TestLoomDiscoveredOffer:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             form = await self._init(hass, _STANDALONE_TXT)
-            done = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            done = await _async_submit_loom(hass, form, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert _probe_calls(probe) == [("daemon", 8080, True), ("daemon", 8080, False)]
         assert done["result"].data[CONF_TLS] is False
@@ -5225,7 +5216,7 @@ class TestLoomDiscoveredOffer:
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
             form = await self._init(hass, _STANDALONE_TXT)
-            done = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            done = await _async_submit_loom(hass, form, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert loom_list.await_args.kwargs["box"] == {}
@@ -5243,7 +5234,7 @@ class TestLoomDiscoveredOffer:
         ):
             form = await self._init(hass, _LITE_TXT)
             assert _schema_keys(form) == {CONF_LOOM_BOX_TOKEN, CONF_ENABLE_SUB_DEVICES}
-            done = await hass.config_entries.flow.async_configure(form["flow_id"], {**_BOX})
+            done = await _async_submit_loom(hass, form, {**_BOX})
             await hass.async_block_till_done()
         assert _probe_calls(probe) == [("daemon", 8080, True), ("daemon", 8080, False), ("box", 443, True)]
         assert loom_list.await_args.kwargs["tls"] is True
@@ -5273,7 +5264,7 @@ class TestLoomDiscoveredOffer:
             form = await self._init(hass, _STANDALONE_TXT)
             assert form["errors"] == {"base": "loom_no_supported_login"}
             assert _schema_keys(form) == {CONF_ENABLE_SUB_DEVICES}
-            again = await hass.config_entries.flow.async_configure(form["flow_id"], {})
+            again = await _async_submit_loom(hass, form, {})
         assert again["step_id"] == "loom_token"
         assert again["errors"] == {"base": "loom_no_supported_login"}
         loom_list.assert_not_called()
@@ -5329,11 +5320,7 @@ class TestLoomDiscoveredOffer:
         assert _schema_keys(form) == {CONF_LOOM_TOKEN, CONF_LOOM_PAIR, CONF_ENABLE_SUB_DEVICES}
 
     async def _init(self, hass: HomeAssistant, properties: dict[str, str]) -> dict:
-        return await hass.config_entries.flow.async_init(
-            HMIP_DOMAIN,
-            context={"source": config_entries.SOURCE_ZEROCONF},
-            data=_loom_zeroconf_info(properties=properties),
-        )
+        return await _async_init_zeroconf(hass, _loom_zeroconf_info(properties=properties))
 
 
 _MANUAL_CONNECTION = {
@@ -5355,7 +5342,7 @@ class TestLoomManualOffer:
         start = AsyncMock(side_effect=LoomBoxPairingError(message="off", code="pairing-off", status=403))
         with patch(_PROBE, probe), patch(_START_BOX_PAIRING, start):
             creds = await self._submit_connection(hass, {CONF_INSTANCE_NAME: "Box Loom", CONF_HOST: "box.local"})
-            result = await hass.config_entries.flow.async_configure(creds["flow_id"], {})
+            result = await _async_submit_loom(hass, creds, {})
             result = await TestLoomBoxIngress()._drain(hass, result)
         assert result["step_id"] == "loom_credentials"
         assert result["errors"] == {"base": "loom_box_pairing_off"}
@@ -5419,7 +5406,7 @@ class TestLoomManualOffer:
             creds = await self._submit_connection(hass, _MANUAL_CONNECTION)
             assert creds["step_id"] == "loom_credentials"
             assert _schema_keys(creds) == {CONF_LOOM_TOKEN}
-            done = await hass.config_entries.flow.async_configure(creds["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            done = await _async_submit_loom(hass, creds, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         # The daemon was asked at the entered endpoint, HTTPS first (the box path runs beside it).
         probe.assert_any_await(host="daemon.local", port=8080, tls=True, verify_tls=False, base_path="/api/v1")
@@ -5439,7 +5426,7 @@ class TestLoomManualOffer:
             assert creds["step_id"] == "loom_credentials"
             assert creds["errors"] == {"base": "loom_no_supported_login"}
             assert _schema_keys(creds) == set()
-            again = await hass.config_entries.flow.async_configure(creds["flow_id"], {})
+            again = await _async_submit_loom(hass, creds, {})
         assert again["step_id"] == "loom_credentials"
         assert again["errors"] == {"base": "loom_no_supported_login"}
         loom_list.assert_not_called()
@@ -5469,7 +5456,7 @@ class TestLoomManualOffer:
         ):
             creds = await self._submit_connection(hass, _MANUAL_CONNECTION)
             assert _schema_keys(creds) == {CONF_LOOM_PAIR}
-            done = await hass.config_entries.flow.async_configure(creds["flow_id"], {CONF_LOOM_PAIR: True})
+            done = await _async_submit_loom(hass, creds, {CONF_LOOM_PAIR: True})
             done = await TestLoomBoxIngress()._drain(hass, done)
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert done["result"].data[CONF_LOOM_TOKEN] == "tok-paired"
@@ -5518,7 +5505,7 @@ class TestLoomManualOffer:
             creds = await self._submit_connection(hass, connection)
             assert creds["step_id"] == "loom_credentials"
             assert _schema_keys(creds) == {CONF_LOOM_BOX_TOKEN}
-            done = await hass.config_entries.flow.async_configure(creds["flow_id"], {})
+            done = await _async_submit_loom(hass, creds, {})
             done = await TestLoomBoxIngress()._drain(hass, done)
         assert probe.await_count == 2
         assert probe.await_args_list[0].kwargs == {
@@ -5655,7 +5642,7 @@ class TestLoomReauth:
         entry.add_to_hass(hass)
         with patch(_CHECK_CONFIG, AsyncMock(return_value=None)) as check:
             form = await entry.start_reauth_flow(hass)
-            result = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_PAIR: False})
+            result = await _async_submit_loom(hass, form, {CONF_LOOM_PAIR: False})
         assert result["step_id"] == "reauth_loom"
         assert result["errors"] == {"base": "loom_no_credential"}
         check.assert_not_awaited()
@@ -5678,7 +5665,7 @@ class TestLoomReauth:
         start = AsyncMock(side_effect=LoomPairingOffError(status=503, method="POST", url="x"))
         with patch(_START_PAIRING, start):
             form = await entry.start_reauth_flow(hass)
-            result = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_PAIR: True})
+            result = await _async_submit_loom(hass, form, {CONF_LOOM_PAIR: True})
             result = await TestLoomBoxIngress()._drain(hass, result)
         assert result["step_id"] == "reauth_loom"
         assert result["errors"] == {"base": "pairing_off"}
@@ -5698,7 +5685,7 @@ class TestLoomReauth:
         ):
             form = await entry.start_reauth_flow(hass)
             assert _schema_keys(form) == {CONF_LOOM_PAIR}
-            result = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_PAIR: True})
+            result = await _async_submit_loom(hass, form, {CONF_LOOM_PAIR: True})
             result = await TestLoomBoxIngress()._drain(hass, result)
             # The scheduled reload has to run while setup is still patched.
             setup_entry.assert_called_once()
@@ -5722,7 +5709,7 @@ class TestLoomReauth:
             form = await entry.start_reauth_flow(hass)
             assert form["step_id"] == "reauth_loom"
             assert _schema_keys(form) == {CONF_LOOM_TOKEN}
-            result = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_TOKEN: "new-token"})
+            result = await _async_submit_loom(hass, form, {CONF_LOOM_TOKEN: "new-token"})
             await hass.async_block_till_done()
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "reauth_successful"
@@ -5877,9 +5864,7 @@ class TestMoveToNewHardware:
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "old.local", CONF_LOOM_PORT: 9999},
         ).add_to_hass(hass)
         info = _loom_zeroconf_info(properties={"instance": "Loom", "ccus": _NEW_SERIAL, "keys": _OLD_SERIAL})
-        result = await hass.config_entries.flow.async_init(
-            HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=info
-        )
+        result = await _async_init_zeroconf(hass, info)
         assert result["type"] == FlowResultType.FORM
         assert result["step_id"] == "loom_move"
 
@@ -5892,9 +5877,7 @@ class TestMoveToNewHardware:
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "192.168.1.50", CONF_LOOM_PORT: 8080},
         ).add_to_hass(hass)
         info = _loom_zeroconf_info(properties={"instance": "Loom", "ccus": _NEW_SERIAL, "keys": _OLD_SERIAL})
-        result = await hass.config_entries.flow.async_init(
-            HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=info
-        )
+        result = await _async_init_zeroconf(hass, info)
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "already_configured"
 
@@ -5943,10 +5926,8 @@ class TestMoveToNewHardware:
             {"name": "Home", "serial": _NEW_SERIAL, "key_serial": _OLD_SERIAL, "host": "ccu.local", "available": True}
         ]
         with patch(_LOOM_LIST, return_value=ccus), patch.object(hass.config_entries, "async_schedule_reload"):
-            init = await hass.config_entries.flow.async_init(
-                HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
-            )
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            init = await _async_init_zeroconf(hass, _loom_zeroconf_info())
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
         assert result["reason"] == "backend_switched"
         assert entry.data[CONF_BACKEND] == BACKEND_LOOM
 
@@ -5957,10 +5938,8 @@ class TestMoveToNewHardware:
             {"name": "Home", "serial": _NEW_SERIAL, "key_serial": _OLD_SERIAL, "host": "ccu.local", "available": True}
         ]
         with patch(_LOOM_LIST, return_value=ccus), patch.object(hass.config_entries, "async_schedule_reload"):
-            init = await hass.config_entries.flow.async_init(
-                HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
-            )
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            init = await _async_init_zeroconf(hass, _loom_zeroconf_info())
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
         assert result["reason"] == "backend_switched"
         assert entry.unique_id == _NEW_SERIAL
         assert len(hass.config_entries.async_entries(HMIP_DOMAIN)) == 1
@@ -5979,10 +5958,8 @@ class TestMoveToNewHardware:
             }
         ]
         with patch(_LOOM_LIST, return_value=ccus), patch.object(hass.config_entries, "async_schedule_reload"):
-            init = await hass.config_entries.flow.async_init(
-                HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
-            )
-            result = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            init = await _async_init_zeroconf(hass, _loom_zeroconf_info())
+            result = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
         assert result["type"] == FlowResultType.ABORT
         assert result["reason"] == "backend_switched"
         assert entry.unique_id == _OLD_SERIAL
@@ -5998,10 +5975,8 @@ class TestMoveToNewHardware:
             patch(_LOOM_LIST, return_value=ccus),
             patch("custom_components.homematicip_local.async_setup_entry", return_value=True),
         ):
-            init = await hass.config_entries.flow.async_init(
-                HMIP_DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_loom_zeroconf_info()
-            )
-            done = await hass.config_entries.flow.async_configure(init["flow_id"], {CONF_LOOM_TOKEN: "tok"})
+            init = await _async_init_zeroconf(hass, _loom_zeroconf_info())
+            done = await _async_submit_loom(hass, init, {CONF_LOOM_TOKEN: "tok"})
             await hass.async_block_till_done()
         assert done["type"] == FlowResultType.CREATE_ENTRY
         assert done["result"].unique_id == _NEW_SERIAL
@@ -6100,7 +6075,7 @@ class TestLoomConnectionCheckReachesDaemon:
         probe = AsyncMock(return_value=_daemon_probe(kind="standalone", paths=frozenset({"bearer"})))
         with patch(_PROBE, probe), patch(_LOOM_LIST_IMPORT, return_value=fake):
             form = await entry.start_reauth_flow(hass)
-            result = await hass.config_entries.flow.async_configure(form["flow_id"], {CONF_LOOM_TOKEN: "new-token"})
+            result = await _async_submit_loom(hass, form, {CONF_LOOM_TOKEN: "new-token"})
         assert result["step_id"] == "reauth_loom"
         assert result["errors"] == {"base": error}
         assert entry.data[CONF_LOOM_TOKEN] == "old-token"

@@ -6,12 +6,14 @@ from collections.abc import Callable, Coroutine, Mapping
 from copy import deepcopy
 from functools import wraps
 import logging
+import math
 import re
 from typing import TYPE_CHECKING, Any, Final, TypeAlias, TypeVar, cast
 
 from openccu_data.feature_catalog import feature_catalog
 import probatio as vol
 from pydantic import ValidationError
+from slugify import slugify
 
 from aiohomematic.const import (
     CHANNEL_ADDRESS_PATTERN,
@@ -45,6 +47,7 @@ from homeassistant.helpers.issue_registry import async_delete_issue
 from homeassistant.loader import async_get_integration
 
 from .const import (
+    CONF_INSTANCE_NAME,
     CONF_SUBTYPE,
     DOMAIN,
     EVENT_ADDRESS,
@@ -74,6 +77,12 @@ _CHANNEL_NO_MIN: Final = 0
 _CHANNEL_NO_MAX: Final = 255
 _WAIT_FOR_MIN: Final = 0
 _WAIT_FOR_MAX: Final = 120
+_PARAMETER_NAME_PATTERN: Final = re.compile(r"[A-Za-z0-9_]{1,64}")
+# Generous limits: one day is what the action forms offer, and no thermostat reaches 100 °C.
+_DURATION_MAX: Final = 86400.0
+_TEMPERATURE_MAX: Final = 100.0
+# Far more than one line of a display shows. The text is also stored for every line.
+MAX_DISPLAY_TEXT_LENGTH: Final = 1000
 
 # aiohomematic prefixes only these routing-key kinds with the central id (see
 # ``generate_unique_id``); after the central-id slot the key starts with one of
@@ -178,6 +187,34 @@ def validate_wait_for(value: Any) -> int:
         raise vol.Invalid(f"Wait time must be between {_WAIT_FOR_MIN} and {_WAIT_FOR_MAX} seconds")
 
     return wait_time
+
+
+def _validate_finite(value: Any, *, name: str, maximum: float) -> float:
+    """Validate and return a finite number between zero and the maximum."""
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError) as err:
+        raise vol.Invalid(f"{name} must be a number, got {type(value).__name__}") from err
+    if not math.isfinite(number) or not 0 <= number <= maximum:
+        raise vol.Invalid(f"{name} must be between 0 and {maximum:g}")
+    return number
+
+
+def validate_duration(value: Any) -> float:
+    """Validate and return a duration in seconds, one day at most."""
+    return _validate_finite(value, name="Duration", maximum=_DURATION_MAX)
+
+
+def validate_temperature(value: Any) -> float:
+    """Validate and return a base temperature in degrees Celsius."""
+    return _validate_finite(value, name="Temperature", maximum=_TEMPERATURE_MAX)
+
+
+def validate_parameter_name(value: Any) -> str:
+    """Validate and return the name of a device parameter."""
+    if not isinstance(value, str) or _PARAMETER_NAME_PATTERN.fullmatch(value) is None:
+        raise vol.Invalid("Parameter names consist of up to 64 letters, digits and underscores")
+    return value
 
 
 def validate_device_address(value: Any) -> str:
@@ -348,6 +385,70 @@ def cleanup_instance_name(*, instance_name: str) -> str:
     for char in ("/", "\\"):
         instance_name = instance_name.replace(char, "")
     return instance_name
+
+
+def instance_name_key(*, instance_name: str) -> str:
+    """
+    Return the form two instance names are compared in.
+
+    aiohomematic names its cache files by the slug of the central name, so two
+    names with one slug share their files. A name without a slug is compared as
+    it is.
+    """
+    cleaned = cleanup_instance_name(instance_name=instance_name)
+    return slugify(cleaned) or cleaned
+
+
+def is_instance_name_used(*, hass: HomeAssistant, instance_name: str, entry_id: str | None = None) -> bool:
+    """
+    Return whether an entry other than ``entry_id`` uses the instance name.
+
+    A discovery the user ignored is an entry without data and uses none.
+    """
+    key = instance_name_key(instance_name=instance_name)
+    return any(
+        instance_name_key(instance_name=other) == key
+        for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+        if entry.entry_id != entry_id and (other := entry.data.get(CONF_INSTANCE_NAME))
+    )
+
+
+def get_free_instance_name(*, hass: HomeAssistant, instance_name: str) -> str:
+    """Return the instance name, followed by a number when an entry uses it already."""
+    candidate = instance_name
+    number = 1
+    while is_instance_name_used(hass=hass, instance_name=candidate):
+        number += 1
+        candidate = f"{instance_name} {number}"
+    return candidate
+
+
+# Longest text of a backend or a network announcement shown in a dialog or a repair
+# issue. Assumption: long enough for a list of device addresses.
+_MAX_PLAIN_TEXT_LENGTH: Final = 2000
+_ZERO_WIDTH_SPACE: Final = "\u200b"
+# Where a zero-width space stops markdown from building a link, an image or a tag:
+# after "]" of a link text, after "<", inside "://", after "www" and after "@".
+_MARKDOWN_LINK_PARTS: Final = re.compile(r"\](?=[(\[:])|<|:(?=//)|www(?=\.)|@", re.IGNORECASE)
+
+
+def plain_text(*, text: str) -> str:
+    """
+    Return a foreign text as one line that markdown shows as plain text.
+
+    Dialogs and repair issues render their placeholders as markdown, while the
+    title of an issue is shown as it is. The text is therefore split by
+    invisible characters instead of being escaped: it reads the same in both.
+    """
+    line = " ".join(text.split())
+    if len(line) > _MAX_PLAIN_TEXT_LENGTH:
+        line = f"{line[: _MAX_PLAIN_TEXT_LENGTH - 1]}…"
+    return _MARKDOWN_LINK_PARTS.sub(lambda match: f"{match.group()}{_ZERO_WIDTH_SPACE}", line)
+
+
+def plain_placeholders(*, placeholders: Mapping[str, str] | None) -> dict[str, str]:
+    """Return translation placeholders with every value passed through :func:`plain_text`."""
+    return {key: plain_text(text=str(value)) for key, value in (placeholders or {}).items()}
 
 
 def get_device_identifier(*, instance_name: str, address: str, interface: str) -> str | None:

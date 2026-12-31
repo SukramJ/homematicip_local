@@ -9,10 +9,12 @@ from typing import Any, Final
 import probatio as vol
 
 from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.issue_registry import async_delete_issue
 
 from .const import DOMAIN
+from .support import plain_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -20,6 +22,25 @@ CONF_DEVICE_NAME: Final = "device_name"
 
 # Per-issue fix callbacks for repairs UI
 REPAIR_CALLBACKS: dict[str, Callable[..., Awaitable[Any]]] = {}
+
+
+@callback
+def async_get_delayed_issue_ids(*, hass: HomeAssistant, entry_id: str, device_address: str | None = None) -> list[str]:
+    """
+    Return the ids of the delayed device issues of a config entry.
+
+    The callbacks of all entries share one dictionary; the issue names the entry it
+    belongs to. With a device address only the issues of that device are returned.
+    """
+    issue_registry = ir.async_get(hass)
+    return [
+        issue_id
+        for issue_id in REPAIR_CALLBACKS
+        if issue_id.startswith("devices_delayed|")
+        and (device_address is None or issue_id.endswith(f"|{device_address}"))
+        and (issue := issue_registry.async_get_issue(DOMAIN, issue_id)) is not None
+        and issue.config_entry_id == entry_id
+    ]
 
 
 async def async_create_fix_flow(hass: HomeAssistant, issue_id: str, data: dict[str, Any]) -> RepairsFlow:
@@ -82,6 +103,6 @@ class _DevicesDelayedFixFlow(RepairsFlow):
         if error is not None:
             return self.async_abort(
                 reason="device_add_failed",
-                description_placeholders={"address": self._address or "", "error": error},
+                description_placeholders={"address": self._address or "", "error": plain_text(text=error)},
             )
         return self.async_create_entry(title="", data={})

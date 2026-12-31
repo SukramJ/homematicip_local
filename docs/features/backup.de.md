@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/backup.md
-translation_date: 2026-12-06
-translation_source_hash: 8d7f3f831efc
+translation_date: 2026-12-31
+translation_source_hash: b98fd34e11d4
 ---
 
 # CCU-Sicherung
@@ -49,7 +49,7 @@ Die gesamte Sicherungsverwaltung erfolgt über die Standard-Sicherungsoberfläch
 
 ## Sicherungsschaltfläche
 
-Die Integration erstellt eine **"Sicherung erstellen"**-Taste auf dem CCU-Gerät. Durch Betätigung wird eine eigenständige CCU-Systemsicherung (`.sbk`-Datei) bei Bedarf erstellt — unabhängig vom HA-Sicherungssystem.
+Die Integration erstellt eine **"Sicherung erstellen"**-Taste auf dem CCU-Gerät. Durch Betätigung wird eine eigenständige CCU-Systemsicherung (`.sbk`-Datei) bei Bedarf erstellt — unabhängig vom HA-Sicherungssystem. Administratoren und Automationen können sie verwenden; bei anderen Benutzern lehnt Home Assistant die Betätigung ab.
 
 Die Taste wird nur für OpenCCU-Backends angelegt und ist verfügbar, solange die CCU erreichbar ist. Die resultierende Sicherungsdatei wird im Sicherungsverzeichnis gespeichert.
 
@@ -71,6 +71,8 @@ Dieses Verzeichnis wird automatisch erstellt, wenn die erste Sicherung durchgef�
 | `*.sbk`       | CCU-Systemsicherungen                                        |
 
 Home Assistant-Sicherungsarchive (`.tar`) werden hier nicht abgelegt.
+
+Jede Sicherung ist eine eigene Datei: Gibt es den Namen bereits, erhält die neue Datei eine Nummer (`…_2.sbk`). Nur der Benutzer, unter dem Home Assistant läuft, kann die Dateien lesen. Die Integration entfernt alte Sicherungen nicht von selbst.
 
 ---
 

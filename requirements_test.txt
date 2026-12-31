@@ -4,12 +4,12 @@ async_upnp_client==0.49.2
 # homeassistant's hassio component (imported by mqtt's config flow) requires it;
 # pytest-homeassistant does not install it. Keep at hassio's manifest pin.
 aiohasupervisor==0.11.0
-aiohomematic-test-support==2026.12.15
-aiohomematic==2026.12.15
-aiohomematic_config==2026.12.0
+aiohomematic-test-support==2026.12.17
+aiohomematic==2026.12.17
+aiohomematic_config==2026.12.2
 isal==1.9.1
-openccu-data==2026.12.8
-openccu-loom-client==2026.12.20
+openccu-data==2026.12.14
+openccu-loom-client==2026.12.21
 mypy<=2.5.0
 prek==0.6.2
 pur==7.4.0

@@ -1,7 +1,7 @@
 ---
 translation_source: docs/homeassistant_integration.md
-translation_date: 2026-12-16
-translation_source_hash: 87a85dd5f14d
+translation_date: 2026-12-31
+translation_source_hash: 9271792f4999
 ---
 
 # Homematic(IP) Local for OpenCCU
@@ -168,12 +168,14 @@ Nach Eingabe der Zugangsdaten erkennt die Integration automatisch:
 - Verfügbare Schnittstellen (HmIP-RF, BidCos-RF, BidCos-Wired, Virtual Devices, CUxD, CCU-Jack)
 - TLS-Konfiguration
 
+Bevor Benutzername und Passwort gesendet werden, prüft Home Assistant, ob die CCU TLS anbietet. Wenn nicht, weist ein Dialog darauf hin und wartet auf die Bestätigung.
+
 #### Schritt 2: TLS & Schnittstellen
 
 | Einstellung          | Standard     | Beschreibung                                                     |
 | -------------------- | ------------ | ---------------------------------------------------------------- |
-| **TLS verwenden**    | Auto-erkannt | Aktivieren, wenn die CCU HTTPS verwendet                         |
-| **TLS verifizieren** | `false`      | Nur mit gültigem (nicht selbst-signiertem) Zertifikat aktivieren |
+| **TLS verwenden**    | Auto-erkannt | Ohne TLS wird das Passwort unverschlüsselt gesendet              |
+| **TLS verifizieren** | Auto-erkannt | Nur mit gültigem (nicht selbst-signiertem) Zertifikat aktivieren |
 
 **Schnittstellenauswahl:**
 
@@ -194,10 +196,14 @@ Zugriff über **Erweiterte Optionen konfigurieren** während der Einrichtung ode
 
 ### Callback-Einstellungen (Docker/Netzwerk)
 
-| Einstellung                 | Zweck                                       |
-| --------------------------- | ------------------------------------------- |
-| **Callback Host**           | IP-Adresse, über die die CCU HA erreicht    |
-| **Callback Port (XML-RPC)** | Port für Statusaktualisierungen von der CCU |
+| Einstellung                                   | Zweck                                                    |
+| --------------------------------------------- | -------------------------------------------------------- |
+| **Callback Host**                             | IP-Adresse, über die die CCU HA erreicht                 |
+| **Callback Port (XML-RPC)**                   | Port für Statusaktualisierungen von der CCU              |
+| **Auf allen Netzwerkschnittstellen lauschen** | Öffnet den Callback-Port in jedem Netzwerk dieses Geräts |
+
+!!! warning "Auf allen Netzwerkschnittstellen lauschen"
+    Der Callback-Port verlangt keine Anmeldung. Wer das einschaltet, sorgt dafür, dass der Port aus anderen Netzwerken nicht erreichbar ist, zum Beispiel mit einer Firewall.
 
 !!! tip "Docker-Nutzer"
 **Empfohlen**: `network_mode: host` verwenden
@@ -222,10 +228,10 @@ Zugriff über **Erweiterte Optionen konfigurieren** während der Einrichtung ode
 
 ### MQTT-Integration
 
-| Einstellung         | Standard | Beschreibung                                          |
-| ------------------- | -------- | ----------------------------------------------------- |
-| **MQTT aktivieren** | `false`  | Für CCU-Jack- und CUxD-Callback-Ereignisse aktivieren |
-| **MQTT-Präfix**     | _(leer)_ | MQTT-Präfix für die CCU-Jack-Bridge                   |
+| Einstellung         | Standard | Beschreibung                                                      |
+| ------------------- | -------- | ----------------------------------------------------------------- |
+| **MQTT aktivieren** | `false`  | Für CCU-Jack- und CUxD-Callback-Ereignisse aktivieren             |
+| **MQTT-Präfix**     | _(leer)_ | MQTT-Präfix für die CCU-Jack-Bridge; jede CCU braucht ein eigenes |
 
 ### Geräteverhalten
 
@@ -505,6 +511,14 @@ Abweichungen von CUxD/CCU-Jack gegenüber dem Verhalten der Original-Hardware we
 **F: Entity zeigt "unavailable"**
 
 Die Entity ist möglicherweise deaktiviert. Zu Einstellungen → Entities navigieren → Entity suchen → Aktivieren.
+
+**F: Entity zeigt „unbekannt“**
+
+Die CCU hat noch keinen gültigen Wert dafür, zum Beispiel nach ihrem Neustart oder bei einem Batteriegerät, das sich seitdem nicht gemeldet hat. Mit der nächsten Meldung des Geräts zeigt die Entity den Wert.
+
+**F: Was zeigt eine Entity nach einem Neustart von Home Assistant?**
+
+Bis die CCU einen gültigen Wert liefert, zeigt die Entity ihren letzten bekannten Zustand; das Attribut `value_state` steht so lange auf `restored`. Dieser Zustand kann veraltet sein, auch bei Schlössern, Garagentoren, Kontakten, Meldern, Sirenen und Ventilen. In einer Automation, die darauf nicht reagieren darf, prüfen, ob `value_state` auf `valid` steht. Nach dem ersten gültigen Wert wird der alte Zustand nicht mehr verwendet.
 
 **F: Tastendrucke lösen keine Automation aus**
 

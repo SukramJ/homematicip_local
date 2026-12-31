@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, override
 
 from aiohomematic.central.events import DataPointStateChangedEvent, DeviceRemovedEvent, SubscriptionGroup
@@ -20,9 +19,10 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
+from .backup_files import async_save_backup
 from .const import DOMAIN
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .support import LOOM_ADMIN_ROLE_HINT, loom_forbidden_error
 
 if TYPE_CHECKING:
@@ -46,13 +46,13 @@ async def async_setup_entry(
         """Add update from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_UPDATE: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicUpdate(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicUpdate(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -60,13 +60,13 @@ async def async_setup_entry(
         """Add hub update from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_UPDATE: Adding %i hub data points", len(data_points))
 
-        if entities := [
-            AioHomematicHubUpdate(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicHubUpdate(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -337,15 +337,9 @@ class AioHomematicHubUpdate(UpdateEntity):
             if backup_data is None:
                 raise HomeAssistantError("Failed to create backup before update")
 
-            # Save backup to file
-            backup_dir = Path(self._cu.backup_directory)
-            backup_path = backup_dir / backup_data.filename
-
-            def _write_backup() -> None:
-                backup_dir.mkdir(parents=True, exist_ok=True)
-                backup_path.write_bytes(backup_data.content)
-
-            await self.hass.async_add_executor_job(_write_backup)
+            backup_path = await async_save_backup(
+                hass=self.hass, directory=self._cu.backup_directory, backup_data=backup_data
+            )
 
             _LOGGER.info(
                 "CCU backup saved to %s (%d bytes) before firmware update", backup_path, len(backup_data.content)

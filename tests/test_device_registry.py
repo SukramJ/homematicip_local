@@ -307,6 +307,22 @@ async def test_virtual_remotes_link_to_the_central(factory_sub_devices: Factory)
     central_device = device_registry.async_get_device_by_identifier((DOMAIN, control.central.name), entry_id)
     assert central_device is not None
     for virtual_remote in virtual_remotes:
-        device = device_registry.async_get_device_by_identifier((DOMAIN, virtual_remote.identifier), entry_id)
+        identifier = control.device_identifier(device=virtual_remote)
+        device = device_registry.async_get_device_by_identifier((DOMAIN, identifier), entry_id)
         assert device is not None
         assert device.via_device_id == central_device.id
+
+
+@pytest.mark.asyncio
+async def test_a_device_is_found_under_the_identifier_it_is_registered_with(
+    factory_sub_devices: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The backend's own identifier can differ, as it does with openccu-loom."""
+    hass, control = await factory_sub_devices.setup_environment(TEST_DEVICES)
+    hm_device = control.central.device_coordinator.devices[0]
+    registered = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, control.device_identifier(device=hm_device)), factory_sub_devices.mock_config_entry.entry_id
+    )
+    assert registered is not None
+    monkeypatch.setattr(type(hm_device), "identifier", property(lambda self: f"{self.address}@daemon-interface"))
+    assert control._async_get_device_entry(device_address=hm_device.address) == registered

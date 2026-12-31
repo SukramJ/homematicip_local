@@ -11,7 +11,7 @@ from aiohomematic.type_aliases import UnsubscribeCallback
 from homeassistant.components.device_automation import DEVICE_TRIGGER_BASE_SCHEMA
 from homeassistant.components.homeassistant.triggers import event as event_trigger
 from homeassistant.const import CONF_ADDRESS, CONF_DEVICE_ID, CONF_DOMAIN, CONF_EVENT_DATA, CONF_PLATFORM, CONF_TYPE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.trigger import TriggerActionType, TriggerInfo
 from homeassistant.helpers.typing import ConfigType
@@ -33,6 +33,28 @@ TRIGGER_SCHEMA = DEVICE_TRIGGER_BASE_SCHEMA.extend(
     },
     extra=vol.REMOVE_EXTRA,
 )
+
+
+@callback
+def _get_event_device_id(*, hass: HomeAssistant, device_id: str, device_address: str) -> str:
+    """
+    Return the id of the device a key press is reported for.
+
+    A trigger can be stored for a part of the device, such as one of its channel groups,
+    while the event always carries the id of the device itself.
+    """
+    device_registry = dr.async_get(hass)
+    device = device_registry.async_get(device_id)
+    while device is not None:
+        device_id = device.id
+        parent_id = device.parent_device_id if isinstance(device, dr.ChildDeviceEntry) else device.via_device_id
+        if (
+            parent_id is None
+            or (device := device_registry.async_get(parent_id)) is None
+            or get_device_address_from_identifiers(identifiers=device.identifiers) != device_address
+        ):
+            break
+    return device_id
 
 
 async def async_get_triggers(hass: HomeAssistant, device_id: str) -> list[dict[str, str]]:
@@ -77,6 +99,9 @@ async def async_attach_trigger(
 ) -> UnsubscribeCallback:
     """Listen for state changes based on configuration."""
     _event_data = {
+        CONF_DEVICE_ID: _get_event_device_id(
+            hass=hass, device_id=config[CONF_DEVICE_ID], device_address=config[CONF_ADDRESS]
+        ),
         CONF_INTERFACE_ID: config[CONF_INTERFACE_ID],
         CONF_ADDRESS: config[CONF_ADDRESS],
         CONF_TYPE: config[CONF_TYPE],

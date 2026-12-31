@@ -1,0 +1,10 @@
+{
+  "homematic-config.js": {
+    "commit": "f60c45bce75ae1d200839f39adbed0da7742419a",
+    "sha256": "3559b0f3afa7f04ee900fb80bbca81c167ddac46d89d3d8daeeebd2acae8eb8c"
+  },
+  "homematicip-local-all-cards.js": {
+    "commit": "f60c45bce75ae1d200839f39adbed0da7742419a",
+    "sha256": "0510c9b08cfbb2cbf2dc28d83aba6192dc98f8f66c7a9d0399fcfad670210796"
+  }
+}

@@ -9,7 +9,8 @@ WebSocket API — and checks what reached the daemon and the simulated CCU.
 The daemon must be built with its SPA and editor component embedded
 (``npm run build`` in openccu-loom ``assets/ui`` before ``go build``);
 without them the manifest answers 404 and every test here fails on
-``available``. Opt-in: ``pytest -m e2e -n0``.
+``available``. The component must also be signed for this run
+(``tests/e2e/sign_editor.py``). Opt-in: ``pytest -m e2e -n0``.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 import hashlib
+import os
 from typing import Any
 
 from openccu_loom_client import on_behalf_of_label
@@ -33,9 +35,11 @@ from custom_components.homematicip_local.const import (
     CONF_VERIFY_TLS,
     DOMAIN,
 )
+from custom_components.homematicip_local.loom_editor_signature import EDITOR_PUBLIC_KEYS
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
+from .sign_editor import KEY_ID
 from .stack import CCU_DEVICES, CENTRAL_NAME, DAEMON_TOKEN, BackendStack
 
 pytestmark = [
@@ -132,6 +136,13 @@ class _Ws:
         return sub_id
 
 
+@pytest.fixture(autouse=True)
+def _editor_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the integration know the key the daemon under test was signed with."""
+    if public_key := os.environ.get("E2E_EDITOR_PUBLIC_KEY"):
+        monkeypatch.setitem(EDITOR_PUBLIC_KEYS, KEY_ID, public_key)
+
+
 @pytest.fixture
 async def ws(hass: HomeAssistant, hass_ws_client: Any, backend: BackendStack) -> AsyncIterator[_Ws]:
     """Set up a loom entry against the shared daemon and hand out an admin WebSocket client."""
@@ -181,6 +192,16 @@ async def test_manifest_serves_the_daemon_module(hass: HomeAssistant, ws: _Ws, h
     # A hash the manifest never named is not fetched from the daemon.
     stale = await client.get(module_url.replace(module_hash, "0" * 64))
     assert stale.status == 404
+
+
+async def test_a_key_the_integration_does_not_know_offers_no_editor(ws: _Ws, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the keys the integration carries count, whatever the daemon is signed with."""
+    monkeypatch.delitem(EDITOR_PUBLIC_KEYS, KEY_ID, raising=False)
+    response = await ws.manifest()
+    assert response["success"], response
+    assert response["result"]["available"] is False
+    refused = await ws.request("GET", "/devices")
+    assert refused["error"]["code"] == "editor_unavailable"
 
 
 async def test_relay_forwards_editor_routes_and_refuses_the_rest(ws: _Ws) -> None:

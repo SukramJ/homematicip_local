@@ -1,4 +1,4 @@
-# Version [2.15.1](https://github.com/SukramJ/homematicip_local/compare/2.15.0...2.15.1) (unreleased)
+# Version [2.16.0](https://github.com/SukramJ/homematicip_local/compare/2.15.0...2.16.0) (unreleased)
 
 ## What's Changed
 
@@ -10,15 +10,50 @@
   leads to "already configured"
 - `homematicip_local.send_text_display` offers at most 14 sound repetitions. The HmIP-WRCD has no 15th, the value was
   always refused
+- **Setup asks before it goes on** in these cases: a password or token would be sent over an unencrypted connection, an
+  announced openccu-loom daemon is to be contacted, an existing entry would switch to another backend or CCU. A
+  certificate that Home Assistant does not trust no longer leads to a connection without TLS
+- **Forms no longer contain stored passwords and tokens.** A field left empty keeps the stored value
+- New entries need a name and an MQTT prefix of their own. Existing entries that share a prefix are reported as a repair
+- **Actions check the permission for the device.** A user who is no administrator needs access to an entity of the target
+  device. Device configuration, access rights, codes and pairing are for administrators; automations are not affected.
+  The same applies to the buttons for backup and pairing and to the switches for access rights
+- The commands of the configuration panel need the permission of their area. The change history shows texts, such as PIN
+  codes, as `***`; this includes older entries
+- **Commands that unlock or open a door, or press a key, are sent once.** A repetition could open the door minutes later.
+  The option `retry: true` of the actions brings the repetition back
+- **An action that a device does not carry out reports an error**: a refused value, a command an entity does not support,
+  an unknown system variable, or a command for a lock or a garage door that a newer one replaced
+- **A value that is not known yet is shown as unknown** instead of off, closed or all clear. After a restart, entities
+  keep their last known state until the first value arrives; locks now show the right one
+- An entity stays with the entry that registered it. If two entries announce the same device, a repair names the entities
+- One entity that cannot be created no longer keeps the others from being created
+- Device triggers react to the chosen device only, also if two CCUs have devices with the same address
+- An on time that is set in advance is dropped after one hour without a switch-on
+- Backups never overwrite each other, and their files are readable for the user of Home Assistant only
+- "Confirm all delayed devices" only handles the chosen entry; a session recording lasts ten minutes at most
+- Diagnostics mask the address and serial of the CCU and the addresses of all devices
+- A setup that fails halfway is undone completely, so the next attempt works
+- **The device editor of openccu-loom is loaded only with a valid signature of an openccu-loom release.** This needs
+  openccu-loom 0.131.0 or newer; with an older version the configuration panel offers no device editor for the entry
+- **Configuration panel and cards**: imports list what they change and ask first, switching the CCU no longer mixes the
+  entries, a card shows an error and the time of the last update if its data is old, and acknowledging asks first
 
 ### Dependencies
 
-#### Bump aiohomematic to [2026.12.15](https://github.com/SukramJ/aiohomematic/compare/2026.12.14...2026.12.15)
+#### Bump aiohomematic to [2026.12.17](https://github.com/SukramJ/aiohomematic/compare/2026.12.14...2026.12.17)
+
+- **Connections to the CCU are checked more strictly.** Only calls of the own CCU are accepted, answers are limited in
+  size and time, and redirects to other hosts are refused
+- **Commands that the CCU refuses or does not answer are reported as errors**, and a newer command ends the repetition of
+  an older one
 
 - **Fix: CUxD blinds have their cover entity again.** Since 2.14.0, a CUxD blind that is set up as `HM-LC-Bl1-FM` only
   showed single number entities ([#1517](https://github.com/SukramJ/homematicip_local/issues/1517))
 
-#### Bump openccu-loom-client to [2026.12.20](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.18...2026.12.20)
+#### Bump aiohomematic-config to [2026.12.2](https://github.com/SukramJ/aiohomematic-config/compare/2026.12.0...2026.12.2) and openccu-data to [2026.12.14](https://github.com/SukramJ/openccu-data/compare/2026.12.8...2026.12.14)
+
+#### Bump openccu-loom-client to [2026.12.21](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.18...2026.12.21)
 
 For the openccu-loom backend (Beta) only:
 

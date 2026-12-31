@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/config_panel.md
-translation_date: 2026-12-06
-translation_source_hash: 8f87bdd9fee3
+translation_date: 2026-12-31
+translation_source_hash: 741dc3136a72
 ---
 
 # Konfigurationspanel für Geräte
@@ -286,6 +286,8 @@ Jeder Eintrag zeigt:
 Auf einen Eintrag klicken, um die Details aufzuklappen und den alten und neuen Wert jedes Parameters einzusehen.
 
 !!! info "Speicherung"
+Ein Text, etwa ein PIN-Code oder ein Name, erscheint als `***`: Der Verlauf sagt, dass er geändert wurde, nicht, wie er lautet. Die Texte älterer Einträge werden ebenfalls verborgen.
+
 Der Verlauf wird über das Speichersystem von Home Assistant mit einem Limit von 500 Einträgen pro Konfigurationseintrag gespeichert. Wenn das Limit erreicht ist, werden die ältesten Einträge automatisch entfernt.
 
 Die Schaltfläche **Verlauf löschen** entfernt dauerhaft alle Einträge (mit Bestätigung).
@@ -512,7 +514,7 @@ Standardmäßig können nur Administratoren Gerätezeitpläne bearbeiten. Nicht-
 - Nicht-Admin-Benutzer können Zeitpläne über die Lovelace-Zeitplan-Karten bearbeiten
 - Das Backend erzwingt die Berechtigungen -- wenn ein Nicht-Admin-Benutzer versucht, einen Zeitplan ohne diese Option zu bearbeiten, zeigt die Karte eine Fehlermeldung "Keine Berechtigung"
 - Alle anderen Operationen (Gerätekonfiguration, Direktverknüpfungen, Systemverwaltung) bleiben nur für Administratoren
-- Leseoperationen (Zeitpläne anzeigen, Geräteparameter einsehen) sind immer für alle authentifizierten Benutzer verfügbar
+- Zeitpläne, der Status der Geräte und die Meldungen der CCU stehen allen authentifizierten Benutzern zur Verfügung, damit Dashboard-Karten für alle funktionieren. Geräteparameter, Direktverknüpfungen, der Änderungsverlauf und die Systemseiten sind Admin-Benutzern vorbehalten
 
 !!! note
 Das Konfigurationspanel selbst bleibt nur für Administratoren zugänglich. Diese Einstellung betrifft nur die Zeitplan-Karten auf Dashboards.
