@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 from typing import Any
 import unicodedata
 from unittest.mock import Mock
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from openccu_loom_client import (
     EditorRelayResponse,
     LoomEditorCentralUnresolvedError,
@@ -34,9 +36,11 @@ from custom_components.homematicip_local.loom_editor import (
     async_register_loom_editor_view,
     module_url,
 )
+from custom_components.homematicip_local.loom_editor_signature import EDITOR_PUBLIC_KEYS
 from custom_components.homematicip_local.websocket_api import async_register_websocket_commands
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.setup import async_setup_component
 
 ENTRY_ID = "loom-entry"
 SERIAL = "3014F711A0001F5A49A0B3C2"
@@ -52,6 +56,36 @@ ROUTES = (
     ("POST", "/devices/*/paramsets"),
     ("POST", "/sessions/edit"),
 )
+
+_TEST_KEY = Ed25519PrivateKey.generate()
+_TEST_KEY_ID = "tests"
+
+
+@pytest.fixture(autouse=True)
+def _known_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the integration know the key these tests sign with."""
+    public_key = base64.b64encode(_TEST_KEY.public_key().public_bytes_raw()).decode()
+    monkeypatch.setitem(EDITOR_PUBLIC_KEYS, _TEST_KEY_ID, public_key)
+
+
+class SignedManifest(EditorComponentManifest):
+    """The manifest of a daemon that signs its editor (REST API 21.29.0)."""
+
+    signature: str | None = None
+    signature_key_id: str | None = None
+
+
+def _signed_manifest(*, module: bytes) -> SignedManifest:
+    """Return the manifest of a release that carries ``module``."""
+    module_hash = hashlib.sha256(module).hexdigest()
+    signature = _TEST_KEY.sign(b"openccu-loom-editor-v1\n" + module_hash.encode())
+    return SignedManifest(
+        module_url=f"/app/component/editor-{module_hash}.js",
+        hash=module_hash,
+        routes=[EditorRoute(method=method, prefix=prefix) for method, prefix in ROUTES],
+        signature=base64.b64encode(signature).decode(),
+        signature_key_id=_TEST_KEY_ID,
+    )
 
 
 class FakeStream:
@@ -85,11 +119,7 @@ class FakeEditor:
 
     def __init__(self) -> None:
         """Answer with a manifest, one central and a 200 by default."""
-        self.manifest_value: EditorComponentManifest | None = EditorComponentManifest(
-            module_url=f"/app/component/editor-{MODULE_HASH}.js",
-            hash=MODULE_HASH,
-            routes=[EditorRoute(method=method, prefix=prefix) for method, prefix in ROUTES],
-        )
+        self.manifest_value: EditorComponentManifest | None = _signed_manifest(module=MODULE)
         self.centrals: dict[str, str] = {SERIAL: CENTRAL}
         self.response = EditorRelayResponse(status=200, body={"ok": True})
         self.relay_error: Exception | None = None
@@ -273,6 +303,33 @@ class TestEditorCommands:
         assert response["error"]["code"] == "editor_unavailable"
         assert editor.sent == []
 
+    async def test_manifest_without_a_valid_signature_means_unavailable(
+        self, hass: HomeAssistant, hass_ws_client: Any, hass_client_no_auth: Any, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        signed = _signed_manifest(module=MODULE)
+        plain = EditorComponentManifest(module_url=signed.module_url, hash=signed.hash, routes=signed.routes)
+        other = _signed_manifest(module=b"// another module\n")
+        assert await async_setup_component(hass, "http", {})
+        _, editor = _add_entry(hass)
+        async_register_loom_editor_view(hass=hass)
+        client = await hass_ws_client(hass)
+        http = await hass_client_no_auth()
+        for manifest in (
+            plain,
+            signed.model_copy(update={"signature": other.signature}),
+            signed.model_copy(update={"signature_key_id": "editor-1"}),
+        ):
+            caplog.clear()
+            editor.manifest_value = manifest
+            async_dispatcher_send(hass, signal_central_state_changed(entry_id=ENTRY_ID))
+            await hass.async_block_till_done()
+            assert (await _manifest(client))["result"] == {"available": False, "module_url": None}
+            assert (await _request(client))["error"]["code"] == "editor_unavailable"
+            assert "0.131.0 or newer" in caplog.text
+            assert (await http.get(module_url(entry_id=ENTRY_ID, module_hash=MODULE_HASH))).status == 404
+        assert editor.module_fetches == []
+        assert editor.sent == []
+
     async def test_manifest_available(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
         _add_entry(hass)
         client = await hass_ws_client(hass)
@@ -331,11 +388,7 @@ class TestEditorCommands:
         # A daemon update while disconnected: new module, central renamed.
         new_module = b"// updated\n"
         new_hash = hashlib.sha256(new_module).hexdigest()
-        editor.manifest_value = EditorComponentManifest(
-            module_url=f"/app/component/editor-{new_hash}.js",
-            hash=new_hash,
-            routes=editor.manifest_value.routes,  # type: ignore[union-attr]
-        )
+        editor.manifest_value = _signed_manifest(module=new_module)
         editor.centrals[SERIAL] = "ccu-renamed"
         async_dispatcher_send(hass, signal_central_state_changed(entry_id=ENTRY_ID))
         await hass.async_block_till_done()

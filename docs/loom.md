@@ -173,7 +173,7 @@ The `alarm_control_panel` platform exists only on the openccu-loom backend. All 
 
 ### Device configuration panel
 
-On an openccu-loom entry the [configuration panel](features/config_panel.md) shows the **daemon's own device editor** instead of its own pages for device and channel configuration, change history, device links and the schedule device list; the integration refuses its own commands for those pages there. A daemon without the editor component leaves the editor off for that entry.
+On an openccu-loom entry the [configuration panel](features/config_panel.md) shows the **daemon's own device editor** instead of its own pages for device and channel configuration, change history, device links and the schedule device list; the integration refuses its own commands for those pages there. A daemon without the editor component leaves the editor off for that entry. The editor runs in your browser with your rights, so the integration loads it only with a valid signature of an openccu-loom release; this needs openccu-loom 0.131.0 or newer.
 
 The **Visit** link on a device page leads to the device in the daemon's web UI. It uses the public address the daemon reports; without one it is derived from the connection address and can be wrong behind a proxy.
 
