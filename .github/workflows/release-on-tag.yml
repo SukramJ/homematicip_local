@@ -1,91 +1,119 @@
 name: Create Release on Tag
-
+# Runs for a version tag such as 2.15.1 or 2.15.1b3; one without a changelog
+# section fails. The release starts as a pre-release; the owner makes it the latest.
+#
+# `verify` checks out and tests the tagged tree with a read-only token that is
+# not kept in .git/config. `create_release` holds the write token and runs no
+# repository code. No job restores a pip cache, so nothing a pull request's run
+# wrote can reach the tagged tree.
 # yamllint disable-line rule:truthy
 on:
   push:
     tags:
-      - "*.*.*"
+      - "[0-9]+.[0-9]+.[0-9]+"
+      - "[0-9]+.[0-9]+.[0-9]+b[0-9]+"
 
-permissions:
-  contents: write
+permissions: {}
+
+# One concurrent release per tag — re-pushing the same tag overrides the
+# previous in-flight run instead of racing it.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  release:
-    if: github.repository_owner == 'SukramJ'
-    name: Create GitHub Release
+  verify:
+    if: github.repository == 'SukramJ/homematicip_local'
+    name: Verify the tagged tree (${{ github.ref_name }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Get version from tag
-        id: version
-        run: |
-          # Remove 'v' prefix if present
-          VERSION="${GITHUB_REF_NAME#v}"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-          # Extract base version (remove beta suffix like 'b1', 'b2', etc.)
-          # 2.0.5b2 -> 2.0.5, 2.0.5 -> 2.0.5
-          BASE_VERSION="${VERSION%%b*}"
-          echo "base_version=$BASE_VERSION" >> $GITHUB_OUTPUT
-
-          # Check if this is a stable release (no 'b' in version)
-          if [[ "$VERSION" != *"b"* ]]; then
-            echo "is_stable=true" >> $GITHUB_OUTPUT
-          else
-            echo "is_stable=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Extract changelog section
-        id: changelog
-        run: |
-          # Use base version to find changelog entry (2.0.5b2 uses changelog for 2.0.5)
-          VERSION="${{ steps.version.outputs.base_version }}"
-
-          # Extract the section for this version from changelog.md
-          # Matches from "# Version [X.Y.Z]" to the next "# Version [" or end of file
-          CHANGELOG_CONTENT=$(awk -v ver="$VERSION" '
-            BEGIN { found=0; content="" }
-            /^# Version \[/ {
-              if (found) exit
-              if (index($0, "[" ver "]") > 0) found=1
-            }
-            found { content = content $0 "\n" }
-            END { print content }
-          ' changelog.md)
-
-          # Remove the first line (version header) as GitHub will show the tag as title
-          CHANGELOG_CONTENT=$(echo "$CHANGELOG_CONTENT" | tail -n +2)
-
-          # Write to file for multi-line handling
-          echo "$CHANGELOG_CONTENT" > /tmp/changelog_section.md
-
-      - name: Build release body
-        id: body
-        run: |
-          # Start with empty body
-          BODY=""
-
-          # If stable release, prepend sponsoring section
-          if [[ "${{ steps.version.outputs.is_stable }}" == "true" ]]; then
-            if [[ -f ".github/SPONSORING.md" ]]; then
-              SPONSORING=$(cat .github/SPONSORING.md)
-              BODY="${SPONSORING}"$'\n'
-            fi
-          fi
-
-          # Append changelog content
-          CHANGELOG=$(cat /tmp/changelog_section.md)
-          BODY="${BODY}${CHANGELOG}"
-
-          # Write to file for GitHub release
-          echo "$BODY" > /tmp/release_body.md
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          name: ${{ steps.version.outputs.version }}
-          body_path: /tmp/release_body.md
-          prerelease: true
-          generate_release_notes: false
+          # Full history, so origin/main is there for the ancestry check.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Only a commit on main is released: a tag put on a branch commit by
+      # mistake would otherwise reach every installation through HACS.
+      - name: Require the tagged commit on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::${GITHUB_REF_NAME} (${GITHUB_SHA}) is not on main"
+            exit 1
+          fi
+
+      # A beta tag 2.15.1b3 belongs to the manifest version 2.15.1.
+      - name: Require the tag to match the version of manifest.json
+        run: |
+          VERSION="$(jq -r .version custom_components/homematicip_local/manifest.json)"
+          if [ "${GITHUB_REF_NAME%%b*}" != "$VERSION" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME}, but manifest.json says '${VERSION}'"
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # The same steps as in test-run.yaml.
+      - name: Install dependencies
+        run: python -m pip install -r requirements_test.txt
+
+      - name: Test the tagged tree
+        run: pytest tests --asyncio-mode=legacy
+
+  create_release:
+    name: Create GitHub Release (${{ github.ref_name }})
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The release step gets the token through env; nothing after the
+          # checkout needs it in .git/config.
+          persist-credentials: false
+
+      # The release body is the section of changelog.md without its heading
+      # "# Version [<version>](<compare link>) (<date>)". A beta uses the section
+      # of its version; a stable release starts with SPONSORING.md. A tag without
+      # a section fails.
+      - name: Extract release notes from changelog.md
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME%%b*}"
+          # Exact-string match, not regex: a "." in the version must stay a
+          # literal dot. index($0, hdr) == 1 checks a literal prefix.
+          awk -v hdr="# Version [${VERSION}]" '
+            index($0, hdr) == 1 { found = 1; next }
+            found && index($0, "# Version ") == 1 { exit }
+            found { print }
+          ' changelog.md > SECTION.md
+          if ! grep -q '[^[:space:]]' SECTION.md; then
+            echo "::error::changelog.md has no section '# Version [${VERSION}]'"
+            exit 1
+          fi
+          : > RELEASE_NOTES.md
+          if [ "$GITHUB_REF_NAME" = "$VERSION" ] && [ -f .github/SPONSORING.md ]; then
+            cat .github/SPONSORING.md >> RELEASE_NOTES.md
+          fi
+          cat SECTION.md >> RELEASE_NOTES.md
+          echo "== RELEASE_NOTES.md =="
+          cat RELEASE_NOTES.md
+
+      # The GitHub CLI on the runner image creates the release, not a
+      # third-party action, so only GitHub's own code holds the write token.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "$GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md

@@ -523,6 +523,34 @@ def get_claude_triage(
 # =============================================================================
 
 
+# Longest text of the reporter or the model shown in the comment.
+MAX_SUMMARY_CHARS: Final = 500
+MAX_REASON_CHARS: Final = 200
+MAX_TITLE_CHARS: Final = 150
+MAX_VERSION_CHARS: Final = 60
+
+_URL_PATTERN: Final = re.compile(r"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.)\S*", re.IGNORECASE)
+_MARKDOWN_PATTERN: Final = re.compile(r"[\\`*_\[\]<>|~&]")
+# "@name" and "#123" notify or link, wherever they stand; a zero-width space after the sign prevents it.
+_REFERENCE_PATTERN: Final = re.compile(r"[@#](?=\w)")
+
+
+def plain_text(text: Any, *, limit: int) -> str:
+    """
+    Return text of the reporter or the model as one line of plain text.
+
+    The comment appears in the project's name, so nothing in it may link, mention or
+    format on behalf of somebody else. Anything but a string is empty.
+    """
+    if not isinstance(text, str):
+        return ""
+    line = " ".join(_URL_PATTERN.sub("(link)", text).split())
+    if len(line) > limit:
+        line = f"{line[:limit].rstrip()}…"
+    line = _MARKDOWN_PATTERN.sub(lambda match: f"\\{match.group(0)}", line)
+    return _REFERENCE_PATTERN.sub(lambda match: f"{match.group(0)}\u200b", line)
+
+
 @dataclass
 class TriageResult:
     """Aggregated triage results used to render the issue comment."""
@@ -542,12 +570,12 @@ class TriageResult:
 
 def has_bot_comment(issue: Any) -> bool:
     """Check if the bot has already commented on this issue."""
-    for comment in issue.get_comments():
-        if comment.user.type == "Bot" and "Automatische Issue-Analyse" in comment.body:
-            return True
-        if comment.user.type == "Bot" and "Automatic Issue Analysis" in comment.body:
-            return True
-    return False
+    return any(
+        comment.user is not None
+        and comment.user.type == "Bot"
+        and any(header in (comment.body or "") for header in ("Automatische Issue-Analyse", "Automatic Issue Analysis"))
+        for comment in issue.get_comments()
+    )
 
 
 def _format_version_notice(version_check: VersionCheck, *, is_german: bool) -> str:
@@ -561,18 +589,19 @@ def _format_version_notice(version_check: VersionCheck, *, is_german: bool) -> s
         return ""
 
     releases_url = DOCS_LINKS["releases"]
+    reported = plain_text(version_check.reported, limit=MAX_VERSION_CHARS)
 
     if version_check.status == "outdated":
         if is_german:
             return (
                 "### ℹ️ Versionshinweis\n\n"
-                f"Die gemeldete Version **{version_check.reported}** ist nicht die aktuelle stabile Version "
+                f"Die gemeldete Version **{reported}** ist nicht die aktuelle stabile Version "
                 f"(**{version_check.stable}**). Bitte aktualisiere zuerst auf die "
                 f"[aktuelle Version]({releases_url}) und prüfe, ob das Problem weiterhin besteht.\n\n"
             )
         return (
             "### ℹ️ Version notice\n\n"
-            f"The reported version **{version_check.reported}** is not the current stable version "
+            f"The reported version **{reported}** is not the current stable version "
             f"(**{version_check.stable}**). Please update to the [latest version]({releases_url}) "
             "first and check whether the problem persists.\n\n"
         )
@@ -580,14 +609,14 @@ def _format_version_notice(version_check: VersionCheck, *, is_german: bool) -> s
     if is_german:
         return (
             "### ℹ️ Versionshinweis\n\n"
-            f'Die Angabe "{version_check.reported}" im Versionsfeld entspricht keiner veröffentlichten Version '
+            f'Die Angabe "{reported}" im Versionsfeld entspricht keiner veröffentlichten Version '
             f"von Homematic(IP) Local (aktuelle stabile Version: **{version_check.stable}**). "
             "Möglicherweise wurde versehentlich die Version von Home Assistant oder des CCU-Backends "
             "eingetragen - bitte das Feld korrigieren.\n\n"
         )
     return (
         "### ℹ️ Version notice\n\n"
-        f'The value "{version_check.reported}" in the version field does not match any published version '
+        f'The value "{reported}" in the version field does not match any published version '
         f"of Homematic(IP) Local (current stable version: **{version_check.stable}**). "
         "You may have entered the Home Assistant or CCU backend version by mistake — please correct the field.\n\n"
     )
@@ -766,16 +795,17 @@ def _format_feature_request_hint(*, is_feature_request: bool, is_german: bool) -
 def format_comment(triage: TriageResult) -> str:
     """Format the triage comment to post on the issue."""
     is_german = triage.language == "de"
+    summary = plain_text(triage.summary, limit=MAX_SUMMARY_CHARS)
 
     # Header (kept identical to the previous bot so duplicate detection keeps working)
     if is_german:
         comment = "## Automatische Issue-Analyse\n\n"
-        if triage.summary:
-            comment += f"**Zusammenfassung:** {triage.summary}\n\n"
+        if summary:
+            comment += f"**Zusammenfassung:** {summary}\n\n"
     else:
         comment = "## Automatic Issue Analysis\n\n"
-        if triage.summary:
-            comment += f"**Summary:** {triage.summary}\n\n"
+        if summary:
+            comment += f"**Summary:** {summary}\n\n"
 
     # Deterministic version notice (neutral, never "critical")
     comment += _format_version_notice(triage.version_check, is_german=is_german)
@@ -818,7 +848,7 @@ def format_comment(triage: TriageResult) -> str:
         for doc in suggested_docs:
             doc_key = doc["doc_key"]
             url = DOCS_LINKS[doc_key]
-            reason = doc.get("reason", "")
+            reason = plain_text(doc.get("reason"), limit=MAX_REASON_CHARS)
             comment += f"- [{doc_key}]({url})\n"
             if reason:
                 comment += f"  _{reason}_\n"
@@ -835,7 +865,8 @@ def format_comment(triage: TriageResult) -> str:
 
         for item in triage.similar_items:
             state_emoji = "✅" if item["state"] == "closed" else "🔄"
-            comment += f"- {state_emoji} [{item['title']}]({item['url']})\n"
+            title = plain_text(item["title"], limit=MAX_TITLE_CHARS)
+            comment += f"- {state_emoji} [{title}]({item['url']})\n"
         comment += "\n"
 
     # Footer
@@ -978,33 +1009,6 @@ def main() -> None:
     version_check = check_reported_version(reported_version, releases=releases)
     print(f"Version check: status={version_check.status}, reported={version_check.reported!r}")
 
-    # Optional Claude triage (summary, doc links, search terms) — never blocks the comment
-    triage_llm = get_claude_triage(
-        title=issue_title,
-        body=issue_body,
-        api_key=anthropic_api_key,
-        template_language=template_language,
-    )
-
-    # Build search terms: device model (deterministic) first, then LLM-provided terms
-    search_terms: list[str] = []
-    if (device_model := extract_device_model(f"{issue_title}\n{issue_body}")) is not None:
-        search_terms.append(device_model)
-    if triage_llm:
-        for term in triage_llm.get("search_terms", []):
-            if isinstance(term, str) and term.casefold() not in {t.casefold() for t in search_terms}:
-                search_terms.append(term)
-
-    similar_items: list[dict[str, Any]] = []
-    if search_terms:
-        similar_items = search_similar_issues(
-            gh,
-            repo_full_names=(repo_name, *HISTORY_REPOS),
-            search_terms=search_terms,
-            current_issue_url=issue.html_url,
-        )
-        print(f"Found {len(similar_items)} similar items")
-
     # Maintain the needs-raw-data triage label: add it when the raw diagnostics/log data
     # is missing, and remove it once the required data has been provided (e.g. on a later
     # edit). Detected AI content alone does not earn the label - AI_POLICY.md allows an
@@ -1035,11 +1039,38 @@ def main() -> None:
     else:
         remove_label(issue, name=AI_ANALYSIS_LABEL)
 
-    # Check if bot has already commented (to avoid duplicates on edit)
+    # Check if bot has already commented: an edit gets no second comment and needs no model
     is_manual_trigger = not os.getenv("ISSUE_TITLE")  # Manual trigger doesn't have ISSUE_TITLE in env
     if has_bot_comment(issue) and not is_manual_trigger:
         print("Bot has already commented on this issue, skipping to avoid duplicates")
         return
+
+    # Optional Claude triage (summary, doc links, search terms) — never blocks the comment
+    triage_llm = get_claude_triage(
+        title=issue_title,
+        body=issue_body,
+        api_key=anthropic_api_key,
+        template_language=template_language,
+    )
+
+    # Build search terms: device model (deterministic) first, then LLM-provided terms
+    search_terms: list[str] = []
+    if (device_model := extract_device_model(f"{issue_title}\n{issue_body}")) is not None:
+        search_terms.append(device_model)
+    if triage_llm:
+        for term in triage_llm.get("search_terms", []):
+            if isinstance(term, str) and term.casefold() not in {t.casefold() for t in search_terms}:
+                search_terms.append(term)
+
+    similar_items: list[dict[str, Any]] = []
+    if search_terms:
+        similar_items = search_similar_issues(
+            gh,
+            repo_full_names=(repo_name, *HISTORY_REPOS),
+            search_terms=search_terms,
+            current_issue_url=issue.html_url,
+        )
+        print(f"Found {len(similar_items)} similar items")
 
     triage = TriageResult(
         language=template_language,

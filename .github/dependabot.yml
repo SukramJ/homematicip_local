@@ -28,7 +28,9 @@ updates:
   # Python test/lint requirements. `manifest.json` is deliberately not covered:
   # no ecosystem reads it, and its four packages are ours anyway (see ignore).
   - package-ecosystem: "pip"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/scripts"
     schedule:
       interval: "weekly"
       day: "monday"

@@ -24,12 +24,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Close issue with comment
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          FORCE: ${{ inputs.force }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const issueNumber = ${{ github.event.inputs.issue_number }};
-            const force = ${{ github.event.inputs.force }} === true || '${{ github.event.inputs.force }}' === 'true';
+            const issueNumber = Number(process.env.ISSUE_NUMBER);
+            const force = process.env.FORCE === 'true';
 
             // Fetch the issue to get its body
             const { data: issue } = await github.rest.issues.get({
