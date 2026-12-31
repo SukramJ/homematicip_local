@@ -18,13 +18,14 @@
 - **Fix: CUxD blinds have their cover entity again.** Since 2.14.0, a CUxD blind that is set up as `HM-LC-Bl1-FM` only
   showed single number entities ([#1517](https://github.com/SukramJ/homematicip_local/issues/1517))
 
-#### Bump openccu-loom-client to [2026.12.19](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.18...2026.12.19)
+#### Bump openccu-loom-client to [2026.12.20](https://github.com/SukramJ/openccu-loom-client/compare/2026.12.18...2026.12.20)
 
 For the openccu-loom backend (Beta) only:
 
 - **Fix: the slats of a blind can be moved again**
   ([#1513](https://github.com/SukramJ/homematicip_local/issues/1513)). With openccu-loom 0.129.0, a HmIP blind actuator
-  that is set to roller shutter on the CCU is no longer shown with slats
+  that is set to roller shutter on the CCU is no longer shown with slats. With openccu-loom 0.130.0, opening and closing
+  a blind moves its slats too
 - **Fix: text with a sound reaches an HmIP-WRCD again**
   ([#1514](https://github.com/SukramJ/homematicip_local/issues/1514)). It ended in `Unknown operation`
 - **Fix: a long key press no longer raises an error.** Remotes such as the HM-PB-6-WM55 caused
