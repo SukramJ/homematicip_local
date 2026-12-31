@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.issue_registry import async_delete_issue
 
 from .const import DOMAIN
+from .support import plain_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,6 +83,6 @@ class _DevicesDelayedFixFlow(RepairsFlow):
         if error is not None:
             return self.async_abort(
                 reason="device_add_failed",
-                description_placeholders={"address": self._address or "", "error": error},
+                description_placeholders={"address": self._address or "", "error": plain_text(text=error)},
             )
         return self.async_create_entry(title="", data={})

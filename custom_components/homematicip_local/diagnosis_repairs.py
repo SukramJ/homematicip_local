@@ -34,6 +34,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 
 from .const import DOMAIN
+from .support import plain_placeholders, plain_text
 
 if TYPE_CHECKING:
     from openccu_data.diagnosis import DiagnosisObject
@@ -112,10 +113,10 @@ def desired_issues(
         if not diagnosis.is_open:
             continue
         entry = resolve_catalog_entry(diagnosis=diagnosis, catalog=catalog)
-        placeholders = dict(diagnosis.placeholders)
+        placeholders = plain_placeholders(placeholders=diagnosis.placeholders)
         if entry is None:
             translation_key = DIAGNOSIS_UNKNOWN_KEY
-            placeholders["code"] = diagnosis.code
+            placeholders["code"] = plain_text(text=diagnosis.code)
         else:
             translation_key = diagnosis_translation_key(code=entry.code)
         issue_id = diagnosis_issue_id(entry_id=entry_id, diagnosis=diagnosis)
