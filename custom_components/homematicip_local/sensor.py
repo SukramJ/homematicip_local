@@ -18,7 +18,7 @@ from aiohomematic.interfaces import (
 from aiohomematic.model.hub import SysvarDpSensor
 from aiohomematic.model.week_profile_data_point import WeekProfileDataPoint
 from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import ATTR_CONFIG_ENTRY_ID, EntityCategory
+from homeassistant.const import ATTR_CONFIG_ENTRY_ID, MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -290,11 +290,8 @@ class AioHomematicSensor(
 class AioHomematicSysvarSensor(AioHomematicGenericSysvarEntity[SysvarDpSensor], SensorEntity):
     """Representation of the HomematicIP hub sensor entity."""
 
-    _unrecorded_attributes = frozenset(
-        AioHomematicGenericHubEntity.NO_RECORDED_ATTRIBUTES
-        | {f"alarm_{i}" for i in range(1, 100)}
-        | {f"message_{i}" for i in range(1, 200)}
-    )
+    # The alarm and service messages carry one attribute each, however many there are.
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
         self,

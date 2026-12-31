@@ -124,5 +124,5 @@ class AioHomematicValve(AioHomematicGenericRestoreEntity[CustomDpIpIrrigationVal
         await self._data_point.open()
 
     async def async_set_on_time(self, on_time: float) -> None:
-        """Set the on time of the light."""
-        self._data_point.set_timer_on_time(on_time=on_time)
+        """Stage the on time for the next opening."""
+        self._async_stage_on_time(on_time=on_time)

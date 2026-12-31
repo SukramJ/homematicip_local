@@ -28,6 +28,7 @@ from homeassistant.components.alarm_control_panel.const import (
     AlarmControlPanelState,
     CodeFormat,
 )
+from homeassistant.const import MATCH_ALL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -104,6 +105,9 @@ async def async_setup_entry(
 
 class AioHomematicAlarmControlPanel(AioHomematicAlarmEntity, AlarmControlPanelEntity):
     """Representation of the HomematicIP alarm control panel entity (openccu-loom)."""
+
+    # Countdowns, blockers and triggers change by the second and matter only live.
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(
         self,

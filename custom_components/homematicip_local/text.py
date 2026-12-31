@@ -81,6 +81,11 @@ async def async_setup_entry(
     async_add_hub_text(data_points=control_unit.get_new_hub_data_points(data_point_type=SysvarDpText))
 
 
+def _shorten(*, value: str | None, length: int) -> str | None:
+    """Return the text in a length Home Assistant takes as a state."""
+    return None if value is None else value[:length]
+
+
 class AioHomematicText(AioHomematicGenericRestoreEntity[DpText], TextEntity):
     """Representation of the HomematicIP text entity."""
 
@@ -89,7 +94,7 @@ class AioHomematicText(AioHomematicGenericRestoreEntity[DpText], TextEntity):
     def native_value(self) -> str | None:
         """Return the value reported by the text."""
         if self._data_point.is_valid:
-            return self._data_point.value
+            return _shorten(value=self._data_point.value, length=self.max)
         if (
             self.is_restored
             and self._restored_state
@@ -116,7 +121,7 @@ class AioHomematicSysvarText(AioHomematicGenericSysvarEntity[SysvarDpText], Text
     @override
     def native_value(self) -> str | None:
         """Return the value reported by the text."""
-        return self._data_point.value  # type: ignore[no-any-return]
+        return _shorten(value=self._data_point.value, length=self.max)
 
     @override
     @handle_homematic_errors

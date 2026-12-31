@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/homeassistant_actions.md
-translation_date: 2026-12-30
-translation_source_hash: 838911c3fed7
+translation_date: 2026-12-31
+translation_source_hash: f5b5d01af890
 ---
 
 # Actions-Referenz
@@ -452,6 +452,8 @@ Eine Jalousie gleichzeitig auf eine bestimmte Position und Neigungsposition fahr
 ---
 
 ## Licht- und Schalter-Einschaltzeit
+
+Die Einschaltzeit gilt für das nächste Einschalten. Folgt innerhalb einer Stunde keines, verfällt sie.
 
 ### homematicip_local.light_set_on_time
 

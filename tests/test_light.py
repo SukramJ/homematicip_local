@@ -437,17 +437,14 @@ class TestAioHomematicLightSupportedFeatures:
 class TestAioHomematicLightSetOnTime:
     """Tests for async_set_on_time method."""
 
-    def test_set_on_time(self) -> None:
-        """Test set_on_time method."""
+    @pytest.mark.parametrize("on_time", [60.0, 0.0])
+    async def test_set_on_time(self, hass: HomeAssistant, on_time: float) -> None:
+        """Test set_on_time method, zero included."""
         light = create_mock_light()
-        light.async_set_on_time(on_time=60.0)
-        light._data_point.set_timer_on_time.assert_called_once_with(on_time=60.0)
-
-    def test_set_on_time_zero(self) -> None:
-        """Test set_on_time with zero."""
-        light = create_mock_light()
-        light.async_set_on_time(on_time=0.0)
-        light._data_point.set_timer_on_time.assert_called_once_with(on_time=0.0)
+        light.hass = hass
+        light.async_set_on_time(on_time=on_time)
+        light._data_point.set_timer_on_time.assert_called_once_with(on_time=on_time)
+        light._async_cancel_staged_on_time()
 
 
 class TestAioHomematicLightTurnOff:

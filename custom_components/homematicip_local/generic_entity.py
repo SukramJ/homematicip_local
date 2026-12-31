@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any, Final, Generic, override
 
@@ -21,10 +22,11 @@ from aiohomematic.interfaces import (
     GenericSysvarDataPointProtocol,
 )
 from homeassistant.const import ATTR_CONFIG_ENTRY_ID
-from homeassistant.core import State, callback
+from homeassistant.core import CALLBACK_TYPE, State, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import ChildDeviceInfo, DeviceInfo
 from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
@@ -86,6 +88,10 @@ ATTR_PARAMETER: Final = "parameter"
 ATTR_SCHEDULE_DATA: Final = "schedule_data"
 ATTR_VALUE_STATE: Final = "value_state"
 
+# How long an on time set in advance waits for its switch-on. Nothing prescribes
+# this; an hour is far more than the two steps of one automation need.
+STAGED_ON_TIME_LIFETIME: Final = timedelta(hours=1)
+
 
 class AioHomematicGenericEntity(Entity, Generic[HmGenericDataPointProtocol]):
     """Representation of the HomematicIP generic entity."""
@@ -105,6 +111,8 @@ class AioHomematicGenericEntity(Entity, Generic[HmGenericDataPointProtocol]):
     }
 
     _unrecorded_attributes = frozenset(NO_RECORDED_ATTRIBUTES)
+
+    _cancel_staged_on_time: CALLBACK_TYPE | None = None
 
     def __init__(
         self,
@@ -407,9 +415,17 @@ class AioHomematicGenericEntity(Entity, Generic[HmGenericDataPointProtocol]):
     @override
     async def async_will_remove_from_hass(self) -> None:
         """Run when hmip device will be removed from hass."""
+        self._async_cancel_staged_on_time()
         if isinstance(self._data_point, CallbackDataPointProtocol):
             self._data_point.unregister()
         self._subscription_group.unsubscribe_all()
+
+    @callback
+    def _async_cancel_staged_on_time(self) -> None:
+        """Stop waiting for the staged on time to expire."""
+        if self._cancel_staged_on_time is not None:
+            self._cancel_staged_on_time()
+            self._cancel_staged_on_time = None
 
     @callback
     def _async_data_point_updated(self, *, event: DataPointStateChangedEvent) -> None:
@@ -441,6 +457,21 @@ class AioHomematicGenericEntity(Entity, Generic[HmGenericDataPointProtocol]):
             if device_registry.async_get(device_id) is not None:
                 # This will also remove associated entities from entity registry.
                 device_registry.async_remove_device(device_id)
+
+    @callback
+    def _async_stage_on_time(self, *, on_time: float) -> None:
+        """Keep the on time for the next switch-on, and drop it when none follows in time."""
+        self._async_cancel_staged_on_time()
+        self._data_point.set_timer_on_time(on_time=on_time)
+
+        @callback
+        def drop_staged_on_time(_now: datetime) -> None:
+            """Drop the on time unless a switch-on has used it."""
+            self._cancel_staged_on_time = None
+            if self._data_point.timer_on_time is not None:
+                self._data_point.reset_timer_on_time()
+
+        self._cancel_staged_on_time = async_call_later(self.hass, STAGED_ON_TIME_LIFETIME, drop_staged_on_time)
 
     def _do_remove_name(self) -> bool:
         """

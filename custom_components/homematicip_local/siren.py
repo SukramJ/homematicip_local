@@ -12,10 +12,12 @@ from homeassistant.components.siren import SirenEntity, SirenServiceArgument
 from homeassistant.components.siren.const import SirenEntityFeature
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
+from .const import DOMAIN
 from .control_unit import ControlUnit, signal_new_data_point
 from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericEntity, AioHomematicGenericRestoreEntity
@@ -136,11 +138,11 @@ class AioHomematicSiren(AioHomematicGenericRestoreEntity[BaseCustomDpSiren], Sir
     ) -> None:
         """Play a sound on HmIP-MP3P devices."""
         if not isinstance(self._data_point, SoundPlayerDataPointProtocol):
-            _LOGGER.warning(
-                "play_sound is only supported for HmIP-MP3P sound player entities, not %s",
-                type(self._data_point).__name__,
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="not_a_sound_player",
+                translation_placeholders={"entity_id": self.entity_id},
             )
-            return
 
         kwargs: PlaySoundArgs = {}
         if soundfile is not None:
@@ -160,11 +162,11 @@ class AioHomematicSiren(AioHomematicGenericRestoreEntity[BaseCustomDpSiren], Sir
     async def async_stop_sound(self) -> None:
         """Stop sound playback on HmIP-MP3P devices."""
         if not isinstance(self._data_point, SoundPlayerDataPointProtocol):
-            _LOGGER.warning(
-                "stop_sound is only supported for HmIP-MP3P sound player entities, not %s",
-                type(self._data_point).__name__,
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="not_a_sound_player",
+                translation_placeholders={"entity_id": self.entity_id},
             )
-            return
 
         await self._data_point.stop_sound()
 

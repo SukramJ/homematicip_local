@@ -672,6 +672,21 @@
         }, 
         "firmware_needs_newer_system": {
             "message": "The file needs CCU firmware {min_system_version} or newer."
+        }, 
+        "hvac_mode_not_supported": {
+            "message": "{entity_id} does not support the mode {hvac_mode}."
+        }, 
+        "led_color_not_supported": {
+            "message": "{color} is not a color of the LED. Possible colors: {colors}."
+        }, 
+        "not_a_sound_player": {
+            "message": "{entity_id} does not belong to a sound player (HmIP-MP3P)."
+        }, 
+        "number_not_finite": {
+            "message": "{value} is not a value that can be set for {entity_id}."
+        }, 
+        "preset_mode_not_supported": {
+            "message": "{entity_id} does not offer the preset {preset_mode} in the mode {hvac_mode}."
         }
     }, 
     "issues": {

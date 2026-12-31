@@ -170,7 +170,7 @@ class AioHomematicSwitch(AioHomematicGenericRestoreEntity[CustomDpSwitch | DpSwi
     @handle_homematic_errors
     async def async_set_on_time(self, on_time: float) -> None:
         """Stage the on time for the next switch-on."""
-        self._data_point.set_timer_on_time(on_time=on_time)
+        self._async_stage_on_time(on_time=on_time)
 
     @override
     @handle_homematic_errors

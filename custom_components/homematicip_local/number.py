@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import logging
+import math
 from typing import Any, Final, override
 
 from aiohomematic.const import DataPointCategory, DataPointType, HubValueType, ParameterType
@@ -13,12 +14,13 @@ from aiohomematic.model.hub import SysvarDpNumber
 from homeassistant.components.number import NumberEntity, NumberMode, RestoreNumber
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 
 from . import HomematicConfigEntry
-from .const import CONF_ACTION_NUMBER_VALUES, DP_ACTION_NUMBER_WHITELIST, HmEntityState
+from .const import CONF_ACTION_NUMBER_VALUES, DOMAIN, DP_ACTION_NUMBER_WHITELIST, HmEntityState
 from .control_unit import ControlUnit, signal_new_data_point
 from .entity_adds import async_create_entities, async_track_entity_adds
 from .entity_helpers import HmNumberEntityDescription
@@ -211,6 +213,16 @@ async def async_setup_entry(
     async_add_combined_number(data_points=action_number_dps)
 
 
+def _validate_finite(*, entity_id: str, value: float) -> None:
+    """Refuse a value no device can take, which passes the range check of Home Assistant."""
+    if not math.isfinite(value):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="number_not_finite",
+            translation_placeholders={"entity_id": entity_id, "value": str(value)},
+        )
+
+
 class AioHomematicNumber(AioHomematicGenericEntity[BaseDpNumber[Any]], RestoreNumber):
     """Representation of the HomematicIP number entity."""
 
@@ -283,6 +295,7 @@ class AioHomematicNumber(AioHomematicGenericEntity[BaseDpNumber[Any]], RestoreNu
     @handle_homematic_errors
     async def async_set_native_value(self, value: float) -> None:
         """Update the current value."""
+        _validate_finite(entity_id=self.entity_id, value=value)
         await self._data_point.send_value(value=value / self._multiplier)
 
 
@@ -298,9 +311,9 @@ class AioHomematicSysvarNumber(AioHomematicGenericSysvarEntity[SysvarDpNumber], 
     ) -> None:
         """Initialize the number entity."""
         super().__init__(control_unit=control_unit, data_point=data_point)
-        if data_point.min:
+        if data_point.min is not None:
             self._attr_native_min_value = float(data_point.min)
-        if data_point.max:
+        if data_point.max is not None:
             self._attr_native_max_value = float(data_point.max)
         if data_point.unit:
             self._attr_native_unit_of_measurement = data_point.unit
@@ -322,6 +335,7 @@ class AioHomematicSysvarNumber(AioHomematicGenericSysvarEntity[SysvarDpNumber], 
     @handle_homematic_errors
     async def async_set_native_value(self, value: float) -> None:
         """Update the current value."""
+        _validate_finite(entity_id=self.entity_id, value=value)
         await self._data_point.send_variable(value=value)
 
 
@@ -390,6 +404,7 @@ class AioHomematicActionNumber(AioHomematicGenericRestoreEntity[BaseDpActionNumb
     @override
     async def async_set_native_value(self, value: float) -> None:
         """Update the current value (store locally in DP, don't send to device)."""
+        _validate_finite(entity_id=self.entity_id, value=value)
         # Store in aiohomematic DP (local only, not sent to device)
         self._data_point.value = value / self._multiplier
 
@@ -470,4 +485,5 @@ class AioHomematicCombinedNumber(AioHomematicGenericEntity[CombinedDataPointProt
     @handle_homematic_errors
     async def async_set_native_value(self, value: float) -> None:
         """Update the current value."""
+        _validate_finite(entity_id=self.entity_id, value=value)
         await self._data_point.send_value(value=value)
