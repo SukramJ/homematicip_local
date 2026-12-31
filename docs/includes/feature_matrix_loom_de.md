@@ -1,4 +1,4 @@
-<!-- Erzeugt von script/generate_feature_matrix.py aus openccu-data 2026.12.8. Nicht von Hand bearbeiten. -->
+<!-- Erzeugt von script/generate_feature_matrix.py aus openccu-data 2026.12.14. Nicht von Hand bearbeiten. -->
 
 | Bereich | Funktion | Lieferung | CCU | OpenCCU | OpenCCU HA-App | OpenCCU Lite |
 | --- | --- | --- | :---: | :---: | :---: | :---: |
@@ -25,6 +25,7 @@
 | Geräte | Gerätekonfiguration | bei Bedarf | ✅ | ✅ | ✅ | ⚠️ (8) |
 | Geräte | Geräteverwaltung | bei Bedarf | ✅ | ✅ | ✅ | ⚠️ (4) |
 | Geräte | Geräte-Firmwareupdate | bei Bedarf | ✅ | ✅ | ✅ | ⚠️ (4) |
+| Geräte | Geräte-Firmwaredateien | bei Bedarf | ✅ | ✅ | ✅ | ❌ |
 | Geräte | Kommunikationstest | bei Bedarf | ✅ | ✅ | ✅ | ❌ |
 | Geräte | Geräte umbenennen | bei Bedarf | ✅ | ✅ | ✅ | ⚠️ (9) |
 | Geräte | Gepushte Gerätewerte | Push | ✅ | ✅ | ✅ | ⚠️ (10) |
@@ -53,7 +54,7 @@
 **Bedingungen:**
 
 1. Logic-Add-on läuft (`Logic`) und Token-Scope `rpc:operate`
-2. OpenCCU nightly seit 3.89.14.20261204 (`valuechange`)
+2. OpenCCU ab 3.89.16.20261223 (`valuechange`)
 3. Token-Scope `system:read`
 4. Token-Scope `rpc:admin`
 5. Token-Scope `power`
