@@ -35,6 +35,7 @@ This section provides a quick overview of common symptoms and their most likely 
 | "Incomplete device data" repair issue                  | Paramset descriptions missing for devices, CCU data corruption or communication issue                                   | [3M](#m-incomplete-device-data)                                      |
 | "GET_ALL_DEVICE_DATA failed" + JSONDecodeError         | Device/channel name contains invalid characters breaking JSON output                                                    | [3N](#n-get_all_device_data-failed-json-parse-error)                 |
 | openccu-loom entry does not start or asks for a token  | Daemon unreachable, token rejected, TLS setting, or daemon and integration incompatible                                 | [3O](#o-openccu-loom-backend)                                        |
+| "… announces entities of …" repair issue               | The same device or the same CCU is set up in two entries of the integration                                             | [3P](#p-entities-belong-to-another-entry)                            |
 
 ---
 
@@ -752,6 +753,20 @@ A discovery card that looks like one for a new daemon opens this dialog when a d
 **System variables and programs unavailable on openccu-lite**
 
 openccu-lite without its Logic add-on serves no hub. The entities stay registered under their keys and are picked up again when the add-on runs; reload the entry if they stay unavailable.
+
+### P) Entities belong to another entry
+
+**Symptoms:**
+
+- Repair notification: "… announces entities of …"
+- Entities are missing in one entry of the integration and present in another
+
+**Cause:** Two entries of the integration announce the same entities, because a device or a CCU is set up twice. The entities stay with the entry that registered them.
+
+**Solutions:**
+
+1. **Both entries lead to the same CCU**: remove one of the entries and reload the other. Do not delete devices: that also removes them from the CCU
+2. **The devices moved to another CCU**: delete them in the old entry and reload the new one. A device the old CCU still knows is removed there as well
 
 ---
 

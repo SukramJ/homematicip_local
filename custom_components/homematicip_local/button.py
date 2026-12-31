@@ -20,7 +20,7 @@ from . import HomematicConfigEntry
 from .backend_types import LOOM_DP_ALARM_CONTROL_PANEL
 from .const import DOMAIN
 from .control_unit import ControlUnit, signal_central_state_changed, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import (
     ATTR_DESCRIPTION,
     ATTR_NAME,
@@ -55,13 +55,13 @@ async def async_setup_entry(
         """Add button from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_BUTTON: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicButton(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicButton(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -69,9 +69,10 @@ async def async_setup_entry(
         """Add program button from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_PROGRAM_BUTTON: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicProgramButton(control_unit=control_unit, data_point=data_point) for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicProgramButton(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -79,12 +80,15 @@ async def async_setup_entry(
         """Add a motion-reset button per alarm panel (openccu-loom only)."""
         _LOGGER.debug("ASYNC_ADD_ALARM_MOTION_RESET_BUTTON: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicAlarmMotionResetButton(control_unit=control_unit, data_point=data_point)
-            for data_point in data_points
+        if entities := async_create_entities(
+            data_points=data_points,
             # Loom-only surface: the tuple is empty on a CCU-only install.
-            if isinstance(data_point, LOOM_DP_ALARM_CONTROL_PANEL)
-        ]:
+            create=lambda data_point: (
+                AioHomematicAlarmMotionResetButton(control_unit=control_unit, data_point=data_point)
+                if isinstance(data_point, LOOM_DP_ALARM_CONTROL_PANEL)
+                else None
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(

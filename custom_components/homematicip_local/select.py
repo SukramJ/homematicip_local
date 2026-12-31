@@ -19,7 +19,7 @@ from homeassistant.helpers.storage import Store
 from . import HomematicConfigEntry
 from .const import CONF_ACTION_SELECT_VALUES, DP_ACTION_SELECT_WHITELIST
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericRestoreEntity, AioHomematicGenericSysvarEntity
 from .support import handle_homematic_errors
 
@@ -100,13 +100,13 @@ async def async_setup_entry(
         """Add select from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_SELECT: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicSelect(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicSelect(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -114,9 +114,10 @@ async def async_setup_entry(
         """Add sysvar select from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_HUB_SELECT: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicSysvarSelect(control_unit=control_unit, data_point=data_point) for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicSysvarSelect(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -124,15 +125,18 @@ async def async_setup_entry(
         """Add action select from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_ACTION_SELECT: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicActionSelect(
-                control_unit=control_unit,
-                data_point=data_point,
-                store=action_select_store,
-            )
-            for data_point in data_points
-            if data_point.parameter in DP_ACTION_SELECT_WHITELIST
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: (
+                AioHomematicActionSelect(
+                    control_unit=control_unit,
+                    data_point=data_point,
+                    store=action_select_store,
+                )
+                if data_point.parameter in DP_ACTION_SELECT_WHITELIST
+                else None
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(

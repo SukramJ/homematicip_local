@@ -15,7 +15,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericRestoreEntity
 from .support import handle_homematic_errors
 
@@ -36,13 +36,13 @@ async def async_setup_entry(
         """Add lock from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_LOCK: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicLock(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicLock(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(

@@ -19,7 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import HomematicConfigEntry
 from .const import DOMAIN, EVENT_ADDRESS, EVENT_CHANNEL_NO, EVENT_INTERFACE_ID, EVENT_MODEL
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .entity_helpers.base import HmEventEntityDescription
 from .entity_helpers.registry import REGISTRY
 
@@ -48,14 +48,17 @@ async def async_setup_entry(
         """Add event from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_EVENT: Adding %i event groups", len(event_groups))
 
-        if entities := [
-            AioHomematicEvent(
-                control_unit=control_unit,
-                event_group=event_group,
-            )
-            for event_group in event_groups
-            if event_group.device_trigger_event_type in DATA_POINT_EVENTS
-        ]:
+        if entities := async_create_entities(
+            data_points=event_groups,
+            create=lambda event_group: (
+                AioHomematicEvent(
+                    control_unit=control_unit,
+                    event_group=event_group,
+                )
+                if event_group.device_trigger_event_type in DATA_POINT_EVENTS
+                else None
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(

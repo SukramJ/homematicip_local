@@ -719,6 +719,10 @@
       },
       "title": "Device creation of {address} delayed on {interface_id}"
     },
+    "entities_of_other_entry": {
+      "description": "**{name}** announces {count} entities that are already registered for **{other_name}**. They stay with **{other_name}** and are not added a second time:\n\n{entities}\n\nThis happens when the same device or the same CCU is set up twice.\n\n- If both entries lead to the same CCU, remove one of the entries and reload the other. Do not delete devices: that also removes them from the CCU.\n- If the devices have moved to the CCU of **{name}**, delete them in **{other_name}** and reload **{name}**. A device the CCU of **{other_name}** still knows is removed there as well.",
+      "title": "{name} announces entities of {other_name}"
+    },
     "fetch_data_failed": {
       "description": "Failed to fetch device data from interface **{interface_id}**.\n\nUnable to fetch data using a Rega script. This indicates an issue on your CCU.\n\nThe integration will use a fallback method, which may lead to higher DutyCycle during startup for this interface.",
       "title": "Failed to fetch device data"

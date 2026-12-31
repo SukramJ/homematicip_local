@@ -20,7 +20,7 @@ from homeassistant.helpers.storage import Store
 from . import HomematicConfigEntry
 from .const import CONF_ACTION_NUMBER_VALUES, DP_ACTION_NUMBER_WHITELIST, HmEntityState
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .entity_helpers import HmNumberEntityDescription
 from .generic_entity import (
     ATTR_VALUE_STATE,
@@ -107,13 +107,13 @@ async def async_setup_entry(
         """Add number from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_NUMBER: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicNumber(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicNumber(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -121,9 +121,10 @@ async def async_setup_entry(
         """Add sysvar number from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_HUB_NUMBER: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicSysvarNumber(control_unit=control_unit, data_point=data_point) for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicSysvarNumber(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -131,15 +132,18 @@ async def async_setup_entry(
         """Add action number from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_ACTION_NUMBER: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicActionNumber(
-                control_unit=control_unit,
-                data_point=data_point,
-                store=action_number_store,
-            )
-            for data_point in data_points
-            if data_point.parameter in DP_ACTION_NUMBER_WHITELIST
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: (
+                AioHomematicActionNumber(
+                    control_unit=control_unit,
+                    data_point=data_point,
+                    store=action_number_store,
+                )
+                if data_point.parameter in DP_ACTION_NUMBER_WHITELIST
+                else None
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -150,13 +154,13 @@ async def async_setup_entry(
             return
         _LOGGER.debug("ASYNC_ADD_COMBINED_NUMBER: Adding %i data points", len(combined_dps))
 
-        if entities := [
-            AioHomematicCombinedNumber(
+        if entities := async_create_entities(
+            data_points=combined_dps,
+            create=lambda data_point: AioHomematicCombinedNumber(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in combined_dps
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(

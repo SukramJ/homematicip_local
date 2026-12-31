@@ -36,7 +36,7 @@ from . import HomematicConfigEntry
 from .backend_types import CUSTOM_DP_IP_THERMOSTAT
 from .const import CLIMATE_SCHEDULE_API_VERSION
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import ATTR_SCHEDULE_DATA, AioHomematicGenericEntity, AioHomematicGenericRestoreEntity
 from .support import handle_homematic_errors
 
@@ -88,13 +88,13 @@ async def async_setup_entry(
         """Add climate from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_CLIMATE: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicClimate(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicClimate(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(

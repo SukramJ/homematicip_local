@@ -19,7 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import HomematicConfigEntry
 from .backend_types import CUSTOM_DP_SWITCH, PROGRAM_DP_SWITCH, SYSVAR_DP_SWITCH
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import (
     AioHomematicGenericEntity,
     AioHomematicGenericProgramEntity,
@@ -47,13 +47,13 @@ async def async_setup_entry(
         """Add switch from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_SWITCH: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicSwitch(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicSwitch(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     @callback
@@ -61,18 +61,24 @@ async def async_setup_entry(
         """Add sysvar switch from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_HUB_SWITCH: Adding %i data points", len(data_points))
 
-        if sysvar_entities := [
-            AioHomematicSysvarSwitch(control_unit=control_unit, data_point=data_point)
-            for data_point in data_points
-            if isinstance(data_point, SYSVAR_DP_SWITCH)
-        ]:
+        if sysvar_entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: (
+                AioHomematicSysvarSwitch(control_unit=control_unit, data_point=data_point)
+                if isinstance(data_point, SYSVAR_DP_SWITCH)
+                else None
+            ),
+        ):
             async_add_entities(sysvar_entities)
 
-        if program_entities := [
-            AioHomematicProgramSwitch(control_unit=control_unit, data_point=data_point)
-            for data_point in data_points
-            if isinstance(data_point, PROGRAM_DP_SWITCH)
-        ]:
+        if program_entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: (
+                AioHomematicProgramSwitch(control_unit=control_unit, data_point=data_point)
+                if isinstance(data_point, PROGRAM_DP_SWITCH)
+                else None
+            ),
+        ):
             async_add_entities(program_entities)
 
     @callback
@@ -80,9 +86,10 @@ async def async_setup_entry(
         """Add schedule channel switch from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_SCHEDULE_SWITCH: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicScheduleSwitch(control_unit=control_unit, data_point=data_point) for data_point in data_points
-        ]:
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicScheduleSwitch(control_unit=control_unit, data_point=data_point),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
