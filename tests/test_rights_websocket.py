@@ -366,8 +366,10 @@ class TestChangeHistory:
 
         history = await _send(client, "config/get_change_history")
         assert [entry["changes"] for entry in history["result"]["entries"]] == [self.CHANGED]
-        assert "9876" not in str(hass_storage[HISTORY_STORE_KEY])
-        assert "1234" not in str(hass_storage[HISTORY_STORE_KEY])
+        # Without the timestamp, whose digits can contain either code by chance.
+        stored = str([{**item, "timestamp": ""} for item in hass_storage[HISTORY_STORE_KEY]["data"]])
+        assert "9876" not in stored
+        assert "1234" not in stored
 
     async def test_a_tested_link_profile_is_recorded(
         self, hass: HomeAssistant, hass_ws_client: Any, entry: MockConfigEntry
