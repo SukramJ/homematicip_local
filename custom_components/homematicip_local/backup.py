@@ -12,7 +12,9 @@ from aiohomematic.central import CentralUnit
 from aiohomematic.exceptions import BaseHomematicException
 from homeassistant.components.backup import AgentBackup, BackupAgent, BackupAgentError, BackupNotFound
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 
+from .backup_files import METADATA_SUFFIX, async_save_backup, is_valid_backup_filename
 from .const import DOMAIN
 from .support import LOOM_ADMIN_ROLE_HINT, loom_forbidden_error
 
@@ -74,7 +76,7 @@ def async_notify_backup_listeners(hass: HomeAssistant) -> None:
 
 def _meta_filename(*, backup_id: str) -> str:
     """Return the metadata filename for a backup."""
-    return f"{backup_id}_meta.json"
+    return f"{backup_id}{METADATA_SUFFIX}"
 
 
 class CcuLocalBackupAgent(BackupAgent):
@@ -174,8 +176,6 @@ class CcuLocalBackupAgent(BackupAgent):
         Create a CCU backup and persist metadata linking it to the HA backup.
         The HA backup tar is managed by HA core and not stored by this agent.
         """
-        await self._hass.async_add_executor_job(self._backup_dir.mkdir, 0o777, True, True)
-
         ccu_filename = await self._async_create_ccu_backup()
 
         meta_path = self._backup_dir / _meta_filename(backup_id=backup.backup_id)
@@ -194,7 +194,7 @@ class CcuLocalBackupAgent(BackupAgent):
             raise BackupAgentError(f"Failed to save backup metadata: {err}") from err
         self._backups[backup.backup_id] = (backup, ccu_filename)
 
-    async def _async_create_ccu_backup(self) -> str | None:
+    async def _async_create_ccu_backup(self) -> str:
         """Create a CCU backup and save it to the backup directory."""
         if not self._central.available:
             raise BackupAgentError(f"CCU {self._central.name} is not available, cannot create CCU backup")
@@ -202,9 +202,12 @@ class CcuLocalBackupAgent(BackupAgent):
             backup_data = await self._central.create_backup_and_download()
             if backup_data is None:
                 raise BackupAgentError(f"Failed to create backup from CCU {self._central.name}: no data returned")
-            self._backup_dir.mkdir(parents=True, exist_ok=True)
-            backup_path = self._backup_dir / backup_data.filename
-            await self._hass.async_add_executor_job(backup_path.write_bytes, backup_data.content)
+            try:
+                backup_path = await async_save_backup(
+                    hass=self._hass, directory=self._backup_dir, backup_data=backup_data
+                )
+            except (HomeAssistantError, OSError) as err:
+                raise BackupAgentError(f"Failed to save backup of CCU {self._central.name}: {err}") from err
             _LOGGER.info(
                 "CCU backup saved to %s (%d bytes)",
                 backup_path,
@@ -214,13 +217,12 @@ class CcuLocalBackupAgent(BackupAgent):
             raise BackupAgentError(f"CCU backup for {self._central.name}: {LOOM_ADMIN_ROLE_HINT}") from err
         except BaseHomematicException as err:
             raise BackupAgentError(f"Failed to create CCU backup for {self._central.name}: {err}") from err
-        return backup_data.filename
+        return backup_path.name
 
-    def _cleanup_ccu_backup(self, *, ccu_filename: str | None) -> None:
+    def _cleanup_ccu_backup(self, *, ccu_filename: str) -> None:
         """Remove CCU backup file on rollback."""
-        if ccu_filename:
-            ccu_path = self._backup_dir / ccu_filename
-            ccu_path.unlink(missing_ok=True)
+        ccu_path = self._backup_dir / ccu_filename
+        ccu_path.unlink(missing_ok=True)
 
     async def _load_backups(self) -> None:
         """Load backup metadata from disk."""
@@ -234,7 +236,7 @@ class CcuLocalBackupAgent(BackupAgent):
         backups: dict[str, tuple[AgentBackup, str | None]] = {}
         if not self._backup_dir.exists():
             return backups
-        for meta_path in self._backup_dir.glob("*_meta.json"):
+        for meta_path in self._backup_dir.glob(f"*{METADATA_SUFFIX}"):
             try:
                 meta_data = json.loads(meta_path.read_text(encoding="utf-8"))
                 if "backup" in meta_data:
@@ -243,7 +245,9 @@ class CcuLocalBackupAgent(BackupAgent):
                 else:
                     backup = AgentBackup.from_dict(meta_data)
                     ccu_filename = None
-                if ccu_filename and (self._backup_dir / ccu_filename).exists():
+                if ccu_filename and not is_valid_backup_filename(filename=ccu_filename):
+                    _LOGGER.warning("Ignoring backup metadata %s: it names no file of this directory", meta_path)
+                elif ccu_filename and (self._backup_dir / ccu_filename).exists():
                     backups[backup.backup_id] = (backup, ccu_filename)
                 elif ccu_filename is None:
                     _LOGGER.warning(
