@@ -52,10 +52,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - name: Check out openccu-loom (backend stack sources)
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
+      - name: Check out openccu-loom (backend stack sources)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
           repository: ${{ env.LOOM_REPO }}
           ref: ${{ env.LOOM_REF }}
           path: openccu-loom
@@ -99,7 +102,7 @@ jobs:
             sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
           fi
       - name: Set up Python
-        uses: actions/setup-python@v7.1.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
       - name: Install dependencies
@@ -137,10 +140,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - name: Check out openccu-loom (backend stack sources)
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
+      - name: Check out openccu-loom (backend stack sources)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
           repository: ${{ env.LOOM_REPO }}
           ref: ${{ env.LOOM_REF }}
           path: openccu-loom
@@ -179,7 +185,7 @@ jobs:
             sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
           fi
       - name: Set up Python
-        uses: actions/setup-python@v7.1.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
       - name: Create a virtual environment
@@ -232,10 +238,13 @@ jobs:
     # Flip to blocking once the full-set run is green and models are promoted.
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v7
-      - name: Check out openccu-loom (backend stack sources)
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
+      - name: Check out openccu-loom (backend stack sources)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
           repository: ${{ env.LOOM_REPO }}
           ref: ${{ env.LOOM_REF }}
           path: openccu-loom
@@ -279,7 +288,7 @@ jobs:
             sudo apparmor_parser -R /etc/apparmor.d/mosquitto || true
           fi
       - name: Set up Python
-        uses: actions/setup-python@v7.1.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
       - name: Install dependencies

@@ -1,5 +1,11 @@
 name: Dependabot auto-merge
 
+# Auto-merge for a Dependabot patch or minor update of a Python package, once
+# the required checks pass. Never for a GitHub Actions update: a workflow can
+# hold a write token, so the owner reviews and merges the actions it runs.
+# Never for a major update, and never for the owner's own packages, which are
+# lifted together with manifest.json. Everything else waits for the owner's review.
+
 # pull_request, not pull_request_target: since 2026-12-02 GitHub Actions
 # blocks pull_request_target in public repositories by default, and every
 # run of this workflow ended in startup_failure from then on. A
@@ -8,20 +14,34 @@ name: Dependabot auto-merge
 # yamllint disable-line rule:truthy
 on: pull_request
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
-    if: github.actor == 'dependabot[bot]'
+    # The pull request's author, not only whoever triggered the event;
+    # fetch-metadata checks the commits as well. The repository guard keeps a
+    # fork's copy of this workflow inert.
+    if:
+      >- # zizmor: ignore[bot-conditions] -- the author is checked, the actor comes on top
+      github.repository == 'SukramJ/homematicip_local' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Fetch Dependabot metadata
         id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98
-      - name: Enable auto-merge for non-major updates
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+      - name: Enable auto-merge for a Python patch or minor update
+        if: >-
+          steps.meta.outputs.package-ecosystem == 'pip' &&
+          !contains(steps.meta.outputs.dependency-names, 'aiohomematic') &&
+          !contains(steps.meta.outputs.dependency-names, 'openccu-') &&
+          (steps.meta.outputs.update-type == 'version-update:semver-patch' ||
+           steps.meta.outputs.update-type == 'version-update:semver-minor')
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

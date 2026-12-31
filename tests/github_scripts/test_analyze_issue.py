@@ -6,6 +6,7 @@ from collections.abc import Iterator
 import importlib
 import importlib.util
 from pathlib import Path
+import re
 import sys
 import types
 
@@ -949,3 +950,128 @@ def test_main_triages_other_authors_and_manual_runs(monkeypatch: pytest.MonkeyPa
     """External reporters are triaged, and so is a manual run, which has no event author."""
     with pytest.raises(_TriageReached):
         _run_main_until_triage(monkeypatch, association)
+
+
+# =============================================================================
+# Text of others in the comment, and when the model is asked
+# =============================================================================
+
+
+@pytest.mark.parametrize(
+    ("text", "absent"),
+    [
+        ("see https://example.org/x now", "https://"),
+        ("see www.example.org now", "www."),
+        ("[here](https://example.org)", "]("),
+        ("thanks @octocat", "@octocat"),
+        ("like #1234", "#1234"),
+        ("<img src=x>", "<img"),
+    ],
+)
+def test_format_comment_shows_foreign_text_as_plain_text(text: str, absent: str) -> None:
+    """Text by the reporter or the model has no link, mention, reference, tag or new line in the comment."""
+    comment = analyze_issue.format_comment(
+        analyze_issue.TriageResult(
+            summary=text,
+            has_diagnostics=True,
+            has_logs=True,
+            suggested_docs=[{"doc_key": "releases", "reason": text}],
+            similar_items=[{"title": text, "url": "https://github.com/o/r/issues/1", "state": "open"}],
+        )
+    )
+
+    # An escaped character is text, whatever it means without the backslash.
+    lines = re.sub(r"\\.", "", comment).splitlines()
+    summary = next(line for line in lines if line.startswith("**Summary:**"))
+    reason = next(line for line in lines if line.startswith("  _"))
+    title = next(line for line in lines if "/o/r/issues/1" in line)
+    assert absent not in summary.removeprefix("**Summary:**")
+    assert absent not in reason
+    assert absent not in title.replace("](https://github.com/o/r/issues/1)", "")
+
+
+def test_format_comment_keeps_foreign_text_on_its_line() -> None:
+    """A line break in a summary starts no heading or list of its own."""
+    comment = analyze_issue.format_comment(analyze_issue.TriageResult(summary="one\n\n## two"))
+    assert "**Summary:** one ## two" in comment.splitlines()
+
+
+def test_format_comment_limits_the_length_of_foreign_text() -> None:
+    """A long version field, summary or title does not fill the comment."""
+    comment = analyze_issue.format_comment(
+        analyze_issue.TriageResult(
+            summary="s" * 5000,
+            version_check=analyze_issue.VersionCheck(status="unknown", reported="v" * 5000, stable="2.15.0"),
+            has_diagnostics=True,
+            has_logs=True,
+        )
+    )
+    assert "s" * 501 not in comment
+    assert "v" * 61 not in comment
+
+
+def test_plain_text_keeps_ordinary_text() -> None:
+    """Names, numbers and punctuation of a normal summary stay readable."""
+    text = "HmIP-eTRV-2: 21.5 °C statt 20 °C, seit 2.15.0"
+    assert analyze_issue.plain_text(text, limit=500) == text
+    assert analyze_issue.plain_text(None, limit=500) == ""
+
+
+class _Issue:
+    """The parts of a PyGithub issue that ``main`` uses."""
+
+    title = "Title"
+    html_url = "https://github.com/o/r/issues/1"
+
+    def __init__(self, *, commented: bool) -> None:
+        self.labels: list[types.SimpleNamespace] = []
+        self.created: list[str] = []
+        bot = types.SimpleNamespace(type="Bot")
+        self._comments = [types.SimpleNamespace(user=None, body="Automatic Issue Analysis")]
+        if commented:
+            self._comments.append(types.SimpleNamespace(user=bot, body="## Automatic Issue Analysis"))
+
+    def add_to_labels(self, name: str) -> None:
+        self.labels.append(types.SimpleNamespace(name=name))
+
+    def create_comment(self, body: str) -> None:
+        self.created.append(body)
+
+    def get_comments(self) -> list[types.SimpleNamespace]:
+        return self._comments
+
+    def remove_from_labels(self, name: str) -> None:
+        self.labels = [label for label in self.labels if label.name != name]
+
+
+@pytest.mark.parametrize(("commented", "asked"), [(False, 1), (True, 0)])
+def test_main_asks_the_model_only_for_the_first_comment(
+    monkeypatch: pytest.MonkeyPatch, commented: bool, asked: int
+) -> None:
+    """An edit after the bot's comment updates the labels without another request to the model."""
+    issue = _Issue(commented=commented)
+    repo = types.SimpleNamespace(get_issue=lambda _number: issue, get_label=lambda name: name)
+    calls: list[str] = []
+    monkeypatch.setattr(analyze_issue, "Auth", types.SimpleNamespace(Token=lambda token: token), raising=False)
+    monkeypatch.setattr(
+        analyze_issue, "Github", lambda auth: types.SimpleNamespace(get_repo=lambda _name: repo), raising=False
+    )
+    monkeypatch.setattr(analyze_issue, "was_transferred", lambda _issue: False)
+    monkeypatch.setattr(analyze_issue, "fetch_release_info", lambda _gh: analyze_issue.ReleaseInfo())
+    monkeypatch.setattr(analyze_issue, "get_claude_triage", lambda **kwargs: calls.append(kwargs["title"]))
+    for name, value in {
+        "GITHUB_TOKEN": "t",
+        "ANTHROPIC_API_KEY": "k",
+        "ISSUE_NUMBER": "1",
+        "REPO_NAME": "o/r",
+        "ISSUE_TITLE": "Title",
+        "ISSUE_BODY": "It fails.",
+        "AUTHOR_ASSOCIATION": "NONE",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    analyze_issue.main()
+
+    assert len(calls) == asked
+    assert len(issue.created) == asked
+    assert [label.name for label in issue.labels] == ["needs-raw-data"]
