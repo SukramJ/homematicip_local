@@ -7,6 +7,7 @@ from functools import wraps
 from typing import Any, Final
 
 from aiohomematic.const import Parameter
+from aiohomematic.support import to_bool
 from homeassistant.auth.models import User
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.core import Context, HomeAssistant
@@ -97,9 +98,9 @@ def is_configuration_paramset(*, values: Mapping[Any, Any]) -> bool:
     return any(is_configuration_value(parameter=str(parameter), value=value) for parameter, value in values.items())
 
 
-def is_one_time_command(*, parameter: str, value: Any) -> bool:
+def is_one_time_command(*, parameter: str, value: Any, channel_type: str | None = None) -> bool:
     """
-    Return whether a value opens a lock or a door, or presses a key.
+    Return whether a value unlocks or opens a lock or a door, or presses a key.
 
     Sending such a command a second time after a lost answer opens or triggers again.
     """
@@ -107,7 +108,10 @@ def is_one_time_command(*, parameter: str, value: Any) -> bool:
     if parameter in ("OPEN", Parameter.PRESS) or parameter.startswith("PRESS_"):
         return True
     if parameter == _LOCK_TARGET_LEVEL:
-        return _option_name(value=value, options=_LOCK_TARGET_LEVELS) not in ("LOCKED", "UNLOCKED")
+        return _option_name(value=value, options=_LOCK_TARGET_LEVELS) != "LOCKED"
+    if parameter == Parameter.STATE and channel_type == "KEYMATIC":
+        # On means unlocked.
+        return to_bool(value=value) if isinstance(value, str) else bool(value)
     if parameter == _DOOR_COMMAND:
         return _option_name(value=value, options=_DOOR_COMMANDS) not in ("NOP", "STOP", "CLOSE")
     return False

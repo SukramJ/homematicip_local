@@ -87,7 +87,7 @@ data:
 
 #### Wiederholung {#repetition}
 
-Nach einem transienten Fehler (Timeout, Gerät nicht erreichbar) wird ein Befehl erneut gesendet. Ein Befehl, der ein Schloss oder eine Tür öffnet oder eine Taste drückt, wird nur einmal gesendet: Der erste kann angekommen sein, obwohl die Antwort fehlt. `retry: true` wiederholt auch diese, `retry: false` wiederholt nichts.
+Nach einem transienten Fehler (Timeout, Gerät nicht erreichbar) wird ein Befehl erneut gesendet. Ein Befehl, der ein Schloss aufschließt, ein Schloss oder eine Tür öffnet oder eine Taste drückt, wird nur einmal gesendet: Der erste kann angekommen sein, obwohl die Antwort fehlt. `retry: true` wiederholt auch diese, `retry: false` wiederholt nichts.
 
 Ersetzt ein neuerer Befehl einen Befehl für ein Schloss oder ein Garagentor, bevor dieser gesendet wurde, meldet die Action einen Fehler.
 

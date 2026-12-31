@@ -81,7 +81,7 @@ data:
 
 #### Repetition {#repetition}
 
-After a transient failure (timeout, device unreachable) a command is sent again. A command that opens a lock or a door, or that presses a key, is sent only once: the first one may have arrived although the answer is missing. `retry: true` repeats these as well, `retry: false` repeats nothing.
+After a transient failure (timeout, device unreachable) a command is sent again. A command that unlocks or opens a lock or a door, or that presses a key, is sent only once: the first one may have arrived although the answer is missing. `retry: true` repeats these as well, `retry: false` repeats nothing.
 
 If a newer command replaces a command for a lock or a garage door before it was sent, the action reports an error.
 

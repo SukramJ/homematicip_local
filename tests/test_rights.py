@@ -406,7 +406,7 @@ class TestRepetition:
             ("LOCK_TARGET_LEVEL", "OPEN", False),
             ("LOCK_TARGET_LEVEL", 2, False),
             ("LOCK_TARGET_LEVEL", "LOCKED", True),
-            ("LOCK_TARGET_LEVEL", "UNLOCKED", True),
+            ("LOCK_TARGET_LEVEL", "UNLOCKED", False),
             ("DOOR_COMMAND", "OPEN", False),
             ("DOOR_COMMAND", "PARTIAL_OPEN", False),
             ("DOOR_COMMAND", 1, False),
@@ -425,6 +425,18 @@ class TestRepetition:
         """Everything else is repeated as before."""
         await _call(hass, "set_device_value", _set_value(parameter, value))
         await _call(hass, "put_paramset", _put("VALUES", {parameter: value}))
+        client = setup.devices[LOCK].client
+        assert client.set_value.await_args.kwargs["retry"] is retry
+        assert client.put_paramset.await_args.kwargs["retry"] is retry
+
+    @pytest.mark.parametrize(("value", "retry"), [(True, False), ("true", False), (1, False), (False, True), (0, True)])
+    async def test_unlocking_a_keymatic_is_sent_once(
+        self, hass: HomeAssistant, setup: Setup, value: Any, retry: bool
+    ) -> None:
+        """The state of a KeyMatic is a lock, the state of any other channel a switch."""
+        setup.devices[LOCK].channels = {f"{LOCK}:1": Mock(type_name="KEYMATIC")}
+        await _call(hass, "set_device_value", _set_value("STATE", value))
+        await _call(hass, "put_paramset", _put("VALUES", {"STATE": value}))
         client = setup.devices[LOCK].client
         assert client.set_value.await_args.kwargs["retry"] is retry
         assert client.put_paramset.await_args.kwargs["retry"] is retry

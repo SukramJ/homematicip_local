@@ -1144,9 +1144,6 @@ async def _async_service_set_device_value(*, hass: HomeAssistant, service: Servi
             # Default is 'string'
             value = str(value)
 
-    # A command that opens or triggers something is sent once, unless the caller asks for more.
-    retry: bool = service.data.get(CONF_RETRY, not is_one_time_command(parameter=parameter, value=value))
-
     if hm_device := _async_get_hm_device_by_service_data(hass=hass, service=service):
         await _async_check_device(
             hass=hass,
@@ -1155,6 +1152,9 @@ async def _async_service_set_device_value(*, hass: HomeAssistant, service: Servi
             scope=SCOPE_DEVICE_CONFIG if is_configuration_value(parameter=parameter, value=value) else None,
         )
         channel_address = f"{hm_device.address}:{channel_no}"
+        retry = _get_retry(
+            service=service, hm_device=hm_device, channel_address=channel_address, values={parameter: value}
+        )
         try:
             result = await hm_device.client.set_value(
                 channel_address=channel_address,
@@ -1266,12 +1266,6 @@ async def _async_service_put_paramset(*, hass: HomeAssistant, service: ServiceCa
     values = dict(service.data[CONF_PARAMSET])
     wait_for_callback = service.data.get(CONF_WAIT_FOR_CALLBACK)
     rx_mode = service.data.get(CONF_RX_MODE)
-    # A command that opens or triggers something is sent once, unless the caller asks for more.
-    retry: bool = service.data.get(
-        CONF_RETRY,
-        paramset_key != ParamsetKey.VALUES
-        or not any(is_one_time_command(parameter=str(name), value=value) for name, value in values.items()),
-    )
 
     if hm_device := _async_get_hm_device_by_service_data(hass=hass, service=service):
         await _async_check_device(
@@ -1283,6 +1277,12 @@ async def _async_service_put_paramset(*, hass: HomeAssistant, service: ServiceCa
             else None,
         )
         channel_address = f"{hm_device.address}:{channel_no}" if channel_no is not None else hm_device.address
+        retry = _get_retry(
+            service=service,
+            hm_device=hm_device,
+            channel_address=channel_address,
+            values=values if paramset_key == ParamsetKey.VALUES else {},
+        )
         try:
             result = await hm_device.client.put_paramset(
                 channel_address=channel_address,
@@ -1442,6 +1442,21 @@ async def _async_check_device(
         await check_service_permission(hass=hass, entry_id=entry_id, user_id=user_id, required_scope=scope)
     await async_check_device_access(
         hass=hass, entry_id=entry_id, device_address=hm_device.address, user_id=user_id, policy=policy
+    )
+
+
+@callback
+def _get_retry(
+    *, service: ServiceCall, hm_device: DeviceProtocol, channel_address: str, values: dict[Any, Any]
+) -> bool:
+    """Return whether a command may be repeated: one that opens or triggers something only if the caller asks for it."""
+    if (retry := service.data.get(CONF_RETRY)) is not None:
+        return bool(retry)
+    channel = hm_device.channels.get(channel_address)
+    channel_type = channel.type_name if channel else None
+    return not any(
+        is_one_time_command(parameter=str(name), value=value, channel_type=channel_type)
+        for name, value in values.items()
     )
 
 
