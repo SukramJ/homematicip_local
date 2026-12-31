@@ -71,6 +71,7 @@ class TestGetScheduleHandler:
         mock_device.name = "Test Device"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
 
         with patch(
             "custom_components.homematicip_local.services._async_get_hm_device_by_service_data",
@@ -91,6 +92,7 @@ class TestGetScheduleHandler:
         mock_device.name = "Test Device"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
 
         with (
             patch(
@@ -120,6 +122,7 @@ class TestSetScheduleHandler:
         schedule_data = {"MONDAY": [{"start": "06:00", "level": 1.0}]}
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_SCHEDULE_DATA: schedule_data}
 
         with patch(
@@ -140,6 +143,7 @@ class TestSetScheduleHandler:
         mock_device.name = "Test Device"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_SCHEDULE_DATA: {}}
 
         with (
@@ -165,6 +169,7 @@ class TestSetScheduleHandler:
         mock_device.name = "Test Device"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_SCHEDULE_DATA: {}}
 
         with (
@@ -196,6 +201,7 @@ class TestSetScheduleHandler:
         mock_device.name = "Test Device"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_SCHEDULE_DATA: {"invalid": "data"}}
 
         with (
@@ -230,6 +236,7 @@ class TestCopyScheduleHandler:
         target_device.name = "Target Device"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_TARGET_DEVICE_ID: "target_id"}
 
         with (

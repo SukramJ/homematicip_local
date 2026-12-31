@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from inspect import isawaitable
 import logging
-from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import probatio as vol
 from pydantic import ValidationError
@@ -17,6 +17,7 @@ from aiohomematic.interfaces import ClimateWeekProfileDataPointProtocol, DeviceP
 from aiohomematic.model.schedule_models import ClimateWeekdaySchedule
 from aiohomematic.support import to_bool
 from aiohomematic.support.address import get_device_address
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components.climate.const import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.components.cover.const import DOMAIN as COVER_DOMAIN
 from homeassistant.components.light.const import DOMAIN as LIGHT_DOMAIN
@@ -35,17 +36,31 @@ from homeassistant.helpers.service import (
     verify_domain_control,
 )
 
+from .backup_files import async_save_backup
 from .const import DOMAIN, HmipLocalServices
 from .control_unit import ControlUnit
-from .permissions import SCOPE_SCHEDULE_EDIT, check_service_permission
+from .permissions import (
+    SCOPE_DEVICE_CONFIG,
+    SCOPE_SCHEDULE_EDIT,
+    async_check_device_access,
+    check_service_permission,
+    is_configuration_paramset,
+    is_configuration_value,
+    is_lock_or_door_command,
+    is_one_time_command,
+)
 from .support import (
     LOOM_ADMIN_ROLE_HINT,
+    MAX_DISPLAY_TEXT_LENGTH,
     get_device_address_from_identifiers,
     loom_forbidden_error,
     validate_channel_address,
     validate_channel_no,
     validate_device_address,
+    validate_duration,
+    validate_parameter_name,
     validate_paramset_key,
+    validate_temperature,
     validate_wait_for,
 )
 
@@ -126,6 +141,8 @@ CONF_RETRY: Final = "retry"
 CONF_WAIT_FOR_CALLBACK: Final = "wait_for_callback"
 
 DEFAULT_CHANNEL: Final = 1
+# aiohomematic ends a session recording after ten minutes at the latest.
+MAX_RECORDING_SECONDS: Final = 600
 
 BASE_SCHEMA_DEVICE = vol.Schema(
     {
@@ -190,7 +207,7 @@ SCHEMA_SET_SCHEDULE_WEEKDAY = vol.All(
         {
             vol.Required(ATTR_PROFILE): cv.string,
             vol.Required(ATTR_WEEKDAY): cv.string,
-            vol.Required(ATTR_BASE_TEMPERATURE): cv.positive_float,
+            vol.Required(ATTR_BASE_TEMPERATURE): validate_temperature,
             vol.Required(ATTR_SIMPLE_WEEKDAY_LIST): list,
         }
     ),
@@ -296,7 +313,7 @@ SCHEMA_GET_DEVICE_VALUE = vol.All(
     BASE_SCHEMA_DEVICE.extend(
         {
             vol.Required(CONF_CHANNEL, default=DEFAULT_CHANNEL): validate_channel_no,
-            vol.Required(CONF_PARAMETER): vol.All(cv.string, vol.Upper),
+            vol.Required(CONF_PARAMETER): vol.All(cv.string, vol.Upper, validate_parameter_name),
         }
     ),
 )
@@ -339,7 +356,7 @@ SCHEMA_GET_VARIABLE_VALUE = vol.Schema(
 SCHEMA_RECORD_SESSION = vol.Schema(
     {
         vol.Required(CONF_ENTRY_ID): cv.string,
-        vol.Required(CONF_ON_TIME): cv.positive_int,
+        vol.Required(CONF_ON_TIME): vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_RECORDING_SECONDS)),
         vol.Required(CONF_RANDOMIZE_OUTPUT): cv.boolean,
     }
 )
@@ -376,12 +393,12 @@ SCHEMA_SET_DEVICE_VALUE = vol.All(
     BASE_SCHEMA_DEVICE.extend(
         {
             vol.Required(CONF_CHANNEL, default=DEFAULT_CHANNEL): validate_channel_no,
-            vol.Required(CONF_PARAMETER): vol.All(cv.string, vol.Upper),
+            vol.Required(CONF_PARAMETER): vol.All(cv.string, vol.Upper, validate_parameter_name),
             vol.Required(CONF_VALUE): cv.match_all,
             vol.Optional(CONF_WAIT_FOR_CALLBACK): validate_wait_for,
             vol.Optional(CONF_VALUE_TYPE): vol.In(["boolean", "dateTime.iso8601", "double", "int", "string"]),
             vol.Optional(CONF_RX_MODE): vol.All(cv.string, vol.Upper),
-            vol.Optional(CONF_RETRY, default=True): cv.boolean,
+            vol.Optional(CONF_RETRY): cv.boolean,
         }
     ),
 )
@@ -406,7 +423,7 @@ SCHEMA_PUT_PARAMSET = vol.All(
             vol.Required(CONF_PARAMSET): dict,
             vol.Optional(CONF_WAIT_FOR_CALLBACK): validate_wait_for,
             vol.Optional(CONF_RX_MODE): vol.All(cv.string, vol.Upper),
-            vol.Optional(CONF_RETRY, default=True): cv.boolean,
+            vol.Optional(CONF_RETRY): cv.boolean,
         }
     ),
 )
@@ -784,8 +801,8 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         schema={
             vol.Optional(ATTR_SOUNDFILE): cv.string,
             vol.Optional(ATTR_VOLUME): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=1.0)),
-            vol.Optional(ATTR_ON_TIME): vol.All(vol.Coerce(float), vol.Range(min=0.0)),
-            vol.Optional(ATTR_RAMP_TIME): vol.All(vol.Coerce(float), vol.Range(min=0.0)),
+            vol.Optional(ATTR_ON_TIME): validate_duration,
+            vol.Optional(ATTR_RAMP_TIME): validate_duration,
             vol.Optional(ATTR_REPETITIONS): vol.All(vol.Coerce(int), vol.Range(min=-1, max=14)),
         },
         func="async_play_sound",
@@ -810,8 +827,8 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                 ["black", "blue", "green", "turquoise", "red", "purple", "yellow", "white"]
             ),
             vol.Optional(ATTR_BRIGHTNESS): vol.All(vol.Coerce(int), vol.Range(min=0, max=255)),
-            vol.Optional(ATTR_ON_TIME): vol.All(vol.Coerce(float), vol.Range(min=0.0)),
-            vol.Optional(ATTR_RAMP_TIME): vol.All(vol.Coerce(float), vol.Range(min=0.0)),
+            vol.Optional(ATTR_ON_TIME): validate_duration,
+            vol.Optional(ATTR_RAMP_TIME): validate_duration,
             vol.Optional(ATTR_REPETITIONS): vol.All(vol.Coerce(int), vol.Range(min=-1, max=14)),
             vol.Optional(ATTR_FLASH_TIME): vol.All(vol.Coerce(int), vol.Range(min=0, max=5000)),
         },
@@ -843,7 +860,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         service_name=HmipLocalServices.SEND_TEXT_DISPLAY,
         entity_domain=Platform.NOTIFY,
         schema={
-            vol.Required(ATTR_TEXT): cv.string,
+            vol.Required(ATTR_TEXT): vol.All(cv.string, vol.Length(max=MAX_DISPLAY_TEXT_LENGTH)),
             vol.Optional(ATTR_ICON): cv.string,
             vol.Optional(ATTR_BACKGROUND_COLOR): cv.string,
             vol.Optional(ATTR_TEXT_COLOR): cv.string,
@@ -956,10 +973,7 @@ async def _async_service_export_device_definition(*, hass: HomeAssistant, servic
 async def _async_service_reload_device_config(*, hass: HomeAssistant, service: ServiceCall) -> None:
     """Service to reload device configuration for a Homematic(IP) Local for OpenCCU device."""
     if hm_device := _async_get_hm_device_by_service_data(hass=hass, service=service):
-        if entry_id := _async_get_entry_id_for_device(hass=hass, hm_device=hm_device):
-            await check_service_permission(
-                hass=hass, entry_id=entry_id, user_id=service.context.user_id, required_scope=SCOPE_SCHEDULE_EDIT
-            )
+        await _async_check_device(hass=hass, service=service, hm_device=hm_device, scope=SCOPE_SCHEDULE_EDIT)
         try:
             await hm_device.reload_device_config()
         except BaseHomematicException as bhexc:
@@ -1011,6 +1025,7 @@ async def _async_service_get_device_value(*, hass: HomeAssistant, service: Servi
     parameter = service.data[CONF_PARAMETER]
 
     if hm_device := _async_get_hm_device_by_service_data(hass=hass, service=service):
+        await _async_check_device(hass=hass, service=service, hm_device=hm_device, policy=POLICY_READ)
         try:
             if (
                 value := await hm_device.client.get_value(
@@ -1031,6 +1046,7 @@ async def _async_service_get_link_peers(*, hass: HomeAssistant, service: Service
     channel_no = service.data.get(CONF_CHANNEL)
 
     if hm_device := _async_get_hm_device_by_service_data(hass=hass, service=service):
+        await _async_check_device(hass=hass, service=service, hm_device=hm_device, policy=POLICY_READ)
         address = f"{hm_device.address}:{channel_no}" if channel_no is not None else hm_device.address
         try:
             return cast(ServiceResponse, {address: await hm_device.client.get_link_peers(channel_address=address)})
@@ -1045,6 +1061,7 @@ async def _async_service_get_link_paramset(*, hass: HomeAssistant, service: Serv
     receiver_channel_address = service.data[CONF_RECEIVER_CHANNEL_ADDRESS]
 
     if hm_device := _async_get_hm_device_by_service_data(hass=hass, service=service):
+        await _async_check_device(hass=hass, service=service, hm_device=hm_device, policy=POLICY_READ)
         try:
             return dict(
                 await hm_device.client.get_paramset(
@@ -1064,6 +1081,13 @@ async def _async_service_get_paramset(*, hass: HomeAssistant, service: ServiceCa
     paramset_key = ParamsetKey(service.data[CONF_PARAMSET_KEY])
 
     if hm_device := _async_get_hm_device_by_service_data(hass=hass, service=service):
+        await _async_check_device(
+            hass=hass,
+            service=service,
+            hm_device=hm_device,
+            scope=SCOPE_DEVICE_CONFIG if paramset_key == ParamsetKey.MASTER else None,
+            policy=POLICY_READ,
+        )
         address = f"{hm_device.address}:{channel_no}" if channel_no is not None else hm_device.address
         try:
             return dict(
@@ -1084,8 +1108,13 @@ async def _async_service_get_variable_value(*, hass: HomeAssistant, service: Ser
     name = service.data[CONF_NAME]
 
     if control := _async_get_control_unit(hass=hass, entry_id=entry_id):
+        _raise_if_variable_unknown(control=control, name=name)
         try:
-            if (value := await control.central.hub_coordinator.get_system_variable(legacy_name=name)) is not None:
+            value: Any = control.central.hub_coordinator.get_system_variable(legacy_name=name)
+            # aiohomematic asks the CCU, the openccu-loom client answers from its store.
+            if isawaitable(value):
+                value = await value
+            if value is not None:
                 return {"result": value}
         except BaseHomematicException as bhexc:
             raise HomeAssistantError(bhexc) from bhexc
@@ -1115,12 +1144,20 @@ async def _async_service_set_device_value(*, hass: HomeAssistant, service: Servi
             # Default is 'string'
             value = str(value)
 
-    retry: bool = service.data.get(CONF_RETRY, True)
+    # A command that opens or triggers something is sent once, unless the caller asks for more.
+    retry: bool = service.data.get(CONF_RETRY, not is_one_time_command(parameter=parameter, value=value))
 
     if hm_device := _async_get_hm_device_by_service_data(hass=hass, service=service):
+        await _async_check_device(
+            hass=hass,
+            service=service,
+            hm_device=hm_device,
+            scope=SCOPE_DEVICE_CONFIG if is_configuration_value(parameter=parameter, value=value) else None,
+        )
+        channel_address = f"{hm_device.address}:{channel_no}"
         try:
-            await hm_device.client.set_value(
-                channel_address=f"{hm_device.address}:{channel_no}",
+            result = await hm_device.client.set_value(
+                channel_address=channel_address,
                 paramset_key=ParamsetKey.VALUES,
                 parameter=parameter,
                 value=value,
@@ -1131,6 +1168,7 @@ async def _async_service_set_device_value(*, hass: HomeAssistant, service: Servi
             )
         except BaseHomematicException as bhexc:
             raise HomeAssistantError(bhexc) from bhexc
+        _raise_if_replaced(hm_device=hm_device, channel_address=channel_address, parameters=(parameter,), result=result)
 
 
 async def _async_service_set_variable_value(*, hass: HomeAssistant, service: ServiceCall) -> None:
@@ -1140,7 +1178,11 @@ async def _async_service_set_variable_value(*, hass: HomeAssistant, service: Ser
     value = service.data[CONF_VALUE]
 
     if control := _async_get_control_unit(hass=hass, entry_id=entry_id):
-        await control.central.hub_coordinator.set_system_variable(legacy_name=name, value=value)
+        _raise_if_variable_unknown(control=control, name=name)
+        try:
+            await control.central.hub_coordinator.set_system_variable(legacy_name=name, value=value)
+        except BaseHomematicException as bhexc:
+            raise HomeAssistantError(bhexc) from bhexc
 
 
 async def _async_service_clear_cache(*, hass: HomeAssistant, service: ServiceCall) -> None:
@@ -1159,16 +1201,13 @@ async def _async_service_confirm_all_delayed_devices(*, hass: HomeAssistant, ser
     """Service to confirm all delayed devices at once."""
     from homeassistant.helpers.issue_registry import async_delete_issue  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    from .repairs import REPAIR_CALLBACKS  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from .repairs import REPAIR_CALLBACKS, async_get_delayed_issue_ids  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     entry_id = service.data[CONF_ENTRY_ID]
     if not _async_get_control_unit(hass=hass, entry_id=entry_id):
         return
 
-    # Find all delayed device issues for this entry
-    delayed_issue_ids = [
-        issue_id for issue_id in list(REPAIR_CALLBACKS.keys()) if issue_id.startswith("devices_delayed|")
-    ]
+    delayed_issue_ids = async_get_delayed_issue_ids(hass=hass, entry_id=entry_id)
 
     for issue_id in delayed_issue_ids:
         # Execute the fix callback with empty device name
@@ -1227,12 +1266,25 @@ async def _async_service_put_paramset(*, hass: HomeAssistant, service: ServiceCa
     values = dict(service.data[CONF_PARAMSET])
     wait_for_callback = service.data.get(CONF_WAIT_FOR_CALLBACK)
     rx_mode = service.data.get(CONF_RX_MODE)
-    retry: bool = service.data.get(CONF_RETRY, True)
+    # A command that opens or triggers something is sent once, unless the caller asks for more.
+    retry: bool = service.data.get(
+        CONF_RETRY,
+        paramset_key != ParamsetKey.VALUES
+        or not any(is_one_time_command(parameter=str(name), value=value) for name, value in values.items()),
+    )
 
     if hm_device := _async_get_hm_device_by_service_data(hass=hass, service=service):
+        await _async_check_device(
+            hass=hass,
+            service=service,
+            hm_device=hm_device,
+            scope=SCOPE_DEVICE_CONFIG
+            if paramset_key == ParamsetKey.MASTER or is_configuration_paramset(values=values)
+            else None,
+        )
         channel_address = f"{hm_device.address}:{channel_no}" if channel_no is not None else hm_device.address
         try:
-            await hm_device.client.put_paramset(
+            result = await hm_device.client.put_paramset(
                 channel_address=channel_address,
                 paramset_key_or_link_address=paramset_key,
                 values=values,
@@ -1243,6 +1295,13 @@ async def _async_service_put_paramset(*, hass: HomeAssistant, service: ServiceCa
             )
         except BaseHomematicException as bhexc:
             raise HomeAssistantError(bhexc) from bhexc
+        if paramset_key == ParamsetKey.VALUES:
+            _raise_if_replaced(
+                hm_device=hm_device,
+                channel_address=channel_address,
+                parameters=tuple(str(name) for name in values),
+                result=result,
+            )
 
 
 async def _async_service_record_session(*, hass: HomeAssistant, service: ServiceCall) -> None:
@@ -1286,22 +1345,16 @@ async def _async_service_create_ccu_backup(*, hass: HomeAssistant, service: Serv
             backup_data = await control.central.create_backup_and_download()
             if backup_data is None:
                 raise HomeAssistantError("Failed to create and download backup from CCU")
-            # Save backup to file
-            backup_dir = Path(control.backup_directory)
-            backup_path = backup_dir / backup_data.filename
-
-            def _write_backup() -> None:
-                backup_dir.mkdir(parents=True, exist_ok=True)
-                backup_path.write_bytes(backup_data.content)
-
-            await hass.async_add_executor_job(_write_backup)
+            backup_path = await async_save_backup(
+                hass=hass, directory=control.backup_directory, backup_data=backup_data
+            )
 
             _LOGGER.info("CCU backup saved to %s (%d bytes)", backup_path, len(backup_data.content))
 
             return {
                 "success": True,
                 "path": str(backup_path),
-                "filename": backup_data.filename,
+                "filename": backup_path.name,
                 "size": len(backup_data.content),
             }
         except loom_forbidden_error() as err:
@@ -1315,8 +1368,14 @@ async def _async_service_create_ccu_backup(*, hass: HomeAssistant, service: Serv
 def _async_get_control_unit(*, hass: HomeAssistant, entry_id: str) -> ControlUnit | None:
     """Get ControlUnit by entry_id."""
     entry: HomematicConfigEntry | None = hass.config_entries.async_get_entry(entry_id=entry_id)
-    if entry and (control_unit := entry.runtime_data):
-        return control_unit
+    if entry and entry.domain == DOMAIN:
+        if entry.state != ConfigEntryState.LOADED:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="entry_not_loaded",
+                translation_placeholders={"name": entry.title},
+            )
+        return entry.runtime_data
 
     _LOGGER.warning("Config entry %s is deactivated or not available", entry_id)
     return None
@@ -1367,6 +1426,61 @@ def _async_get_entry_id_for_device(*, hass: HomeAssistant, hm_device: DeviceProt
     return None
 
 
+async def _async_check_device(
+    *,
+    hass: HomeAssistant,
+    service: ServiceCall,
+    hm_device: DeviceProtocol,
+    scope: str | None = None,
+    policy: str = POLICY_CONTROL,
+) -> None:
+    """Check that the caller may use this device, and holds the permission scope if one is given."""
+    if (user_id := service.context.user_id) is None:
+        return
+    entry_id = _async_get_entry_id_for_device(hass=hass, hm_device=hm_device)
+    if scope is not None:
+        await check_service_permission(hass=hass, entry_id=entry_id, user_id=user_id, required_scope=scope)
+    await async_check_device_access(
+        hass=hass, entry_id=entry_id, device_address=hm_device.address, user_id=user_id, policy=policy
+    )
+
+
+@callback
+def _raise_if_replaced(
+    *, hm_device: DeviceProtocol, channel_address: str, parameters: tuple[str, ...], result: Any
+) -> None:
+    """
+    Raise when a newer command took the place of one for a lock or a garage door.
+
+    The client reports this with an empty set. The openccu-loom client returns nothing
+    at all, which says neither.
+    """
+    if result is None or result:
+        return
+    channel = hm_device.channels.get(channel_address)
+    channel_type = channel.type_name if channel else None
+    if any(is_lock_or_door_command(parameter=parameter, channel_type=channel_type) for parameter in parameters):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_replaced",
+            translation_placeholders={"name": hm_device.name or hm_device.address},
+        )
+
+
+@callback
+def _raise_if_variable_unknown(*, control: ControlUnit, name: str) -> None:
+    """Raise when Home Assistant does not know this system variable of the CCU."""
+    for data_point in control.central.hub_coordinator.get_hub_data_points():
+        # Only a system variable has a ``vid``; a program may carry the same name.
+        if hasattr(data_point, "vid") and data_point.legacy_name == name:
+            return
+    raise HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="unknown_system_variable",
+        translation_placeholders={"variable": name, "name": control.central.name},
+    )
+
+
 @callback
 def async_get_config_entries(*, hass: HomeAssistant) -> list[HomematicConfigEntry]:
     """Get config entries for HomematicIP local."""
@@ -1385,8 +1499,8 @@ def async_get_loaded_config_entries(*, hass: HomeAssistant) -> list[HomematicCon
 
 @callback
 def _async_get_control_units(*, hass: HomeAssistant) -> list[ControlUnit]:
-    """Get control units for HomematicIP local."""
-    return [entry.runtime_data for entry in async_get_config_entries(hass=hass)]
+    """Get control units of the loaded config entries for HomematicIP local."""
+    return [entry.runtime_data for entry in async_get_loaded_config_entries(hass=hass)]
 
 
 @callback
@@ -1417,15 +1531,17 @@ def _asnyc_get_hm_device_by_id(*, hass: HomeAssistant, device_id: str) -> Device
         return None
     if (device_address := get_device_address_from_identifiers(identifiers=device_entry.identifiers)) is None:
         return None
-    for control_unit in _async_get_control_units(hass=hass):
-        if hm_device := control_unit.central.device_coordinator.get_device(address=device_address):
-            return hm_device
+    # Two entries can hold a device with the same address, so the registry entry decides.
+    for entry in async_get_loaded_config_entries(hass=hass):
+        if entry.entry_id == device_entry.config_entry_id:
+            return entry.runtime_data.central.device_coordinator.get_device(address=device_address)
     return None
 
 
 async def _async_service_get_schedule(*, hass: HomeAssistant, service: ServiceCall) -> ServiceResponse:
     """Handle get_schedule service call."""
     hm_device = _async_get_hm_device_by_service_data(hass=hass, service=service)
+    await _async_check_device(hass=hass, service=service, hm_device=hm_device, policy=POLICY_READ)
     wp_dp = hm_device.week_profile_data_point
     if wp_dp is None:
         raise HomeAssistantError(f"Device {hm_device.name} does not support schedules")
@@ -1441,10 +1557,7 @@ async def _async_service_get_schedule(*, hass: HomeAssistant, service: ServiceCa
 async def _async_service_set_schedule(*, hass: HomeAssistant, service: ServiceCall) -> None:
     """Handle set_schedule service call."""
     hm_device = _async_get_hm_device_by_service_data(hass=hass, service=service)
-    if entry_id := _async_get_entry_id_for_device(hass=hass, hm_device=hm_device):
-        await check_service_permission(
-            hass=hass, entry_id=entry_id, user_id=service.context.user_id, required_scope=SCOPE_SCHEDULE_EDIT
-        )
+    await _async_check_device(hass=hass, service=service, hm_device=hm_device, scope=SCOPE_SCHEDULE_EDIT)
     wp_dp = hm_device.week_profile_data_point
     if wp_dp is None:
         raise HomeAssistantError(f"Device {hm_device.name} does not support schedules")
@@ -1460,6 +1573,7 @@ async def _async_service_set_schedule(*, hass: HomeAssistant, service: ServiceCa
 async def _async_service_get_schedule_profile(*, hass: HomeAssistant, service: ServiceCall) -> ServiceResponse:
     """Handle get_schedule_profile service call."""
     hm_device = _async_get_hm_device_by_service_data(hass=hass, service=service)
+    await _async_check_device(hass=hass, service=service, hm_device=hm_device, policy=POLICY_READ)
     wp_dp = hm_device.climate_week_profile_data_point
     if wp_dp is None:
         raise HomeAssistantError(f"Device {hm_device.name} does not support climate schedules")
@@ -1476,6 +1590,7 @@ async def _async_service_get_schedule_profile(*, hass: HomeAssistant, service: S
 async def _async_service_get_schedule_weekday(*, hass: HomeAssistant, service: ServiceCall) -> ServiceResponse:
     """Handle get_schedule_weekday service call."""
     hm_device = _async_get_hm_device_by_service_data(hass=hass, service=service)
+    await _async_check_device(hass=hass, service=service, hm_device=hm_device, policy=POLICY_READ)
     wp_dp = hm_device.climate_week_profile_data_point
     if wp_dp is None:
         raise HomeAssistantError(f"Device {hm_device.name} does not support climate schedules")
@@ -1496,10 +1611,7 @@ async def _async_service_get_schedule_weekday(*, hass: HomeAssistant, service: S
 async def _async_service_set_schedule_profile(*, hass: HomeAssistant, service: ServiceCall) -> None:
     """Handle set_schedule_profile service call."""
     hm_device = _async_get_hm_device_by_service_data(hass=hass, service=service)
-    if entry_id := _async_get_entry_id_for_device(hass=hass, hm_device=hm_device):
-        await check_service_permission(
-            hass=hass, entry_id=entry_id, user_id=service.context.user_id, required_scope=SCOPE_SCHEDULE_EDIT
-        )
+    await _async_check_device(hass=hass, service=service, hm_device=hm_device, scope=SCOPE_SCHEDULE_EDIT)
     wp_dp = hm_device.climate_week_profile_data_point
     if wp_dp is None:
         raise HomeAssistantError(f"Device {hm_device.name} does not support climate schedules")
@@ -1517,10 +1629,7 @@ async def _async_service_set_schedule_profile(*, hass: HomeAssistant, service: S
 async def _async_service_set_schedule_weekday(*, hass: HomeAssistant, service: ServiceCall) -> None:
     """Handle set_schedule_weekday service call."""
     hm_device = _async_get_hm_device_by_service_data(hass=hass, service=service)
-    if entry_id := _async_get_entry_id_for_device(hass=hass, hm_device=hm_device):
-        await check_service_permission(
-            hass=hass, entry_id=entry_id, user_id=service.context.user_id, required_scope=SCOPE_SCHEDULE_EDIT
-        )
+    await _async_check_device(hass=hass, service=service, hm_device=hm_device, scope=SCOPE_SCHEDULE_EDIT)
     wp_dp = hm_device.climate_week_profile_data_point
     if wp_dp is None:
         raise HomeAssistantError(f"Device {hm_device.name} does not support climate schedules")
@@ -1548,10 +1657,7 @@ async def _async_service_set_schedule_weekday(*, hass: HomeAssistant, service: S
 async def _async_service_copy_schedule(*, hass: HomeAssistant, service: ServiceCall) -> None:
     """Handle copy_schedule service call."""
     source_device = _async_get_hm_device_by_service_data(hass=hass, service=service)
-    if entry_id := _async_get_entry_id_for_device(hass=hass, hm_device=source_device):
-        await check_service_permission(
-            hass=hass, entry_id=entry_id, user_id=service.context.user_id, required_scope=SCOPE_SCHEDULE_EDIT
-        )
+    await _async_check_device(hass=hass, service=service, hm_device=source_device, scope=SCOPE_SCHEDULE_EDIT)
     source_dp = source_device.climate_week_profile_data_point
     if source_dp is None:
         raise HomeAssistantError(f"Device {source_device.name} does not support climate schedules")
@@ -1559,6 +1665,7 @@ async def _async_service_copy_schedule(*, hass: HomeAssistant, service: ServiceC
     target_device = _asnyc_get_hm_device_by_id(hass=hass, device_id=target_device_id)
     if target_device is None:
         raise HomeAssistantError(f"Target device {target_device_id} not found")
+    await _async_check_device(hass=hass, service=service, hm_device=target_device, scope=SCOPE_SCHEDULE_EDIT)
     target_dp = target_device.climate_week_profile_data_point
     if target_dp is None:
         raise HomeAssistantError(f"Target device {target_device.name} does not support climate schedules")
@@ -1571,10 +1678,7 @@ async def _async_service_copy_schedule(*, hass: HomeAssistant, service: ServiceC
 async def _async_service_copy_schedule_profile(*, hass: HomeAssistant, service: ServiceCall) -> None:
     """Handle copy_schedule_profile service call."""
     device = _async_get_hm_device_by_service_data(hass=hass, service=service)
-    if entry_id := _async_get_entry_id_for_device(hass=hass, hm_device=device):
-        await check_service_permission(
-            hass=hass, entry_id=entry_id, user_id=service.context.user_id, required_scope=SCOPE_SCHEDULE_EDIT
-        )
+    await _async_check_device(hass=hass, service=service, hm_device=device, scope=SCOPE_SCHEDULE_EDIT)
     dp = device.climate_week_profile_data_point
     if dp is None:
         raise HomeAssistantError(f"Device {device.name} does not support climate schedules")
@@ -1585,6 +1689,7 @@ async def _async_service_copy_schedule_profile(*, hass: HomeAssistant, service: 
         target_device = _asnyc_get_hm_device_by_id(hass=hass, device_id=target_device_id)
         if target_device is None:
             raise HomeAssistantError(f"Target device {target_device_id} not found")
+        await _async_check_device(hass=hass, service=service, hm_device=target_device, scope=SCOPE_SCHEDULE_EDIT)
         target_dp = target_device.climate_week_profile_data_point
         if target_dp is None:
             raise HomeAssistantError(f"Target device {target_device.name} does not support climate schedules")

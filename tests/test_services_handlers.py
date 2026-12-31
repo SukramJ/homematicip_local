@@ -7,6 +7,7 @@ This module tests the actual service handler implementations to improve coverage
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -16,6 +17,7 @@ from aiohomematic.const import ForcedDeviceAvailability, ParamsetKey
 from aiohomematic.exceptions import BaseHomematicException
 from custom_components.homematicip_local.control_unit import ControlUnit
 import custom_components.homematicip_local.services as hm_services
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
@@ -55,7 +57,7 @@ def mock_hm_device():
 
 
 @pytest.fixture
-def mock_control_unit():
+def mock_control_unit(tmp_path: Path):
     """Create a mock control unit."""
     control = Mock(spec=ControlUnit)
     control.central = Mock()
@@ -65,6 +67,9 @@ def mock_control_unit():
     control.central.device_coordinator.get_device = Mock(return_value=None)
     control.central.device_coordinator.refresh_firmware_data = AsyncMock()
     control.central.hub_coordinator = Mock()
+    control.central.hub_coordinator.get_hub_data_points = Mock(
+        return_value=(SimpleNamespace(vid="1234", legacy_name="test_var"),)
+    )
     control.central.hub_coordinator.get_system_variable = AsyncMock(return_value="test_value")
     control.central.hub_coordinator.set_system_variable = AsyncMock()
     control.central.hub_coordinator.fetch_program_data = AsyncMock()
@@ -76,7 +81,7 @@ def mock_control_unit():
     control.central.client_coordinator = Mock()
     control.central.client_coordinator.has_client = Mock(return_value=False)
     control.central.create_backup_and_download = AsyncMock()
-    control.backup_directory = "backups"
+    control.backup_directory = str(tmp_path / "backups")
     return control
 
 
@@ -962,8 +967,6 @@ class TestServiceCreateCcuBackup:
 
         with (
             patch.object(hm_services, "_async_get_control_unit", return_value=mock_control_unit),
-            patch.object(Path, "mkdir"),
-            patch.object(Path, "write_bytes"),
         ):
             result = await hm_services._async_service_create_ccu_backup(hass=hass, service=service)
 
@@ -1039,8 +1042,6 @@ class TestServiceCreateCcuBackup:
 
         with (
             patch.object(hm_services, "_async_get_control_unit", return_value=mock_control_unit),
-            patch.object(Path, "mkdir"),
-            patch.object(Path, "write_bytes"),
         ):
             result = await hm_services._async_service_create_ccu_backup(hass=hass, service=service)
 
@@ -1052,16 +1053,6 @@ class TestServiceCreateCcuBackup:
 class TestHelperFunctions:
     """Tests for helper functions."""
 
-    def test_get_control_unit_no_runtime_data(self, hass: HomeAssistant) -> None:
-        """Test get control unit when entry has no runtime data."""
-        mock_entry = Mock()
-        mock_entry.runtime_data = None
-
-        with patch.object(hass.config_entries, "async_get_entry", return_value=mock_entry):
-            result = hm_services._async_get_control_unit(hass=hass, entry_id=const.CONFIG_ENTRY_ID)
-
-        assert result is None
-
     def test_get_control_unit_not_found(self, hass: HomeAssistant) -> None:
         """Test get control unit when not found."""
         with patch.object(hass.config_entries, "async_get_entry", return_value=None):
@@ -1069,9 +1060,21 @@ class TestHelperFunctions:
 
         assert result is None
 
+    def test_get_control_unit_not_loaded(self, hass: HomeAssistant) -> None:
+        """An entry that is not loaded is reported instead of passed over."""
+        mock_entry = Mock(domain="homematicip_local", state=ConfigEntryState.SETUP_RETRY, title="CCU")
+
+        with (
+            patch.object(hass.config_entries, "async_get_entry", return_value=mock_entry),
+            pytest.raises(HomeAssistantError) as exc_info,
+        ):
+            hm_services._async_get_control_unit(hass=hass, entry_id=const.CONFIG_ENTRY_ID)
+
+        assert exc_info.value.translation_key == "entry_not_loaded"
+
     def test_get_control_unit_success(self, hass: HomeAssistant, mock_control_unit: Mock) -> None:
         """Test get control unit success."""
-        mock_entry = Mock()
+        mock_entry = Mock(domain="homematicip_local", state=ConfigEntryState.LOADED)
         mock_entry.runtime_data = mock_control_unit
 
         with patch.object(hass.config_entries, "async_get_entry", return_value=mock_entry):

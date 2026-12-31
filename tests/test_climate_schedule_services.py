@@ -27,6 +27,7 @@ class TestGetScheduleProfileHandler:
         mock_device.name = "Test Climate"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_PROFILE: "P1"}
 
         with patch(
@@ -48,6 +49,7 @@ class TestGetScheduleProfileHandler:
         mock_device.name = "Non-Climate Device"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_PROFILE: "P1"}
 
         with (
@@ -82,6 +84,7 @@ class TestGetScheduleWeekdayHandler:
         mock_device.name = "Test Climate"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_PROFILE: "P1", ATTR_WEEKDAY: "MONDAY"}
 
         with patch(
@@ -115,6 +118,7 @@ class TestSetScheduleProfileHandler:
 
         profile_data = {"MONDAY": {"base_temperature": 17.0, "periods": []}}
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_PROFILE: "P1", ATTR_SIMPLE_PROFILE_DATA: profile_data}
 
         with patch(
@@ -148,6 +152,7 @@ class TestSetScheduleWeekdayHandler:
         mock_device.name = "Test Climate"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {
             ATTR_PROFILE: "P1",
             ATTR_WEEKDAY: "MONDAY",
@@ -184,6 +189,7 @@ class TestCopyScheduleProfileHandler:
         mock_device.name = "Test Climate"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_SOURCE_PROFILE: "P1", ATTR_TARGET_PROFILE: "P2"}
 
         with patch(
