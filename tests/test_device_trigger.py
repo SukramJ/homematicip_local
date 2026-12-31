@@ -20,7 +20,7 @@ from aiohomematic.const import IDENTIFIER_SEPARATOR
 from custom_components.homematicip_local import DOMAIN as HMIP_DOMAIN
 from custom_components.homematicip_local.device_trigger import TRIGGER_SCHEMA
 from homeassistant.const import CONF_ADDRESS, CONF_DEVICE_ID, CONF_DOMAIN, CONF_PLATFORM, CONF_TYPE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 
 from tests.const import INTERFACE_ID
@@ -251,6 +251,7 @@ class TestAsyncAttachTrigger:
         monkeypatch.setattr(dt.event_trigger, "async_attach_trigger", async_attach)
 
         config = {
+            CONF_DEVICE_ID: "dev123",
             "interface_id": INTERFACE_ID,
             CONF_ADDRESS: "ABC0003",
             CONF_TYPE: "press_short",
@@ -278,11 +279,77 @@ class TestAsyncAttachTrigger:
             assert et_val == "evt_type"
 
         assert ev_cfg[dt.event_trigger.CONF_EVENT_DATA] == {
+            CONF_DEVICE_ID: "dev123",
             "interface_id": INTERFACE_ID,
             CONF_ADDRESS: "ABC0003",
             CONF_TYPE: "press_short",
             "subtype": 1,
         }
+
+    @pytest.mark.asyncio
+    async def test_fires_for_a_part_of_the_device(self, hass: HomeAssistant, device_reg: dr.DeviceRegistry) -> None:
+        """A trigger of a channel group fires on the event, which names the device itself."""
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={})
+        entry.add_to_hass(hass)
+        central = device_reg.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(HMIP_DOMAIN, "central")})
+        identifier = f"ABC0005{IDENTIFIER_SEPARATOR}{INTERFACE_ID}"
+        device = device_reg.async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={(HMIP_DOMAIN, identifier)}, via_device_id=central.id
+        )
+        child = device_reg.async_get_or_create_child(
+            config_entry_id=entry.entry_id,
+            identifiers={(HMIP_DOMAIN, f"{identifier}-1")},
+            parent_device_id=device.id,
+            name="Group",
+        )
+
+        for device_id in (device.id, child.id):
+            assert await _fired(hass, trigger_device_id=device_id, event_device_ids=[device.id]) == [device.id]
+
+    @pytest.mark.asyncio
+    async def test_fires_for_its_own_device_only(self, hass: HomeAssistant, device_reg: dr.DeviceRegistry) -> None:
+        """
+        The same key of a device at another CCU does not start the automation.
+
+        Interface, address, type and number of a key can be equal at two CCUs, for
+        instance for the remote control keys of the CCU itself.
+        """
+        ids = []
+        for host in ("one", "two"):
+            entry = MockConfigEntry(domain=HMIP_DOMAIN, data={"host": host})
+            ids.append(
+                _add_device_with_identifiers(hass, device_reg, entry, address="ABC0005", interface_id=INTERFACE_ID).id
+            )
+
+        assert await _fired(hass, trigger_device_id=ids[0], event_device_ids=ids) == [ids[0]]
+
+
+async def _fired(hass: HomeAssistant, *, trigger_device_id: str, event_device_ids: list[str]) -> list[str]:
+    """Attach a trigger, press the same key on every device and return those that started it."""
+    from custom_components.homematicip_local import device_trigger as dt
+
+    key = {"interface_id": INTERFACE_ID, CONF_ADDRESS: "ABC0005", CONF_TYPE: "press_short", "subtype": 1}
+    config = TRIGGER_SCHEMA(
+        {
+            CONF_PLATFORM: "device",
+            CONF_DOMAIN: HMIP_DOMAIN,
+            CONF_DEVICE_ID: trigger_device_id,
+            "event_type": "homematic.keypress",
+            **key,
+        }
+    )
+    fired: list[str] = []
+
+    @callback
+    def action(run_variables: dict[str, Any], context: Context | None = None) -> None:
+        fired.append(run_variables["trigger"]["event"].data[CONF_DEVICE_ID])
+
+    detach = await dt.async_attach_trigger(hass, config, action, {"trigger_data": {}, "variables": {}})
+    for device_id in event_device_ids:
+        hass.bus.async_fire("homematic.keypress", {**key, CONF_DEVICE_ID: device_id})
+    await hass.async_block_till_done()
+    detach()
+    return fired
 
 
 class TestAsyncGetTriggersForeignConfigEntry:
