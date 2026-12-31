@@ -7,6 +7,7 @@ import logging
 import math
 from typing import Any, Final, override
 
+from aiohomematic.central.events import DataPointStateChangedEvent
 from aiohomematic.const import DataPointCategory, DataPointType, HubValueType, ParameterType
 from aiohomematic.interfaces import CombinedDataPointProtocol
 from aiohomematic.model.generic import BaseDpActionNumber, BaseDpNumber
@@ -297,6 +298,14 @@ class AioHomematicNumber(AioHomematicGenericEntity[BaseDpNumber[Any]], RestoreNu
         """Update the current value."""
         _validate_finite(entity_id=self.entity_id, value=value)
         await self._data_point.send_value(value=value / self._multiplier)
+
+    @callback
+    @override
+    def _async_data_point_updated(self, *, event: DataPointStateChangedEvent) -> None:
+        """Drop the restored value at the first valid value."""
+        if self._data_point.is_valid:
+            self._restored_native_value = None
+        super()._async_data_point_updated(event=event)
 
 
 class AioHomematicSysvarNumber(AioHomematicGenericSysvarEntity[SysvarDpNumber], NumberEntity):

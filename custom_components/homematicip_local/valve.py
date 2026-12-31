@@ -86,7 +86,7 @@ class AioHomematicValve(AioHomematicGenericRestoreEntity[CustomDpIpIrrigationVal
     def is_closed(self) -> bool | None:
         """Return if the valve is closed or not."""
         if self._data_point.is_valid:
-            return self._data_point.value is False
+            return None if (value := self._data_point.value) is None else value is False
         if (
             self.is_restored
             and self._restored_state

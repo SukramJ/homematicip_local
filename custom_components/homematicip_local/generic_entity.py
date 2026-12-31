@@ -510,7 +510,13 @@ class AioHomematicGenericEntity(Entity, Generic[HmGenericDataPointProtocol]):
 
 
 class AioHomematicGenericRestoreEntity(AioHomematicGenericEntity[HmGenericDataPointProtocol], RestoreEntity):
-    """Representation of the HomematicIP generic restore entity."""
+    """
+    Representation of the HomematicIP generic restore entity.
+
+    The state of the previous run is shown, marked as restored, until the data
+    point has a valid value for the first time. After that it is gone: a value
+    that is lost later is unknown.
+    """
 
     _restored_state: State | None = None
 
@@ -536,14 +542,22 @@ class AioHomematicGenericRestoreEntity(AioHomematicGenericEntity[HmGenericDataPo
     async def async_added_to_hass(self) -> None:
         """Check, if state needs to be restored."""
         await super().async_added_to_hass()
-        # if not self._data_point.is_valid:
-        self._restored_state = await self.async_get_last_state()
+        if not self._data_point.is_valid:
+            self._restored_state = await self.async_get_last_state()
 
     @callback
     @override
     def async_entity_id_changed(self, old_entity_id: str) -> None:
         """Take an entity_id change in place; nothing here is keyed on the entity_id."""
         super().async_entity_id_changed(old_entity_id)
+
+    @callback
+    @override
+    def _async_data_point_updated(self, *, event: DataPointStateChangedEvent) -> None:
+        """Drop the restored state at the first valid value."""
+        if self._data_point.is_valid:
+            self._restored_state = None
+        super()._async_data_point_updated(event=event)
 
 
 class AioHomematicGenericHubEntity(Entity):

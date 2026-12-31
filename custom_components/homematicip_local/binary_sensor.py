@@ -86,7 +86,7 @@ class AioHomematicBinarySensor(AioHomematicGenericRestoreEntity[DpBinarySensor],
             and (restored_state := self._restored_state.state) not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
         ):
             return restored_state == STATE_ON
-        return self._data_point.default
+        return None
 
 
 class AioHomematicSysvarBinarySensor(AioHomematicGenericSysvarEntity[SysvarDpBinarySensor], BinarySensorEntity):
@@ -96,4 +96,4 @@ class AioHomematicSysvarBinarySensor(AioHomematicGenericSysvarEntity[SysvarDpBin
     @override
     def is_on(self) -> bool | None:
         """Return the native value of the entity."""
-        return bool(self._data_point.value)
+        return None if (value := self._data_point.value) is None else bool(value)

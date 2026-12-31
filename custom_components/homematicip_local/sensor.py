@@ -286,6 +286,14 @@ class AioHomematicSensor(
         """Take an entity_id change in place; nothing here is keyed on the entity_id."""
         super().async_entity_id_changed(old_entity_id)
 
+    @callback
+    @override
+    def _async_data_point_updated(self, *, event: DataPointStateChangedEvent) -> None:
+        """Drop the restored value at the first valid value."""
+        if self._data_point.is_valid:
+            self._restored_native_value = None
+        super()._async_data_point_updated(event=event)
+
 
 class AioHomematicSysvarSensor(AioHomematicGenericSysvarEntity[SysvarDpSensor], SensorEntity):
     """Representation of the HomematicIP hub sensor entity."""

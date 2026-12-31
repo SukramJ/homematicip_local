@@ -1,7 +1,7 @@
 ---
 translation_source: docs/homeassistant_integration.md
-translation_date: 2026-12-16
-translation_source_hash: 87a85dd5f14d
+translation_date: 2026-12-31
+translation_source_hash: a8b0d7f05fdf
 ---
 
 # Homematic(IP) Local for OpenCCU
@@ -505,6 +505,14 @@ Abweichungen von CUxD/CCU-Jack gegenüber dem Verhalten der Original-Hardware we
 **F: Entity zeigt "unavailable"**
 
 Die Entity ist möglicherweise deaktiviert. Zu Einstellungen → Entities navigieren → Entity suchen → Aktivieren.
+
+**F: Entity zeigt „unbekannt“**
+
+Die CCU hat noch keinen gültigen Wert dafür, zum Beispiel nach ihrem Neustart oder bei einem Batteriegerät, das sich seitdem nicht gemeldet hat. Mit der nächsten Meldung des Geräts zeigt die Entity den Wert.
+
+**F: Was zeigt eine Entity nach einem Neustart von Home Assistant?**
+
+Bis die CCU einen gültigen Wert liefert, zeigt die Entity ihren letzten bekannten Zustand; das Attribut `value_state` steht so lange auf `restored`. Dieser Zustand kann veraltet sein, auch bei Schlössern, Garagentoren, Kontakten, Meldern, Sirenen und Ventilen. In einer Automation, die darauf nicht reagieren darf, prüfen, ob `value_state` auf `valid` steht. Nach dem ersten gültigen Wert wird der alte Zustand nicht mehr verwendet.
 
 **F: Tastendrucke lösen keine Automation aus**
 

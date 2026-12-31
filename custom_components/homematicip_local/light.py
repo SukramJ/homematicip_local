@@ -172,7 +172,7 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
     def is_on(self) -> bool | None:
         """Return true if dimmer is on."""
         if self._data_point.is_valid:
-            return self._data_point.is_on is True
+            return self._data_point.is_on
         if (
             self.is_restored
             and self._restored_state
@@ -230,11 +230,12 @@ class AioHomematicLight(AioHomematicGenericRestoreEntity[CustomDpDimmer], LightE
         """Restore last_brightness from previous state."""
         await super().async_added_to_hass()
 
-        # Restore last_non_default_value from HA state for persistence across restarts
+        # Restore last_non_default_value from HA state for persistence across restarts,
+        # also for a light whose state is known and needs no restoring itself
         if (
-            self._restored_state is not None
-            and (stored := self._restored_state.attributes.get(ATTR_LAST_BRIGHTNESS)) is not None
-            and self._data_point.last_level is None
+            self._data_point.last_level is None
+            and (last_state := await self.async_get_last_state()) is not None
+            and (stored := last_state.attributes.get(ATTR_LAST_BRIGHTNESS)) is not None
         ):
             stored_level = self._data_point.brightness_to_level(int(stored))
             self._data_point.set_last_level(value=stored_level)

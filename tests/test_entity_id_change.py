@@ -12,7 +12,7 @@ import pytest
 
 import custom_components.homematicip_local as integration
 from custom_components.homematicip_local.generic_entity import AioHomematicGenericEntity
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.const import STATE_ON, STATE_UNKNOWN
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import Entity, _entity_class_requires_readd
 
@@ -74,7 +74,7 @@ class TestEntityIdChange:
 
         will_remove.assert_not_called()
         assert hass.states.get(entity_id) is None
-        assert hass.states.get(new_entity_id).state == STATE_OFF
+        assert hass.states.get(new_entity_id).state == STATE_UNKNOWN
 
         await control.central.event_coordinator.data_point_event(
             interface_id=const.INTERFACE_ID, channel_address="VCU2128127:4", parameter="STATE", value=1

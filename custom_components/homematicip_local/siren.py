@@ -99,21 +99,20 @@ class AioHomematicSiren(AioHomematicGenericRestoreEntity[BaseCustomDpSiren], Sir
     @property
     @override
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return extra state attributes for sound player entities."""
-        if not isinstance(self._data_point, SoundPlayerDataPointProtocol):
-            return {}
-        return {
-            ATTR_AVAILABLE_SOUNDFILES: self._data_point.available_soundfiles,
-            ATTR_CURRENT_SOUNDFILE: self._data_point.current_soundfile,
-            ATTR_HAS_SOUNDFILES: self._data_point.capabilities.soundfiles,
-        }
+        """Return the generic attributes, for a sound player also those of its sound files."""
+        attributes = super().extra_state_attributes
+        if isinstance(self._data_point, SoundPlayerDataPointProtocol):
+            attributes[ATTR_AVAILABLE_SOUNDFILES] = self._data_point.available_soundfiles
+            attributes[ATTR_CURRENT_SOUNDFILE] = self._data_point.current_soundfile
+            attributes[ATTR_HAS_SOUNDFILES] = self._data_point.capabilities.soundfiles
+        return attributes
 
     @property
     @override
     def is_on(self) -> bool | None:
         """Return true if siren is on."""
         if self._data_point.is_valid:
-            return self._data_point.is_on is True
+            return self._data_point.is_on
         if (
             self.is_restored
             and self._restored_state

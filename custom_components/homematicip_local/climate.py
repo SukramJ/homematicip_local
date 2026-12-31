@@ -197,9 +197,7 @@ class AioHomematicClimate(AioHomematicGenericRestoreEntity[BaseCustomDpClimate],
     def hvac_mode(self) -> HVACMode | None:
         """Return hvac mode."""
         if self._data_point.is_valid:
-            if self._data_point.mode in HM_TO_HA_HVAC_MODE:
-                return HM_TO_HA_HVAC_MODE[self._data_point.mode]
-            return HVACMode.OFF
+            return HM_TO_HA_HVAC_MODE.get(self._data_point.mode)
         if (
             self.is_restored
             and self._restored_state

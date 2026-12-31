@@ -154,7 +154,7 @@ class AioHomematicSwitch(AioHomematicGenericRestoreEntity[CustomDpSwitch | DpSwi
     def is_on(self) -> bool | None:
         """Return true if switch is on."""
         if self._data_point.is_valid:
-            return bool(self._data_point.value)
+            return None if (value := self._data_point.value) is None else bool(value)
         if (
             self.is_restored
             and self._restored_state
@@ -192,7 +192,7 @@ class AioHomematicSysvarSwitch(AioHomematicGenericSysvarEntity[SysvarDpSwitch], 
     @override
     def is_on(self) -> bool | None:
         """Return true if switch is on."""
-        return bool(self._data_point.value)
+        return None if (value := self._data_point.value) is None else bool(value)
 
     @override
     @handle_homematic_errors
@@ -262,7 +262,7 @@ class AioHomematicProgramSwitch(AioHomematicGenericProgramEntity[ProgramDpSwitch
     @override
     def is_on(self) -> bool | None:
         """Return true if switch is on."""
-        return self._data_point.value is True
+        return None if (value := self._data_point.value) is None else value is True
 
     @override
     @handle_homematic_errors

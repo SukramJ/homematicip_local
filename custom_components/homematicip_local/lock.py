@@ -6,8 +6,8 @@ import logging
 from typing import Any, override
 
 from aiohomematic.const import DataPointCategory, DataPointType
-from aiohomematic.model.custom import BaseCustomDpLock, LockState
-from homeassistant.components.lock import LockEntity, LockEntityFeature
+from aiohomematic.model.custom import BaseCustomDpLock
+from homeassistant.components.lock import LockEntity, LockEntityFeature, LockState
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect

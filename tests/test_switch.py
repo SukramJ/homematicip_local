@@ -38,7 +38,7 @@ class TestCeSwitch:
         ha_state, data_point = helper.get_and_check_state(
             hass=hass, control=control, entity_id=entity_id, entity_name=entity_name
         )
-        assert ha_state.state == STATE_OFF
+        assert ha_state.state == STATE_UNKNOWN
 
         await control.central.event_coordinator.data_point_event(
             interface_id=const.INTERFACE_ID, channel_address="VCU2128127:4", parameter="STATE", value=1
