@@ -162,12 +162,14 @@ After entering credentials, the integration automatically detects:
 - Available interfaces (HmIP-RF, BidCos-RF, BidCos-Wired, Virtual Devices, CUxD, CCU-Jack)
 - TLS configuration
 
+Before the user name and password are sent, Home Assistant checks whether the CCU offers TLS. If it does not, a dialog says so and waits for your confirmation.
+
 #### Step 2: TLS & Interfaces
 
 | Setting        | Default       | Description                                          |
 | -------------- | ------------- | ---------------------------------------------------- |
-| **Use TLS**    | Auto-detected | Enable if CCU uses HTTPS                             |
-| **Verify TLS** | `false`       | Enable only with valid (non-self-signed) certificate |
+| **Use TLS**    | Auto-detected | Without TLS, the password is sent unencrypted        |
+| **Verify TLS** | Auto-detected | Enable only with valid (non-self-signed) certificate |
 
 **Interface Selection:**
 
@@ -188,10 +190,14 @@ Access via **Configure advanced options** during setup or **Configure** after se
 
 ### Callback Settings (Docker/Network)
 
-| Setting                     | Purpose                             |
-| --------------------------- | ----------------------------------- |
-| **Callback Host**           | IP address the CCU uses to reach HA |
-| **Callback Port (XML-RPC)** | Port for state updates from CCU     |
+| Setting                              | Purpose                                                  |
+| ------------------------------------ | -------------------------------------------------------- |
+| **Callback Host**                    | IP address the CCU uses to reach HA                      |
+| **Callback Port (XML-RPC)**          | Port for state updates from CCU                          |
+| **Listen on all network interfaces** | Opens the callback port in every network of this machine |
+
+!!! warning "Listen on all network interfaces"
+    The callback port asks for no sign-in. If you switch this on, make sure that the port cannot be reached from other networks, for example with a firewall.
 
 !!! tip "Docker Users"
 **Recommended**: Use `network_mode: host`
@@ -216,10 +222,10 @@ Access via **Configure advanced options** during setup or **Configure** after se
 
 ### MQTT Integration
 
-| Setting         | Default   | Description                                  |
-| --------------- | --------- | -------------------------------------------- |
-| **Enable MQTT** | `false`   | Enable for CCU-Jack and CUxD callback events |
-| **MQTT Prefix** | _(empty)_ | MQTT prefix used for CCU-Jack bridge         |
+| Setting         | Default   | Description                                                  |
+| --------------- | --------- | ------------------------------------------------------------ |
+| **Enable MQTT** | `false`   | Enable for CCU-Jack and CUxD callback events                 |
+| **MQTT Prefix** | _(empty)_ | MQTT prefix used for CCU-Jack bridge; each CCU needs its own |
 
 ### Device Behavior
 

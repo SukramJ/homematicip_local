@@ -7,9 +7,11 @@ import contextlib
 from copy import deepcopy
 from dataclasses import dataclass
 from enum import StrEnum
+from ipaddress import ip_address
 import logging
 from pprint import pformat
 import re
+import ssl
 import time
 from typing import TYPE_CHECKING, Any, Final, cast
 from urllib.parse import urlparse
@@ -28,6 +30,9 @@ from aiohomematic.const import (
     DEFAULT_TLS,
     DEFAULT_UN_IGNORES,
     DEFAULT_USE_GROUP_CHANNEL_FOR_COVER_STATE,
+    DETECTION_PORT_BIDCOS_RF,
+    DETECTION_PORT_BIDCOS_WIRED,
+    DETECTION_PORT_HMIP_RF,
     DUMMY_SERIAL,
     DescriptionMarker,
     Interface,
@@ -38,7 +43,17 @@ from aiohomematic.const import (
     is_interface_default_port,
 )
 from aiohomematic.exceptions import AuthFailure, BaseHomematicException, NoConnectionException, ValidationException
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigFlow, ConfigFlowResult, OptionsFlow
+from aiohomematic.support import get_tls_context, validate_host
+from homeassistant.config_entries import (
+    SOURCE_SSDP,
+    SOURCE_ZEROCONF,
+    ConfigEntry,
+    ConfigEntryBaseFlow,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PASSWORD, CONF_PATH, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
@@ -113,20 +128,24 @@ from .const import (
     DEFAULT_MQTT_PREFIX,
     DEFAULT_SYS_SCAN_INTERVAL,
     DOMAIN,
+    ENTRY_MINOR_VERSION,
+    ENTRY_VERSION,
     LEGACY_LOOM_BOX_KEYS,
     LOOM_CREDENTIAL_KEYS,
 )
 from .control_unit import (
     ControlConfig,
     ControlUnit,
+    get_tls_settings,
     is_loom_credential_refused,
     loom_box_kwargs,
     validate_config_and_get_system_information,
 )
-from .support import InvalidConfig
+from .mqtt import async_get_mqtt_prefix_rival
+from .support import InvalidConfig, get_free_instance_name, is_instance_name_used, plain_placeholders
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from openccu_loom_client import DiscoveredDaemon
 
@@ -191,6 +210,17 @@ CONF_LOOM_LOGIN_PATHS = "loom_login_paths"
 # daemon's port drops packets, and the client's own request timeout (30 s)
 # would hold the setup form that long per probe.
 LOOM_PROBE_TIMEOUT_SECONDS: Final = 5.0
+# Confirmation in the credentials forms that a daemon is used without TLS (not persisted).
+CONF_LOOM_ALLOW_UNENCRYPTED: Final = "allow_unencrypted"
+# An announced base path is put behind the daemon's host and port, so only what
+# cannot change these is accepted.
+_LOOM_BASE_PATH_SHAPE: Final = re.compile(r"/[A-Za-z0-9._~/-]*")
+# Announcements come from anybody in the network. Assumption: nobody runs more
+# undiscovered systems than this at a time.
+MAX_DISCOVERY_FLOWS: Final = 10
+# Upper bound of one TLS handshake with a CCU. The handshakes run at once, and the
+# detection that follows is bound to 15 s; both fit into BACKEND_DETECTION_TIMEOUT.
+CCU_TLS_PROBE_TIMEOUT_SECONDS: Final = 4.0
 CONF_LOOM_CCU = "serial"  # CCU-selection form field
 CONF_LOOM_DAEMON = "daemon"  # daemon-selection form field (active browse)
 LOOM_MANUAL_DAEMON = "manual"  # sentinel select value for manual entry
@@ -219,6 +249,16 @@ COMMAND_THROTTLE_INTERVAL_SELECTOR = vol.All(
 )
 
 
+def _password_field(*, data: ConfigType) -> vol.Marker:
+    """
+    Return the form field of the CCU password.
+
+    A form never carries a stored password to the browser. Left empty, the
+    password in ``data`` stays; the field is required while there is none.
+    """
+    return vol.Optional(CONF_PASSWORD) if data.get(CONF_PASSWORD) else vol.Required(CONF_PASSWORD)
+
+
 def get_domain_schema(data: ConfigType) -> vol.Schema:
     """Return the central/connection schema (callback settings are in advanced step)."""
     return vol.Schema(
@@ -226,7 +266,7 @@ def get_domain_schema(data: ConfigType) -> vol.Schema:
             vol.Required(CONF_INSTANCE_NAME, default=data.get(CONF_INSTANCE_NAME) or vol.UNDEFINED): TEXT_SELECTOR,
             vol.Required(CONF_HOST, default=data.get(CONF_HOST)): TEXT_SELECTOR,
             vol.Required(CONF_USERNAME, default=data.get(CONF_USERNAME)): TEXT_SELECTOR,
-            vol.Required(CONF_PASSWORD, default=data.get(CONF_PASSWORD)): PASSWORD_SELECTOR,
+            _password_field(data=data): PASSWORD_SELECTOR,
             vol.Optional(
                 CONF_SKIP_BACKEND_DETECTION, default=data.get(CONF_SKIP_BACKEND_DETECTION, False)
             ): BOOLEAN_SELECTOR,
@@ -318,13 +358,19 @@ def _loom_credential_fields(*, offer: LoomLoginOffer, data: ConfigType) -> dict[
     Box only is the box token alone — box mode is implied, and an empty token
     starts the box pairing. A self-describing daemon gets exactly its token
     and pairing paths; a daemon older than 0.86 every field incl. the box
-    switch.
+    switch. Without TLS the user confirms first that the credential goes over
+    an unencrypted connection.
     """
-    if offer.mode is LoomLoginMode.BOX:
-        return {vol.Optional(CONF_LOOM_BOX_TOKEN, default=""): PASSWORD_SELECTOR}
     fields: dict[vol.Marker, Any] = {}
+    if not data.get(CONF_TLS, True) and offer.can_authenticate:
+        fields[vol.Required(CONF_LOOM_ALLOW_UNENCRYPTED, default=bool(data.get(CONF_LOOM_ALLOW_UNENCRYPTED)))] = (
+            BOOLEAN_SELECTOR
+        )
+    if offer.mode is LoomLoginMode.BOX:
+        fields[vol.Optional(CONF_LOOM_BOX_TOKEN, default="")] = PASSWORD_SELECTOR
+        return fields
     if offer.daemon_token:
-        fields[vol.Optional(CONF_LOOM_TOKEN, default=data.get(CONF_LOOM_TOKEN, ""))] = PASSWORD_SELECTOR
+        fields[vol.Optional(CONF_LOOM_TOKEN, default="")] = PASSWORD_SELECTOR
     if offer.daemon_pairing:
         fields[vol.Required(CONF_LOOM_PAIR, default=False)] = BOOLEAN_SELECTOR
     if offer.mode is LoomLoginMode.LEGACY:
@@ -352,14 +398,18 @@ def _loom_box_data(*, user_input: ConfigType, offer: LoomLoginOffer) -> dict[str
     return {}
 
 
-def _loom_box_form_error(*, user_input: ConfigType, offer: LoomLoginOffer) -> str | None:
-    """Return the form error a loom setup form's box switch produces, or ``None``.
+def _loom_form_error(*, user_input: ConfigType, offer: LoomLoginOffer, tls: bool) -> str | None:
+    """Return the error of a submitted loom credentials form, or ``None``.
+
+    Without TLS nothing is sent before the user confirmed it.
 
     Behind the box the box token is the only credential: it occupies the one
     header the box's gate reads, and the daemon signs the request in with it.
     A daemon token beside it could not be sent, so it is refused rather than
     silently dropped; the daemon pairing is simply not used in box mode.
     """
+    if not tls and not user_input.get(CONF_LOOM_ALLOW_UNENCRYPTED):
+        return "loom_unencrypted"
     if _loom_box_selected(user_input=user_input, offer=offer) and user_input.get(CONF_LOOM_TOKEN):
         return "loom_box_daemon_token"
     return None
@@ -396,7 +446,7 @@ def get_options_schema(data: ConfigType) -> vol.Schema:
         {
             vol.Required(CONF_HOST, default=data.get(CONF_HOST)): TEXT_SELECTOR,
             vol.Required(CONF_USERNAME, default=data.get(CONF_USERNAME)): TEXT_SELECTOR,
-            vol.Required(CONF_PASSWORD, default=data.get(CONF_PASSWORD)): PASSWORD_SELECTOR,
+            _password_field(data=data): PASSWORD_SELECTOR,
         }
     )
 
@@ -407,14 +457,13 @@ def get_loom_options_schema(data: ConfigType) -> vol.Schema:
     The connection fields of :func:`get_loom_schema` without the (fixed)
     instance name, plus the entry's own credential: the box token for an
     entry that reaches the daemon through an openccu-lite box, the daemon
-    token otherwise. Switching between the two is not done here.
+    token otherwise. The field starts empty, and left empty the stored
+    credential stays. Switching between the two is not done here.
     """
     if _is_loom_box_entry(data=data):
-        credential: dict[vol.Marker, Any] = {
-            vol.Optional(CONF_LOOM_BOX_TOKEN, default=data.get(CONF_LOOM_BOX_TOKEN, "")): PASSWORD_SELECTOR
-        }
+        credential: dict[vol.Marker, Any] = {vol.Optional(CONF_LOOM_BOX_TOKEN, default=""): PASSWORD_SELECTOR}
     else:
-        credential = {vol.Optional(CONF_LOOM_TOKEN, default=data.get(CONF_LOOM_TOKEN, "")): PASSWORD_SELECTOR}
+        credential = {vol.Optional(CONF_LOOM_TOKEN, default=""): PASSWORD_SELECTOR}
     return vol.Schema(
         {
             vol.Required(CONF_HOST, default=data.get(CONF_HOST)): TEXT_SELECTOR,
@@ -468,6 +517,28 @@ def _loom_incompatible_version_error() -> type[Exception]:
     except ImportError:
         return _NeverRaised
     return cast("type[Exception]", LoomIncompatibleVersionError)
+
+
+class InstanceNameInUse(Exception):
+    """Another entry uses the instance name."""
+
+
+class MqttPrefixInUse(Exception):
+    """Another entry listens on the MQTT prefix; the argument is its title."""
+
+
+class LoomCertificateError(Exception):
+    """The daemon answers over HTTPS with a certificate Home Assistant does not trust."""
+
+
+def _is_certificate_error(exc: BaseException) -> bool:
+    """Return whether a rejected certificate caused the loom client's error."""
+    cause: BaseException | None = exc
+    while cause is not None:
+        if isinstance(cause, ssl.SSLCertVerificationError):
+            return True
+        cause = cause.__cause__
+    return False
 
 
 def _import_loom_list_ccus() -> Any:
@@ -555,9 +626,9 @@ async def _async_probe_loom_offer_tls_first(
     for both, an openccu-lite box's web server moves between 443 and 80. A
     daemon that announces TLS, or a user who asked for it, is never probed in
     plain: ``tls_required`` turns the fallback off. The certificate check
-    stays as ``verify_tls`` has it — the probe is never repeated without it;
-    a certificate it rejects counts as no HTTPS answer, like an unreachable
-    port.
+    stays as ``verify_tls`` has it — the probe is never repeated without it.
+    A certificate it rejects raises :class:`LoomCertificateError`: HTTPS did
+    answer, so plain HTTP is not tried.
     """
     from openccu_loom_client.exceptions import BaseLoomException  # noqa: PLC0415
 
@@ -566,6 +637,8 @@ async def _async_probe_loom_offer_tls_first(
             host=host, port=port_for(True), tls=True, verify_tls=verify_tls, base_path=base_path
         )
     except BaseLoomException as exc:
+        if _is_certificate_error(exc):
+            raise LoomCertificateError(host) from exc
         if tls_required:
             raise
         _LOGGER.debug("Loom probe of %s over HTTPS failed, trying HTTP: %s", host, exc)
@@ -582,6 +655,19 @@ def _loom_box_probe_base_path() -> str:
     from openccu_loom_client.config import DEFAULT_BASE_PATH, DEFAULT_BOX_INGRESS_PATH_PREFIX  # noqa: PLC0415
 
     return f"{DEFAULT_BOX_INGRESS_PATH_PREFIX}{DEFAULT_BASE_PATH}"
+
+
+def _loom_address(*, data: ConfigType, offer: LoomLoginOffer) -> str:
+    """Return the address the credential of a loom setup form is sent to, scheme and port included."""
+    from openccu_loom_client.config import DEFAULT_HTTP_PORT, DEFAULT_HTTPS_PORT  # noqa: PLC0415
+
+    tls = data.get(CONF_TLS, True)
+    port = (
+        _loom_box_probe_port(tls=tls)
+        if offer.mode is LoomLoginMode.BOX
+        else data.get(CONF_LOOM_PORT) or (DEFAULT_HTTPS_PORT if tls else DEFAULT_HTTP_PORT)
+    )
+    return f"{'https' if tls else 'http'}://{data.get(CONF_HOST, '')}:{port}"
 
 
 def _loom_box_probe_port(*, tls: bool) -> int:
@@ -623,6 +709,41 @@ def _loom_txt_hint(*, txt: DiscoveredDaemon) -> dict[str, Any]:
     return hint
 
 
+def _loom_discovery_data(*, host: str, port: int, name: str, properties: Mapping[str, Any]) -> dict[str, Any] | None:
+    """
+    Return the discovery state of an announced daemon, or None when the record cannot be used.
+
+    A record is not authenticated. A loopback address and a base path that
+    would lead the request to another host are refused.
+    """
+    from openccu_loom_client import parse_txt_record  # noqa: PLC0415
+
+    txt = parse_txt_record(properties=dict(properties))
+    base_path = txt.path or DEFAULT_LOOM_BASE_PATH
+    if _is_loopback(host=host) or not _LOOM_BASE_PATH_SHAPE.fullmatch(base_path):
+        return None
+    return {
+        CONF_HOST: host,
+        CONF_LOOM_PORT: port,
+        # ``tls=1`` means the daemon terminates TLS on the announced port and
+        # is binding. ``tls=0`` says nothing about the hop Home Assistant will
+        # use — on an openccu-lite box that is the box's web server, which may
+        # serve HTTPS — so the login-offer probe tries HTTPS first.
+        CONF_TLS: str(properties.get("tls", "0")).lower() not in ("0", "", "false"),
+        CONF_LOOM_BASE_PATH: base_path,
+        CONF_INSTANCE_NAME: txt.instance or name.removesuffix(f".{ZEROCONF_TYPE}"),
+        **_loom_txt_hint(txt=txt),
+    }
+
+
+def _is_loopback(*, host: str) -> bool:
+    """Return whether the host is a loopback address."""
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _loom_daemon_key(daemon: dict[str, Any]) -> str:
     """Return the select-option key identifying a discovered daemon."""
     return f"{daemon[CONF_HOST]}:{daemon[CONF_LOOM_PORT]}"
@@ -637,7 +758,6 @@ async def _async_browse_loom_daemons(hass: HomeAssistant) -> list[dict[str, Any]
     the daemon-selection step can route straight into the shared token /
     CCU-selection steps. Live mDNS, hence not unit-tested.
     """
-    from openccu_loom_client import parse_txt_record  # noqa: PLC0415
     from zeroconf import ServiceStateChange  # noqa: PLC0415
     from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo  # noqa: PLC0415
 
@@ -673,17 +793,8 @@ async def _async_browse_loom_daemons(hass: HomeAssistant) -> list[dict[str, Any]
             for key, value in (info.properties or {}).items()
             if isinstance(key, bytes)
         }
-        txt = parse_txt_record(properties=props)
-        daemons.append(
-            {
-                CONF_HOST: host,
-                CONF_LOOM_PORT: info.port,
-                CONF_TLS: str(props.get("tls", "0")).lower() not in ("0", "", "false"),
-                CONF_LOOM_BASE_PATH: txt.path or DEFAULT_LOOM_BASE_PATH,
-                CONF_INSTANCE_NAME: txt.instance or name.removesuffix(f".{ZEROCONF_TYPE}"),
-                **_loom_txt_hint(txt=txt),
-            }
-        )
+        if (daemon := _loom_discovery_data(host=host, port=info.port, name=name, properties=props)) is not None:
+            daemons.append(daemon)
     return daemons
 
 
@@ -693,7 +804,7 @@ def get_reconfigure_schema(data: ConfigType) -> vol.Schema:
         {
             vol.Required(CONF_HOST, default=data.get(CONF_HOST)): TEXT_SELECTOR,
             vol.Required(CONF_USERNAME, default=data.get(CONF_USERNAME)): TEXT_SELECTOR,
-            vol.Required(CONF_PASSWORD, default=data.get(CONF_PASSWORD)): PASSWORD_SELECTOR,
+            _password_field(data=data): PASSWORD_SELECTOR,
         }
     )
 
@@ -703,7 +814,7 @@ def get_reauth_schema(data: ConfigType) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_USERNAME, default=data.get(CONF_USERNAME)): TEXT_SELECTOR,
-            vol.Required(CONF_PASSWORD, default=data.get(CONF_PASSWORD)): PASSWORD_SELECTOR,
+            _password_field(data=data): PASSWORD_SELECTOR,
         }
     )
 
@@ -1134,20 +1245,190 @@ async def _async_detect_backend(
     host: str,
     username: str,
     password: str,
+    verify_tls: bool = False,
 ) -> BackendDetectionResult | None:
     """Detect backend type and available interfaces."""
     config = DetectionConfig(
         host=host,
         username=username,
         password=password,
+        verify_tls=verify_tls,
     )
     return await detect_backend(config=config)
 
 
-class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
+async def _async_probe_tls_port(*, host: str, port: int) -> bool | None:
+    """Return whether the certificate on a port is trusted, or None when the port does not speak TLS."""
+    try:
+        async with asyncio.timeout(CCU_TLS_PROBE_TIMEOUT_SECONDS):
+            _, writer = await asyncio.open_connection(host=host, port=port, ssl=get_tls_context(verify_tls=True))
+    except ssl.SSLCertVerificationError:
+        return False
+    except OSError, ValueError:
+        # Nothing listens, no answer in time, no TLS, or a name that cannot be resolved.
+        return None
+    writer.close()
+    return True
+
+
+async def _async_probe_ccu_tls(*, host: str) -> bool | None:
+    """
+    Find out without a credential whether a CCU offers encrypted connections.
+
+    Returns:
+        None when no RPC port of the CCU speaks TLS, else whether Home
+        Assistant trusts the certificates it presents.
+
+    """
+    rpc_ports = [ports[1] for ports in (DETECTION_PORT_HMIP_RF, DETECTION_PORT_BIDCOS_RF, DETECTION_PORT_BIDCOS_WIRED)]
+    *rpc_results, json_rpc_result = await asyncio.gather(
+        *(_async_probe_tls_port(host=host, port=port) for port in (*rpc_ports, DEFAULT_JSON_RPC_TLS_PORT))
+    )
+    if all(result is None for result in rpc_results):
+        return None
+    return all(result is not False for result in (*rpc_results, json_rpc_result))
+
+
+def _identifying_serial(*, system_information: SystemInformation | None) -> str | None:
+    """Return the serial a connection reached, or None when it identifies no system.
+
+    ``unknown`` and the dummy serial of a CUxD-only answer identify none.
+    """
+    serial = system_information.serial if system_information is not None else None
+    if not serial or serial.lower() == "unknown" or serial.endswith(f"_{DUMMY_SERIAL}"):
+        return None
+    return serial
+
+
+def _other_serial(*, entry: ConfigEntry, system_information: SystemInformation | None) -> str | None:
+    """Return the serial of the system an edited entry reached when it is not the entry's own, else None."""
+    serial = _identifying_serial(system_information=system_information)
+    if serial is None or not entry.unique_id or serial.lower() == entry.unique_id.lower():
+        return None
+    return serial
+
+
+@callback
+def _async_is_serial_taken(*, hass: HomeAssistant, entry: ConfigEntry, serial: str) -> bool:
+    """Return whether another entry is set up for the serial; an ignored discovery is none."""
+    return any(
+        other.unique_id == serial
+        for other in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+        if other.entry_id != entry.entry_id
+    )
+
+
+async def _async_move_ccu_entry(*, hass: HomeAssistant, entry: ConfigEntry, new_serial: str, data: ConfigType) -> None:
+    """Move a CCU entry onto a system with another serial and reload it once."""
+    from . import _async_realign_hub_unique_ids  # noqa: PLC0415
+
+    _LOGGER.warning(
+        "Moving %s to new hardware (%s -> %s); re-anchoring hub entities and reloading",
+        entry.data.get(CONF_INSTANCE_NAME),
+        entry.unique_id,
+        new_serial,
+    )
+    await _async_realign_hub_unique_ids(hass, entry, central_id=new_serial[-10:].lower())
+    changed = hass.config_entries.async_update_entry(entry, unique_id=new_serial, data=data)
+    if not (changed and entry.state is ConfigEntryState.LOADED):
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoomConnectionCheck:
+    """The outcome of asking a daemon for its CCUs with an entry's connection."""
+
+    #: Form error key and the placeholder for it; None when the daemon answered.
+    failure: tuple[str, str] | None = None
+    #: The CCUs of the daemon when none of them is the entry's.
+    other_ccus: str | None = None
+
+
+def _other_ccus(*, ccus: list[dict[str, Any]], serial: str | None) -> str | None:
+    """
+    Name the CCUs of a daemon when none of them is the entry's, else return None.
+
+    A central that moved to other hardware keeps the entry's serial as
+    ``key_serial``. A central without a serial is still connecting, or the
+    token may not read it: that says nothing.
+    """
+    if not serial or not ccus or not all(ccu.get("serial") for ccu in ccus):
+        return None
+    known = {str(ccu.get(key) or "").lower() for ccu in ccus for key in ("serial", "key_serial")}
+    if serial.lower() in known:
+        return None
+    return ", ".join(f"{ccu['name']} ({ccu['serial']})" for ccu in ccus)
+
+
+class _PlainPlaceholdersMixin(ConfigEntryBaseFlow):
+    """Show names and error texts of a CCU, a daemon or an announcement as plain text."""
+
+    @callback
+    def async_abort(self, **kwargs: Any) -> ConfigFlowResult:
+        """Abort the flow."""
+        return super().async_abort(**_with_plain_placeholders(kwargs=kwargs))
+
+    @callback
+    def async_show_form(self, **kwargs: Any) -> ConfigFlowResult:
+        """Return the definition of a form."""
+        return super().async_show_form(**_with_plain_placeholders(kwargs=kwargs))
+
+    @callback
+    def async_show_progress(self, **kwargs: Any) -> ConfigFlowResult:
+        """Return the definition of a progress dialog."""
+        return super().async_show_progress(**_with_plain_placeholders(kwargs=kwargs))
+
+
+def _connection_label(*, data: Mapping[str, Any]) -> str:
+    """Return what an entry's data connects to: the backend and its address."""
+    host = str(data.get(CONF_HOST, ""))
+    if data.get(CONF_BACKEND, BACKEND_CCU) != BACKEND_LOOM:
+        return f"CCU {host}"
+    if port := data.get(CONF_LOOM_PORT):
+        host = f"{host}:{port}"
+    return f"openccu-loom {host}"
+
+
+def _other_ccu_placeholders(*, entry: ConfigEntry, ccus: str) -> dict[str, str]:
+    """Return the placeholders of the step that asks about a daemon without the entry's CCU."""
+    return {CONF_NAME: entry.title, "serial": entry.unique_id or "", "centrals": ccus}
+
+
+def _switched_entry_data(*, entry_data: Mapping[str, Any], data: ConfigType) -> ConfigType:
+    """
+    Return the data of an entry that is switched to the other backend in place.
+
+    The entry keeps no credential but the one the flow collected: a switch back
+    asks for it. The instance name keys the entity naming and stays. The reload
+    re-keys the entities via the unique_id migration in ``__init__``.
+    """
+    switched = dict(entry_data)
+    for credential_key in (*CCU_CREDENTIAL_KEYS, *LOOM_CREDENTIAL_KEYS):
+        switched.pop(credential_key, None)
+    switched.update(data)
+    switched[CONF_INSTANCE_NAME] = entry_data[CONF_INSTANCE_NAME]
+    entry_config = entry_data.get(CONF_ADVANCED_CONFIG, {})
+    flow_config = data.get(CONF_ADVANCED_CONFIG, {})
+    # To the daemon an explicit choice on the entry wins over the form's
+    # default; to the CCU the advanced step of the flow wins.
+    switched[CONF_ADVANCED_CONFIG] = (
+        {**flow_config, **entry_config} if data[CONF_BACKEND] == BACKEND_LOOM else {**entry_config, **flow_config}
+    )
+    return switched
+
+
+def _with_plain_placeholders(*, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Return the arguments of a flow result with plain description placeholders."""
+    if (placeholders := kwargs.get("description_placeholders")) is None:
+        return kwargs
+    return {**kwargs, "description_placeholders": plain_placeholders(placeholders=placeholders)}
+
+
+class DomainConfigFlow(_PlainPlaceholdersMixin, ConfigFlow, domain=DOMAIN):
     """Handle the instance flow for Homematic(IP) Local for OpenCCU."""
 
-    VERSION = 18
+    VERSION = ENTRY_VERSION
+    MINOR_VERSION = ENTRY_MINOR_VERSION
 
     def __init__(self) -> None:
         """Init the ConfigFlow."""
@@ -1163,6 +1444,17 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         self._loom_ccus: list[dict[str, Any]] = []
         # The serial a direct-CCU reconfiguration reached when it is not the entry's.
         self._move_serial: str | None = None
+        # A configured entry of the other backend and what the flow collected
+        # for it; set while the user is asked to confirm the switch.
+        self._backend_switch: dict[str, Any] | None = None
+        # The changed data of a loom entry whose daemon does not serve the
+        # entry's CCU, and the reason to end with; set while the user is asked.
+        self._loom_other_ccu: dict[str, Any] | None = None
+        # The rejected certificate of a discovered daemon leads to the manual form.
+        self._loom_form_error: str | None = None
+        # The CCU host the user agreed to talk to without encryption.
+        self._unencrypted_host: str | None = None
+        self._needs_unencrypted_consent: bool = False
         self._loom_discovered_daemons: list[dict[str, Any]] = []
         self._loom_skip_browse: bool = False
         # openccu-lite box token as entry data; empty for a direct daemon.
@@ -1211,7 +1503,40 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                 description_placeholders=_get_step_placeholders(STEP_ADVANCED, TOTAL_STEPS_ADVANCED),
             )
         _update_advanced_input(data=self.data, advanced_input=advanced_input)
+        if (rival := async_get_mqtt_prefix_rival(hass=self.hass, entry_id=None, data=self.data)) is not None:
+            return self.async_show_form(
+                step_id="advanced",
+                data_schema=get_advanced_schema(data=self.data, all_un_ignore_parameters=[]),
+                errors={CONF_MQTT_PREFIX: "mqtt_prefix_in_use"},
+                description_placeholders={
+                    **_get_step_placeholders(STEP_ADVANCED, TOTAL_STEPS_ADVANCED),
+                    "other": rival.title,
+                },
+            )
         return await self._validate_and_finish_config_flow()
+
+    async def async_step_backend_switch(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
+        """Confirm switching a configured entry to the other backend."""
+        switch = self._backend_switch
+        entry = self.hass.config_entries.async_get_entry(switch["entry_id"]) if switch else None
+        if switch is None or entry is None:
+            return self.async_abort(reason="reconfigure_failed")
+        if user_input is None:
+            self._set_confirm_only()
+            return self.async_show_form(
+                step_id="backend_switch",
+                description_placeholders={
+                    CONF_NAME: entry.title,
+                    "serial": entry.unique_id or "",
+                    "old": _connection_label(data=entry.data),
+                    "new": _connection_label(data=switch["data"]),
+                },
+            )
+        return self._async_update_reload_and_abort_entry(
+            entry=entry,
+            data=_switched_entry_data(entry_data=entry.data, data=switch["data"]),
+            reason="backend_switched",
+        )
 
     async def async_step_central(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
         """Handle the initial step."""
@@ -1222,12 +1547,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.debug("User skipped backend detection")
                 # Skip directly to interface step without detection
                 return await self.async_step_interface()
-            # Start detection task and show progress
-            if not self._detection_task:
-                self._detection_start_time = time.monotonic()
-                self._detection_task = self.hass.async_create_task(
-                    self._async_run_detection(), "homematicip_local_detect_backend"
-                )
+            self._async_start_detection()
             return await self.async_step_detect()
 
         return self.async_show_form(
@@ -1260,6 +1580,21 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders=description_placeholders,
         )
 
+    async def async_step_central_unencrypted(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
+        """Confirm signing in to a CCU that offers no encrypted connection."""
+        host = self.data[CONF_HOST]
+        # A detection that ends at once hands on the input of the central step,
+        # which is no answer to this question.
+        if user_input is None or CONF_HOST in user_input:
+            return self.async_show_form(
+                step_id="central_unencrypted",
+                data_schema=vol.Schema({}),
+                description_placeholders={CONF_HOST: host},
+            )
+        self._unencrypted_host = host
+        self._async_start_detection()
+        return await self.async_step_detect()
+
     async def async_step_configure_advanced(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
         """Go to advanced configuration."""
         return await self.async_step_advanced()
@@ -1286,6 +1621,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                     self._detection_task = None
                     self._detection_start_time = None
                     self._detection_result = None
+                    self._needs_unencrypted_consent = False
                     # Continue to interface step for manual configuration
                     return self.async_show_progress_done(next_step_id="interface")
 
@@ -1296,19 +1632,20 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                 progress_task=self._detection_task,
             )
 
-        # Task is done - check for errors during detection
+        # Task is done; a changed address on the first form starts a new one
+        self._detection_task = None
+        self._detection_start_time = None
+        if self._needs_unencrypted_consent:
+            return self.async_show_progress_done(next_step_id="central_unencrypted")
         if self._detection_error:
             _LOGGER.debug(
                 "Backend detection failed with error '%s' - proceeding to manual configuration",
                 self._detection_error,
             )
-            self._detection_task = None
-            self._detection_start_time = None
             # Continue to interface step instead of showing error
             return self.async_show_progress_done(next_step_id="interface")
 
         # Detection complete successfully, proceed to interface step
-        self._detection_start_time = None
         return self.async_show_progress_done(next_step_id="interface")
 
     async def async_step_finish_or_configure(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
@@ -1446,6 +1783,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         # user opted out of discovery in the pick step.
         if (
             user_input is None
+            and self._loom_form_error is None
             and not self._loom_skip_browse
             and (daemons := await _async_browse_loom_daemons(self.hass))
         ):
@@ -1457,6 +1795,9 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             "error_detail": "",
             "retry_hint": "",
         }
+        if self._loom_form_error is not None:
+            errors["base"], self._loom_form_error = self._loom_form_error, None
+            description_placeholders["invalid_items"] = self.data[CONF_HOST]
         if user_input is not None:
             self.data = {
                 CONF_BACKEND: BACKEND_LOOM,
@@ -1470,10 +1811,15 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             }
             if (port := user_input.get(CONF_LOOM_PORT)) is not None:
                 self.data[CONF_LOOM_PORT] = int(port)
-            if (offer := await self._async_manual_loom_offer()) is not None:
-                self._loom_offer = offer
-                return await self.async_step_loom_credentials()
-            errors["base"] = "cannot_connect"
+            try:
+                offer = await self._async_manual_loom_offer()
+            except LoomCertificateError:
+                errors["base"] = "loom_certificate"
+            else:
+                if offer is not None:
+                    self._loom_offer = offer
+                    return await self.async_step_loom_credentials()
+                errors["base"] = "cannot_connect"
             description_placeholders["invalid_items"] = self.data[CONF_HOST]
         return self.async_show_form(
             step_id="loom",
@@ -1496,26 +1842,31 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         description_placeholders: dict[str, str] = {
             CONF_HOST: self.data.get(CONF_HOST, ""),
+            "address": _loom_address(data=self.data, offer=offer),
             "invalid_items": "",
             "error_detail": "",
             "retry_hint": "",
         }
-        form_data: ConfigType = self.data
+        form_data: ConfigType = {**self.data, **(user_input or {})}
         if self._pair_error_key is not None:
             errors["base"], self._pair_error_key = self._pair_error_key, None
         if not offer.can_authenticate:
             errors["base"] = "loom_no_supported_login"
             user_input = None
         box = _loom_box_data(user_input=user_input, offer=offer) if user_input is not None else {}
-        box_error = _loom_box_form_error(user_input=user_input, offer=offer) if user_input is not None else None
-        if user_input is not None and box_error is not None:
-            # Re-show the form with what was typed.
-            errors["base"] = box_error
-            form_data = {**self.data, **user_input}
+        form_error = (
+            _loom_form_error(user_input=user_input, offer=offer, tls=self.data[CONF_TLS])
+            if user_input is not None
+            else None
+        )
+        if form_error is not None:
+            errors["base"] = form_error
         elif user_input is not None:
             # Only this submission's credential counts; an earlier attempt's stays out.
             for key in (CONF_LOOM_TOKEN, CONF_LOOM_BOX, CONF_LOOM_BOX_TOKEN):
                 self.data.pop(key, None)
+            # Kept so a failed pairing re-renders the form with the confirmation.
+            self.data[CONF_LOOM_ALLOW_UNENCRYPTED] = bool(user_input.get(CONF_LOOM_ALLOW_UNENCRYPTED))
             if (pairing := await self._async_loom_credentials(user_input=user_input, box=box, offer=offer)) is not None:
                 return pairing
             try:
@@ -1559,6 +1910,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                     self._loom_box = box
                     self._loom_enable_sub_devices = self.data[CONF_ADVANCED_CONFIG][CONF_ENABLE_SUB_DEVICES]
                     self._loom_instance_name = self.data[CONF_INSTANCE_NAME]
+                    announced = self._loom_discovery
                     self._loom_discovery = {
                         CONF_HOST: self.data[CONF_HOST],
                         CONF_TLS: self.data[CONF_TLS],
@@ -1567,6 +1919,11 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                     }
                     if (port := self.data.get(CONF_LOOM_PORT)) is not None:
                         self._loom_discovery[CONF_LOOM_PORT] = port
+                    # The form was opened for an announced daemon and still names it.
+                    if (instance_id := announced.get(CONF_LOOM_INSTANCE_ID)) and all(
+                        announced.get(key) == self._loom_discovery.get(key) for key in (CONF_HOST, CONF_LOOM_PORT)
+                    ):
+                        self._loom_discovery[CONF_LOOM_INSTANCE_ID] = instance_id
                     self._loom_ccus = ccus
                     return await self.async_step_loom_select_ccu()
         return self.async_show_form(
@@ -1574,6 +1931,20 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=get_loom_credentials_schema(data=form_data, offer=offer),
             errors=errors,
             description_placeholders=description_placeholders,
+        )
+
+    async def async_step_loom_discovery_confirm(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
+        """Wait for the user before an announced daemon is contacted."""
+        if user_input is not None:
+            return await self.async_step_loom_token()
+        self._set_confirm_only()
+        disc = self._loom_discovery
+        return self.async_show_form(
+            step_id="loom_discovery_confirm",
+            description_placeholders={
+                CONF_NAME: disc[CONF_INSTANCE_NAME],
+                "address": f"{disc[CONF_HOST]}:{disc[CONF_LOOM_PORT]}",
+            },
         )
 
     async def async_step_loom_move(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
@@ -1598,6 +1969,21 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             data[CONF_LOOM_INSTANCE_ID] = move[CONF_LOOM_INSTANCE_ID]
         self._async_update_entry_and_reload(entry=entry, data=data)
         return self.async_abort(reason="loom_moved")
+
+    async def async_step_loom_other_ccu(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
+        """Confirm connecting a loom entry to a daemon that does not serve the entry's CCU."""
+        entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
+        if entry is None or self._loom_other_ccu is None:
+            return self.async_abort(reason="reconfigure_failed")
+        if user_input is None:
+            return self.async_show_form(
+                step_id="loom_other_ccu",
+                data_schema=vol.Schema({}),
+                description_placeholders=_other_ccu_placeholders(entry=entry, ccus=self._loom_other_ccu["ccus"]),
+            )
+        return self._async_update_reload_and_abort_entry(
+            entry=entry, data=self._loom_other_ccu["data"], reason=self._loom_other_ccu["reason"]
+        )
 
     async def async_step_loom_pair(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
         """Pair with the daemon or the openccu-lite box: show the code, wait for approval.
@@ -1673,7 +2059,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             key = "pairing_expired" if result is not None and result.state == "expired" else "pairing_rejected"
             return await self._pair_return_to_origin(error_key=key)
         if self._pair_origin == "reauth":
-            return self._async_finish_box_reauth(box_token=result.token)
+            return await self._async_finish_box_reauth(box_token=result.token)
         pending = dict(self._pair_pending_input or {})
         if self._pair_kind == "box":
             pending[CONF_LOOM_BOX_TOKEN] = result.token
@@ -1748,25 +2134,33 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         """Collect the credential a discovered daemon offers, then list its CCUs."""
         errors: dict[str, str] = {}
         disc = self._loom_discovery
+        if self._loom_offer is None:
+            try:
+                self._loom_offer = await self._async_discovered_loom_offer()
+            except LoomCertificateError:
+                return await self._async_open_manual_loom_form(error_key="loom_certificate")
+        offer = self._loom_offer
         description_placeholders: dict[str, str] = {
             CONF_NAME: disc.get(CONF_INSTANCE_NAME, ""),
             CONF_HOST: disc.get(CONF_HOST, ""),
+            "address": _loom_address(data=disc, offer=offer),
             "invalid_items": "",
         }
-        if self._loom_offer is None:
-            self._loom_offer = await self._async_discovered_loom_offer()
-        offer = self._loom_offer
         if self._pair_error_key is not None:
             errors["base"], self._pair_error_key = self._pair_error_key, None
         if not offer.can_authenticate:
             errors["base"] = "loom_no_supported_login"
             user_input = None
         box = _loom_box_data(user_input=user_input, offer=offer) if user_input is not None else {}
-        box_error = _loom_box_form_error(user_input=user_input, offer=offer) if user_input is not None else None
-        if user_input is not None and box_error is not None:
-            errors["base"] = box_error
+        form_error = (
+            _loom_form_error(user_input=user_input, offer=offer, tls=disc[CONF_TLS]) if user_input is not None else None
+        )
+        if form_error is not None:
+            errors["base"] = form_error
         elif user_input is not None:
             token = user_input.get(CONF_LOOM_TOKEN) or ""
+            # Kept so a failed pairing re-renders the form with the confirmation.
+            disc[CONF_LOOM_ALLOW_UNENCRYPTED] = bool(user_input.get(CONF_LOOM_ALLOW_UNENCRYPTED))
             self._loom_enable_sub_devices = user_input.get(CONF_ENABLE_SUB_DEVICES, DEFAULT_LOOM_ENABLE_SUB_DEVICES)
             if _loom_box_selected(user_input=user_input, offer=offer) and not box:
                 # Kept so a failed pairing re-renders the form with the switch on.
@@ -1804,7 +2198,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                     return await self.async_step_loom_select_ccu()
         return self.async_show_form(
             step_id="loom_token",
-            data_schema=get_loom_token_schema(data=disc, offer=offer),
+            data_schema=get_loom_token_schema(data={**disc, **(user_input or {})}, offer=offer),
             errors=errors,
             description_placeholders=description_placeholders,
         )
@@ -1902,7 +2296,8 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             # Update credentials in stored data
             self.data[CONF_USERNAME] = user_input[CONF_USERNAME]
-            self.data[CONF_PASSWORD] = user_input[CONF_PASSWORD]
+            if password := user_input.get(CONF_PASSWORD):
+                self.data[CONF_PASSWORD] = password
 
             # Validate new credentials
             try:
@@ -1974,11 +2369,12 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             if token := user_input.get(CONF_LOOM_TOKEN):
                 data = {**self.data, CONF_LOOM_TOKEN: token}
-                if (
-                    failure := await _async_loom_connection_failure(hass=self.hass, entry_id=entry.entry_id, data=data)
-                ) is None:
-                    return self._async_update_reload_and_abort_entry(entry=entry, data=data, reason="reauth_successful")
-                errors["base"], description_placeholders["invalid_items"] = failure
+                check = await _async_check_loom_connection(hass=self.hass, entry=entry, data=data)
+                if check.failure is None:
+                    return await self._async_finish_loom_entry(
+                        entry=entry, data=data, check=check, reason="reauth_successful"
+                    )
+                errors["base"], description_placeholders["invalid_items"] = check.failure
             elif user_input.get(CONF_LOOM_PAIR) and offer.daemon_pairing:
                 return await self._async_start_pairing(kind="daemon", origin="reauth_loom", user_input=user_input)
             else:
@@ -2049,7 +2445,8 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             self.data = dict(entry.data)
             self.data[CONF_HOST] = user_input[CONF_HOST]
             self.data[CONF_USERNAME] = user_input[CONF_USERNAME]
-            self.data[CONF_PASSWORD] = user_input[CONF_PASSWORD]
+            if password := user_input.get(CONF_PASSWORD):
+                self.data[CONF_PASSWORD] = password
             return await self.async_step_reconfigure_interface()
 
         # Use existing data if available (for returning with errors), otherwise entry data
@@ -2117,14 +2514,12 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         form_data: ConfigType = dict(entry.data)
         if user_input is not None:
             form_data = _merge_loom_connection_input(data=dict(entry.data), user_input=user_input)
-            if (
-                failure := await _async_loom_connection_failure(hass=self.hass, entry_id=entry.entry_id, data=form_data)
-            ) is not None:
-                errors["base"], description_placeholders["invalid_items"] = failure
-            else:
-                return self._async_update_reload_and_abort_entry(
-                    entry=entry, data=form_data, reason="reconfigure_successful"
+            check = await _async_check_loom_connection(hass=self.hass, entry=entry, data=form_data)
+            if check.failure is None:
+                return await self._async_finish_loom_entry(
+                    entry=entry, data=form_data, check=check, reason="reconfigure_successful"
                 )
+            errors["base"], description_placeholders["invalid_items"] = check.failure
         return self.async_show_form(
             step_id="reconfigure_loom",
             data_schema=get_loom_options_schema(data=form_data),
@@ -2146,18 +2541,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="reconfigure_failed")
         new_serial = self._move_serial
         if user_input is not None:
-            from . import _async_realign_hub_unique_ids  # noqa: PLC0415
-
-            _LOGGER.warning(
-                "Moving %s to new hardware (%s -> %s); re-anchoring hub entities and reloading",
-                entry.data.get(CONF_INSTANCE_NAME),
-                entry.unique_id,
-                new_serial,
-            )
-            await _async_realign_hub_unique_ids(self.hass, entry, central_id=new_serial[-10:].lower())
-            changed = self.hass.config_entries.async_update_entry(entry, unique_id=new_serial, data=self.data)
-            if not (changed and entry.state is ConfigEntryState.LOADED):
-                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            await _async_move_ccu_entry(hass=self.hass, entry=entry, new_serial=new_serial, data=self.data)
             return self.async_abort(reason="reconfigure_moved")
         return self.async_show_form(
             step_id="reconfigure_move",
@@ -2234,7 +2618,10 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         serial = _get_serial(model_description=discovery_info.upnp.get("modelDescription"))
 
         host = cast(str, urlparse(discovery_info.ssdp_location).hostname)
-        await self.async_set_unique_id(serial)
+        if self._async_too_many_discoveries(source=SOURCE_SSDP):
+            return self.async_abort(reason="too_many_discoveries")
+        # Without a serial the address stands in, so that one system gets one card.
+        await self.async_set_unique_id(serial or f"ccu-{host}")
 
         self._abort_if_unique_id_configured(
             updates={},
@@ -2242,6 +2629,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"serial": serial or "unknown"},
         )
 
+        instance_name = get_free_instance_name(hass=self.hass, instance_name=instance_name)
         self.data = {CONF_INSTANCE_NAME: instance_name, CONF_HOST: host}
         self.context["title_placeholders"] = {
             CONF_NAME: instance_name,
@@ -2281,15 +2669,13 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="invalid_discovery_info")
         from openccu_loom_client import parse_txt_record  # noqa: PLC0415
 
-        props = discovery_info.properties
-        txt = parse_txt_record(properties=props)
-        instance = txt.instance or discovery_info.name.removesuffix(f".{ZEROCONF_TYPE}")
-        base_path = txt.path or DEFAULT_LOOM_BASE_PATH
-        # ``tls=1`` means the daemon terminates TLS on the announced port and
-        # is binding. ``tls=0`` says nothing about the hop Home Assistant will
-        # use — on an openccu-lite box that is the box's web server, which may
-        # serve HTTPS — so the login-offer probe tries HTTPS first.
-        tls = str(props.get("tls", "0")).lower() not in ("0", "", "false")
+        discovery = _loom_discovery_data(
+            host=host, port=port, name=discovery_info.name, properties=discovery_info.properties
+        )
+        if discovery is None:
+            return self.async_abort(reason="invalid_discovery_info")
+        txt = parse_txt_record(properties=discovery_info.properties)
+        instance = discovery[CONF_INSTANCE_NAME]
         loom_entries = [
             entry
             for entry in self._async_current_entries(include_ignore=False)
@@ -2345,14 +2731,9 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             error="already_configured",
             description_placeholders={"serial": ", ".join(txt.ccus) or "unknown"},
         )
-        self._loom_discovery = {
-            CONF_HOST: host,
-            CONF_LOOM_PORT: port,
-            CONF_TLS: tls,
-            CONF_LOOM_BASE_PATH: base_path,
-            CONF_INSTANCE_NAME: instance,
-            **_loom_txt_hint(txt=txt),
-        }
+        if self._async_too_many_discoveries(source=SOURCE_ZEROCONF):
+            return self.async_abort(reason="too_many_discoveries")
+        self._loom_discovery = discovery
         if announced_id:
             self._loom_discovery[CONF_LOOM_INSTANCE_ID] = announced_id
         self._loom_offer = None
@@ -2361,7 +2742,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             CONF_HOST: host,
             CONF_BACKEND: _get_backend_title(backend=BACKEND_LOOM),
         }
-        return await self.async_step_loom_token()
+        return await self.async_step_loom_discovery_confirm()
 
     def _apply_detected_interfaces(self) -> None:
         """Apply detected interfaces to config data."""
@@ -2417,9 +2798,9 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         """Create the config entry for the chosen CCU on a discovered daemon.
 
         A serial already configured on the direct-CCU backend is switched
-        to the loom backend in place: the existing entry keeps its
-        entry_id, instance name and advanced config (incl.
-        sub_devices_enabled), so entities and history survive the switch.
+        to the loom backend in place after the user confirmed it: the
+        existing entry keeps its entry_id, instance name and advanced config
+        (incl. sub_devices_enabled), so entities and history survive the switch.
         """
         disc = self._loom_discovery
         # A central that moved to hardware with another serial keeps the serial
@@ -2464,27 +2845,12 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                     reason="already_configured",
                     description_placeholders={"serial": serial or "unknown"},
                 )
-            # In-place backend switch CCU -> loom. The reload re-keys the
-            # entities via the unique_id migration in __init__.
-            switched = dict(existing_entry.data)
-            # The entry keeps no credential but the one this flow collected:
-            # the CCU account is not carried along (a switch back asks for
-            # it), and a daemon or box token of an earlier loom life would
-            # sit beside this flow's choice.
-            for credential_key in (*CCU_CREDENTIAL_KEYS, *LOOM_CREDENTIAL_KEYS):
-                switched.pop(credential_key, None)
-            switched.update(data)
-            # The instance name keys entity naming - keep it stable.
-            switched[CONF_INSTANCE_NAME] = existing_entry.data[CONF_INSTANCE_NAME]
-            # Migrate the advanced config; an explicit sub_devices_enabled
-            # choice on the entry wins over the form value.
-            switched[CONF_ADVANCED_CONFIG] = {
-                CONF_ENABLE_SUB_DEVICES: self._loom_enable_sub_devices,
-                **existing_entry.data.get(CONF_ADVANCED_CONFIG, {}),
-            }
-            return self._async_update_reload_and_abort_entry(
-                entry=existing_entry, data=switched, reason="backend_switched"
-            )
+            # The entry of the other backend is switched in place, once the user agrees.
+            self._backend_switch = {"entry_id": existing_entry.entry_id, "data": data}
+            return await self.async_step_backend_switch()
+        # Two entries with one name would share the central's device and files.
+        instance_name = get_free_instance_name(hass=self.hass, instance_name=instance_name)
+        data[CONF_INSTANCE_NAME] = instance_name
         return self.async_create_entry(title=instance_name, data=data)
 
     async def _async_discovered_loom_offer(self) -> LoomLoginOffer:
@@ -2496,7 +2862,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         redirect on another host's port 80 reads as a box gate. Both are asked
         over HTTPS first, and the scheme that answered becomes the flow's TLS
         setting. When nothing answers, the mDNS record's self-description
-        stands in.
+        stands in. A rejected certificate raises :class:`LoomCertificateError`.
         """
         from openccu_loom_client.exceptions import BaseLoomException  # noqa: PLC0415
 
@@ -2542,9 +2908,12 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             box_gate=False,
         )
 
-    @callback
-    def _async_finish_box_reauth(self, *, box_token: str) -> ConfigFlowResult:
-        """Store the newly paired box token, drop any box web account, and reload."""
+    async def _async_finish_box_reauth(self, *, box_token: str) -> ConfigFlowResult:
+        """Store the newly paired box token, drop any box web account, and reload.
+
+        A daemon that does not answer right now keeps the paired token: setup
+        retries with it.
+        """
         entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         if entry is None:
             return self.async_abort(reason="reauth_failed")
@@ -2552,7 +2921,8 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         data[CONF_LOOM_BOX_TOKEN] = box_token
         # The box token is the only credential behind the box.
         data.pop(CONF_LOOM_TOKEN, None)
-        return self._async_update_reload_and_abort_entry(entry=entry, data=data, reason="reauth_successful")
+        check = await _async_check_loom_connection(hass=self.hass, entry=entry, data=data)
+        return await self._async_finish_loom_entry(entry=entry, data=data, check=check, reason="reauth_successful")
 
     async def _async_finish_ccu_reconfigure(
         self, *, entry: ConfigEntry, system_information: SystemInformation | None
@@ -2561,29 +2931,25 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
 
         A serial that differs from the entry's is a move to new hardware and
         needs the user's confirmation (:meth:`async_step_reconfigure_move`);
-        a serial another entry already carries is refused. A serial that does
-        not identify a system — none, ``unknown``, or the dummy serial of a
-        CUxD-only answer — is no move.
+        a serial another entry already carries is refused.
         """
-        new_serial = system_information.serial if system_information is not None else None
-        if (
-            not new_serial
-            or not entry.unique_id
-            or new_serial.lower() == "unknown"
-            or new_serial.endswith(f"_{DUMMY_SERIAL}")
-            or new_serial.lower() == entry.unique_id.lower()
-        ):
+        if (new_serial := _other_serial(entry=entry, system_information=system_information)) is None:
             return self._async_update_reload_and_abort_entry(
                 entry=entry, data=self.data, reason="reconfigure_successful"
             )
-        if any(
-            other.unique_id == new_serial
-            for other in self._async_current_entries(include_ignore=False)
-            if other.entry_id != entry.entry_id
-        ):
+        if _async_is_serial_taken(hass=self.hass, entry=entry, serial=new_serial):
             return self.async_abort(reason="already_configured", description_placeholders={"serial": new_serial})
         self._move_serial = new_serial
         return await self.async_step_reconfigure_move()
+
+    async def _async_finish_loom_entry(
+        self, *, entry: ConfigEntry, data: ConfigType, check: LoomConnectionCheck, reason: str
+    ) -> ConfigFlowResult:
+        """Save the changed connection of a loom entry, or ask first when the daemon does not serve its CCU."""
+        if check.other_ccus is not None:
+            self._loom_other_ccu = {"data": data, "ccus": check.other_ccus, "reason": reason}
+            return await self.async_step_loom_other_ccu()
+        return self._async_update_reload_and_abort_entry(entry=entry, data=data, reason=reason)
 
     async def _async_loom_credentials(
         self, *, user_input: ConfigType, box: dict[str, str], offer: LoomLoginOffer
@@ -2617,7 +2983,8 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         daemon's own answer wins whenever it gives one; the box path counts
         only when the daemon's port did not answer. Both are asked over HTTPS
         first; with the TLS switch on, only over HTTPS. The scheme that
-        answered becomes the flow's TLS setting.
+        answered becomes the flow's TLS setting. A rejected certificate
+        raises :class:`LoomCertificateError`.
         """
         from openccu_loom_client.exceptions import BaseLoomException  # noqa: PLC0415
 
@@ -2686,6 +3053,20 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         }
         return await self.async_step_loom_move()
 
+    async def _async_open_manual_loom_form(self, *, error_key: str) -> ConfigFlowResult:
+        """Continue a discovered daemon on the manual form, where the certificate check can be changed."""
+        disc = self._loom_discovery
+        self.data = {
+            CONF_BACKEND: BACKEND_LOOM,
+            CONF_INSTANCE_NAME: disc[CONF_INSTANCE_NAME],
+            CONF_HOST: disc[CONF_HOST],
+            CONF_LOOM_PORT: disc[CONF_LOOM_PORT],
+            CONF_TLS: True,
+            CONF_VERIFY_TLS: True,
+        }
+        self._loom_form_error = error_key
+        return await self.async_step_loom()
+
     async def _async_reauth_loom_offer(self) -> LoomLoginOffer:
         """Return the login offer for the daemon of the entry being reauthenticated.
 
@@ -2695,12 +3076,13 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         """
         from openccu_loom_client.exceptions import BaseLoomException  # noqa: PLC0415
 
+        tls, verify_tls = get_tls_settings(data=self.data)
         try:
             return await _async_probe_loom_offer(
                 host=self.data[CONF_HOST],
                 port=self.data.get(CONF_LOOM_PORT),
-                tls=self.data.get(CONF_TLS, True),
-                verify_tls=self.data.get(CONF_VERIFY_TLS, True),
+                tls=tls,
+                verify_tls=verify_tls,
                 base_path=DEFAULT_LOOM_BASE_PATH,
             )
         except BaseLoomException as exc:
@@ -2708,12 +3090,27 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         return LoomLoginOffer(mode=LoomLoginMode.LEGACY, daemon_token=True, daemon_pairing=True)
 
     async def _async_run_detection(self) -> None:
-        """Run backend detection as background task."""
+        """
+        Run backend detection as background task.
+
+        The user name and the password are only sent once the CCU is known to
+        offer encrypted connections, or the user agreed to go on without.
+        """
+        host = self.data[CONF_HOST]
         try:
+            validate_host(host=host)
+            certificate_trusted = await _async_probe_ccu_tls(host=host)
+            if certificate_trusted is None and self._unencrypted_host != host:
+                self._needs_unencrypted_consent = True
+                return
+            # What the form proposes when the detection finds no CCU.
+            self.data[CONF_TLS] = certificate_trusted is not None
+            self.data[CONF_VERIFY_TLS] = certificate_trusted is True
             self._detection_result = await _async_detect_backend(
-                host=self.data[CONF_HOST],
+                host=host,
                 username=self.data[CONF_USERNAME],
                 password=self.data[CONF_PASSWORD],
+                verify_tls=certificate_trusted is True,
             )
         except AuthFailure:
             _LOGGER.warning("Backend detection failed: invalid authentication")
@@ -2748,7 +3145,12 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._detection_result.https_redirect_enabled,
                 use_tls,
             )
-            # Update TLS setting based on detection
+            if not use_tls and self._unencrypted_host != host:
+                # The encrypted ports answered, but not as a CCU.
+                self._detection_result = None
+                self._needs_unencrypted_consent = True
+                return
+            # Update TLS settings based on detection
             self.data[CONF_TLS] = use_tls
             # Pre-populate interfaces based on detection
             self._apply_detected_interfaces()
@@ -2757,6 +3159,20 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
             _LOGGER.warning("Backend detection failed: no backend found at host %s", self.data[CONF_HOST])
             self._detection_error = "detection_failed"
             self._detection_error_detail = self.data[CONF_HOST]
+
+    @callback
+    def _async_start_detection(self) -> None:
+        """Start the backend detection, unless it is running."""
+        if self._detection_task:
+            return
+        self._detection_result = None
+        self._detection_error = None
+        self._detection_error_detail = None
+        self._needs_unencrypted_consent = False
+        self._detection_start_time = time.monotonic()
+        self._detection_task = self.hass.async_create_task(
+            self._async_run_detection(), "homematicip_local_detect_backend"
+        )
 
     async def _async_start_pairing(self, *, kind: str, origin: str, user_input: ConfigType) -> ConfigFlowResult:
         """Record what to pair with and where to return, then enter the pair step."""
@@ -2803,6 +3219,14 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                 },
             )
         return self.async_show_progress_done(next_step_id="loom_pair_done")
+
+    @callback
+    def _async_too_many_discoveries(self, *, source: str) -> bool:
+        """Return whether as many discovered systems of the source wait for the user as are shown at most."""
+        return (
+            len(self._async_in_progress(include_uninitialized=True, match_context={"source": source}))
+            >= MAX_DISCOVERY_FLOWS
+        )
 
     @callback
     def _async_update_entry_and_reload(self, *, entry: ConfigEntry, data: ConfigType) -> None:
@@ -2868,13 +3292,13 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         """Validate and finish the config flow.
 
         A serial already configured on the loom backend is switched to the
-        direct-CCU backend in place: the existing entry keeps its entry_id,
-        instance name and advanced config (incl. sub_devices_enabled), so
-        entities and history survive the switch.
+        direct-CCU backend in place after the user confirmed it: the existing
+        entry keeps its entry_id, instance name and advanced config (incl.
+        sub_devices_enabled), so entities and history survive the switch.
         """
 
         errors = {}
-        description_placeholders = {}
+        description_placeholders = _get_step_placeholders(STEP_CENTRAL, TOTAL_STEPS_BASIC)
 
         try:
             system_information = await _async_validate_config_and_get_system_information(
@@ -2890,28 +3314,16 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
                             reason="already_configured",
                             description_placeholders={"serial": serial or "unknown"},
                         )
-                    # In-place backend switch loom -> CCU. The daemon and
-                    # box tokens are not carried along (a switch back asks
-                    # for them); the reload re-keys the entities via the
-                    # unique_id migration in __init__.
-                    switched = dict(existing_entry.data)
-                    for credential_key in LOOM_CREDENTIAL_KEYS:
-                        switched.pop(credential_key, None)
-                    switched.update(self.data)
-                    # The instance name keys entity naming - keep it stable.
-                    switched[CONF_INSTANCE_NAME] = existing_entry.data[CONF_INSTANCE_NAME]
-                    # Migrate the advanced config; settings collected in this
-                    # flow's advanced step win over the entry's values.
-                    switched[CONF_ADVANCED_CONFIG] = {
-                        **existing_entry.data.get(CONF_ADVANCED_CONFIG, {}),
-                        **self.data.get(CONF_ADVANCED_CONFIG, {}),
-                    }
-                    return self._async_update_reload_and_abort_entry(
-                        entry=existing_entry, data=switched, reason="backend_switched"
-                    )
+                    # The entry of the other backend is switched in place, once the user agrees.
+                    self._backend_switch = {"entry_id": existing_entry.entry_id, "data": dict(self.data)}
+                    return await self.async_step_backend_switch()
+            if is_instance_name_used(hass=self.hass, instance_name=self.data[CONF_INSTANCE_NAME]):
+                raise InstanceNameInUse
         except AuthFailure:
             errors["base"] = "invalid_auth"
             description_placeholders["invalid_items"] = self.data[CONF_HOST]
+        except InstanceNameInUse:
+            errors[CONF_INSTANCE_NAME] = "instance_name_in_use"
         except InvalidConfig as ic:
             errors["base"] = "invalid_config"
             description_placeholders["invalid_items"] = ic.args[0]
@@ -2929,7 +3341,7 @@ class DomainConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
+class HomematicIPLocalOptionsFlowHandler(_PlainPlaceholdersMixin, OptionsFlow):
     """Handle Homematic(IP) Local for OpenCCU options."""
 
     def __init__(self, entry: ConfigEntry) -> None:
@@ -2938,6 +3350,10 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
         self._control_unit: ControlUnit = entry.runtime_data
         self.data: ConfigType = deepcopy(dict(self.entry.data))
         self._validation_error: str | None = None
+        # The CCUs of a daemon that does not serve the entry's, and the serial of
+        # another system the connection reached; set while the user is asked.
+        self._other_ccus: str = ""
+        self._move_serial: str | None = None
 
     @property
     def _is_loom(self) -> bool:
@@ -2962,16 +3378,17 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
         if advanced_input is not None:
             _update_advanced_settings_input(data=self.data, advanced_input=advanced_input)
             try:
+                if (
+                    rival := async_get_mqtt_prefix_rival(hass=self.hass, entry_id=self.entry.entry_id, data=self.data)
+                ) is not None:
+                    raise MqttPrefixInUse(rival.title)
                 system_information = await _async_validate_config_and_get_system_information(
                     hass=self.hass, data=self.data, entry_id=self.entry.entry_id
                 )
-                if system_information is not None:
-                    self.hass.config_entries.async_update_entry(
-                        entry=self.entry,
-                        unique_id=system_information.serial,
-                        data=self.data,
-                    )
-                return self.async_create_entry(title="", data=dict(self.entry.options))
+                return await self._async_finish_ccu_options(system_information=system_information)
+            except MqttPrefixInUse as err:
+                errors[CONF_MQTT_PREFIX] = "mqtt_prefix_in_use"
+                description_placeholders["other"] = str(err)
             except AuthFailure:
                 errors["base"] = "invalid_auth"
                 description_placeholders["invalid_items"] = self.data[CONF_HOST]
@@ -3005,13 +3422,7 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
                 system_information = await _async_validate_config_and_get_system_information(
                     hass=self.hass, data=self.data, entry_id=self.entry.entry_id
                 )
-                if system_information is not None:
-                    self.hass.config_entries.async_update_entry(
-                        entry=self.entry,
-                        unique_id=system_information.serial,
-                        data=self.data,
-                    )
-                return self.async_create_entry(title="", data=dict(self.entry.options))
+                return await self._async_finish_ccu_options(system_information=system_information)
             except AuthFailure:
                 errors["base"] = "invalid_auth"
                 description_placeholders["invalid_items"] = self.data[CONF_HOST]
@@ -3059,13 +3470,7 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
                 system_information = await _async_validate_config_and_get_system_information(
                     hass=self.hass, data=self.data, entry_id=self.entry.entry_id
                 )
-                if system_information is not None:
-                    self.hass.config_entries.async_update_entry(
-                        entry=self.entry,
-                        unique_id=system_information.serial,
-                        data=self.data,
-                    )
-                return self.async_create_entry(title="", data=dict(self.entry.options))
+                return await self._async_finish_ccu_options(system_information=system_information)
             except AuthFailure:
                 # Auth errors should go back to connection step
                 _LOGGER.debug("Options Flow: Authentication failed")
@@ -3103,13 +3508,7 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
                 system_information = await _async_validate_config_and_get_system_information(
                     hass=self.hass, data=self.data, entry_id=self.entry.entry_id
                 )
-                if system_information is not None:
-                    self.hass.config_entries.async_update_entry(
-                        entry=self.entry,
-                        unique_id=system_information.serial,
-                        data=self.data,
-                    )
-                return self.async_create_entry(title="", data=dict(self.entry.options))
+                return await self._async_finish_ccu_options(system_information=system_information)
             except AuthFailure:
                 errors["base"] = "invalid_auth"
                 description_placeholders["invalid_items"] = self.data[CONF_HOST]
@@ -3158,15 +3557,14 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
 
         if user_input is not None:
             self.data = _merge_loom_connection_input(data=self.data, user_input=user_input)
-            if (
-                failure := await _async_loom_connection_failure(
-                    hass=self.hass, entry_id=self.entry.entry_id, data=self.data
-                )
-            ) is not None:
-                errors["base"], description_placeholders["invalid_items"] = failure
-            else:
+            check = await _async_check_loom_connection(hass=self.hass, entry=self.entry, data=self.data)
+            if check.other_ccus is not None:
+                self._other_ccus = check.other_ccus
+                return await self.async_step_loom_other_ccu()
+            if check.failure is None:
                 self.hass.config_entries.async_update_entry(entry=self.entry, data=self.data)
                 return self.async_create_entry(title="", data=dict(self.entry.options))
+            errors["base"], description_placeholders["invalid_items"] = check.failure
 
         return self.async_show_form(
             step_id="loom_connection",
@@ -3174,6 +3572,32 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
             errors=errors,
             description_placeholders=description_placeholders,
         )
+
+    async def async_step_loom_other_ccu(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
+        """Confirm connecting the entry to a daemon that does not serve its CCU."""
+        if user_input is None:
+            return self.async_show_form(
+                step_id="loom_other_ccu",
+                data_schema=vol.Schema({}),
+                description_placeholders=_other_ccu_placeholders(entry=self.entry, ccus=self._other_ccus),
+            )
+        self.hass.config_entries.async_update_entry(entry=self.entry, data=self.data)
+        return self.async_create_entry(title="", data=dict(self.entry.options))
+
+    async def async_step_move(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
+        """Confirm moving the entry onto a system with another serial (new hardware)."""
+        if user_input is None or self._move_serial is None:
+            return self.async_show_form(
+                step_id="move",
+                data_schema=vol.Schema({}),
+                description_placeholders={
+                    CONF_NAME: self.entry.title,
+                    "old_serial": self.entry.unique_id or "",
+                    "new_serial": self._move_serial or "",
+                },
+            )
+        await _async_move_ccu_entry(hass=self.hass, entry=self.entry, new_serial=self._move_serial, data=self.data)
+        return self.async_create_entry(title="", data=dict(self.entry.options))
 
     async def async_step_permissions(self, user_input: ConfigType | None = None) -> ConfigFlowResult:
         """Handle non-admin permission settings."""
@@ -3222,13 +3646,7 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
                 system_information = await _async_validate_config_and_get_system_information(
                     hass=self.hass, data=self.data, entry_id=self.entry.entry_id
                 )
-                if system_information is not None:
-                    self.hass.config_entries.async_update_entry(
-                        entry=self.entry,
-                        unique_id=system_information.serial,
-                        data=self.data,
-                    )
-                return self.async_create_entry(title="", data=dict(self.entry.options))
+                return await self._async_finish_ccu_options(system_information=system_information)
             except AuthFailure:
                 errors["base"] = "invalid_auth"
                 description_placeholders["invalid_items"] = self.data[CONF_HOST]
@@ -3284,6 +3702,23 @@ class HomematicIPLocalOptionsFlowHandler(OptionsFlow):
             description_placeholders=description_placeholders,
         )
 
+    async def _async_finish_ccu_options(self, *, system_information: SystemInformation | None) -> ConfigFlowResult:
+        """Save validated CCU options, or ask first when the connection reached another system."""
+        if (new_serial := _other_serial(entry=self.entry, system_information=system_information)) is None:
+            unique_id = self.entry.unique_id
+            if (
+                unique_id is None
+                and (serial := _identifying_serial(system_information=system_information))
+                and not _async_is_serial_taken(hass=self.hass, entry=self.entry, serial=serial)
+            ):
+                unique_id = serial
+            self.hass.config_entries.async_update_entry(entry=self.entry, unique_id=unique_id, data=self.data)
+            return self.async_create_entry(title="", data=dict(self.entry.options))
+        if _async_is_serial_taken(hass=self.hass, entry=self.entry, serial=new_serial):
+            return self.async_abort(reason="already_configured", description_placeholders={"serial": new_serial})
+        self._move_serial = new_serial
+        return await self.async_step_move()
+
 
 def _get_loom_data(data: ConfigType, user_input: ConfigType) -> ConfigType:
     """Merge openccu-loom daemon connection input into the existing entry data."""
@@ -3297,8 +3732,6 @@ def _get_loom_data(data: ConfigType, user_input: ConfigType) -> ConfigType:
         del loom_data[CONF_LOOM_PORT]
     if token := user_input.get(CONF_LOOM_TOKEN):
         loom_data[CONF_LOOM_TOKEN] = token
-    elif CONF_LOOM_TOKEN in loom_data:
-        del loom_data[CONF_LOOM_TOKEN]
     # A cleared box token switches back to the direct daemon connection; a
     # box web account from an earlier release goes either way.
     for box_key in (CONF_LOOM_BOX_TOKEN, *LEGACY_LOOM_BOX_KEYS):
@@ -3312,9 +3745,9 @@ def _merge_loom_connection_input(*, data: ConfigType, user_input: ConfigType) ->
     """Return a loom entry's data with a connection form's input merged in.
 
     The form shows the entry's own credential (see
-    :func:`get_loom_options_schema`). A box entry whose box token field is
-    left empty keeps the box credential it holds, including a box web account
-    from an earlier release.
+    :func:`get_loom_options_schema`). A credential field left empty keeps the
+    credential the entry holds, including a box web account from an earlier
+    release.
     """
     stored_box = (
         {key: data[key] for key in (CONF_LOOM_BOX_TOKEN, *LEGACY_LOOM_BOX_KEYS) if data.get(key)}
@@ -3327,40 +3760,40 @@ def _merge_loom_connection_input(*, data: ConfigType, user_input: ConfigType) ->
     return merged
 
 
-async def _async_loom_connection_failure(
-    *, hass: HomeAssistant, entry_id: str, data: ConfigType
-) -> tuple[str, str] | None:
-    """Check a loom entry's data against its daemon; return ``(error key, invalid items)``, or ``None`` when it passes.
+async def _async_check_loom_connection(
+    *, hass: HomeAssistant, entry: ConfigEntry, data: ConfigType
+) -> LoomConnectionCheck:
+    """Check changed data of a loom entry against its daemon.
 
     The client's ``check_config`` validates the data only, so the daemon is
     asked for its CCUs with the connection the running entry will use
-    (``ControlConfig._create_loom_central``: no base path, verification
-    default off). The error keys are the ones the loom setup's credentials
-    step maps the same failures to.
+    (``ControlConfig._create_loom_central``: no base path). The error keys are
+    the ones the loom setup's credentials step maps the same failures to.
     """
     host = str(data.get(CONF_HOST, ""))
+    tls, verify_tls = get_tls_settings(data=data)
     try:
-        await ControlConfig(hass=hass, entry_id=entry_id, data=data).check_config()
-        await _async_loom_list_ccus(
+        await ControlConfig(hass=hass, entry_id=entry.entry_id, data=data).check_config()
+        ccus = await _async_loom_list_ccus(
             hass,
             host=host,
             port=data.get(CONF_LOOM_PORT),
-            tls=data.get(CONF_TLS, False),
-            verify_tls=data.get(CONF_VERIFY_TLS, False),
+            tls=tls,
+            verify_tls=verify_tls,
             token=data.get(CONF_LOOM_TOKEN),
             base_path=None,
             box=data,
         )
     except AuthFailure:
-        return "invalid_auth", host
+        return LoomConnectionCheck(failure=("invalid_auth", host))
     except InvalidConfig as exc:
-        return "invalid_config", str((exc.args[0] if exc.args else "") or host)
+        return LoomConnectionCheck(failure=("invalid_config", str((exc.args[0] if exc.args else "") or host)))
     except _loom_incompatible_version_error():
         # Must precede BaseHomematicException, which it subclasses.
-        return "incompatible_version", host
+        return LoomConnectionCheck(failure=("incompatible_version", host))
     except BaseHomematicException as exc:
-        return "cannot_connect", str((exc.args[0] if exc.args else "") or host)
-    return None
+        return LoomConnectionCheck(failure=("cannot_connect", str((exc.args[0] if exc.args else "") or host)))
+    return LoomConnectionCheck(other_ccus=_other_ccus(ccus=ccus, serial=entry.unique_id))
 
 
 def _is_loom_box_entry(*, data: ConfigType) -> bool:
@@ -3407,7 +3840,7 @@ def _get_ccu_data(data: ConfigType, user_input: ConfigType) -> ConfigType:
         CONF_INSTANCE_NAME: user_input.get(CONF_INSTANCE_NAME, data.get(CONF_INSTANCE_NAME)),
         CONF_HOST: user_input[CONF_HOST],
         CONF_USERNAME: user_input[CONF_USERNAME],
-        CONF_PASSWORD: user_input[CONF_PASSWORD],
+        CONF_PASSWORD: user_input.get(CONF_PASSWORD) or data.get(CONF_PASSWORD, ""),
         # TLS and JSON port preserved from data (set by detection or interface step)
         CONF_TLS: data.get(CONF_TLS, DEFAULT_TLS),
         CONF_VERIFY_TLS: data.get(CONF_VERIFY_TLS, False),

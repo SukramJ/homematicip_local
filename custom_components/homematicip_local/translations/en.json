@@ -9,7 +9,8 @@
       "reconfigure_successful": "Connection settings updated successfully",
       "invalid_discovery_info": "Incomplete discovery information.",
       "backend_switched": "Backend switched for the already configured CCU. The existing entry keeps its settings, entities and history.",
-      "reconfigure_moved": "Moved to the new hardware. The entry reloads with the new serial."
+      "reconfigure_moved": "Moved to the new hardware. The entry reloads with the new serial.",
+      "too_many_discoveries": "Too many discovered systems are waiting already. Finish or ignore them first."
     },
     "error": {
       "cannot_connect": "Cannot connect to CCU [{invalid_items}]. Please verify: 1) The hostname/IP address is correct, 2) The CCU is powered on and reachable, 3) No firewall is blocking the connection.",
@@ -31,7 +32,11 @@
       "loom_box_pairing_invalid": "The openccu-lite box refused the request — is OpenCCU-Loom installed on it as an add-on?",
       "loom_box_pairing_refused": "The openccu-lite box refused the pairing request (too many requests, or a recent rejection). Please try again in a few minutes.",
       "loom_no_supported_login": "The daemon at {host} offers neither an API token nor pairing as a way to sign in, so Home Assistant cannot connect to it. Check the daemon's sign-in settings.",
-      "loom_no_credential": "Paste an API token or switch on pairing."
+      "loom_no_credential": "Paste an API token or switch on pairing.",
+      "instance_name_in_use": "Another entry of this integration already uses this name. Please choose a different one.",
+      "loom_certificate": "Home Assistant does not trust the certificate of [{invalid_items}], so nothing was sent. Install a trusted certificate, or switch off \"Verify TLS certificate\" if you know that this is your system. The connection is then encrypted, but the identity of the other side is not checked.",
+      "loom_unencrypted": "The connection is not encrypted. Confirm that you want to sign in anyway, or set up TLS first.",
+      "mqtt_prefix_in_use": "The entry {other} already uses this MQTT prefix. The topics do not name the CCU, so values of both would be mixed up. Please set a different prefix."
     },
     "flow_title": "{name}/{host} ({backend})",
     "progress": {
@@ -73,7 +78,7 @@
           "disable_config_panel": "Hide the device configuration panel from the sidebar.",
           "enable_system_notifications": "Show notifications for connection issues and device errors in Home Assistant.",
           "light_last_brightness_enabled": "When enabled, lights will turn on with the last non-zero brightness level instead of default 100%.",
-          "listen_on_all_ip": "Enable if Home Assistant runs in Docker or a VM. Required when HA's IP differs from the host IP.",
+          "listen_on_all_ip": "Enable if Home Assistant runs in Docker or a VM. Required when HA's IP differs from the host IP. The callback port is then open on every network this machine is connected to, not only towards the CCU, and it asks for no sign-in. Make sure that it cannot be reached from other networks, for example with a firewall. Without a callback port of your own, a free port is chosen at each start.",
           "mqtt_enabled": "Required for CUxD and CCU-Jack device support. Requires MQTT broker connected to Home Assistant.",
           "mqtt_prefix": "MQTT topic prefix configured in CCU-Jack. Leave empty if not using CCU-Jack MQTT bridge.",
           "optional_settings": "Enable experimental features to try out new functionality. These features may change or be removed in future versions.",
@@ -131,8 +136,8 @@
         },
         "data_description": {
           "custom_port_config": "Enable to configure non-standard ports on the next page. Otherwise, ports are automatically set based on TLS setting.",
-          "tls": "Enable TLS for encrypted communication with your CCU.",
-          "verify_tls": "Verify the CCU's TLS certificate. Disable for self-signed certificates."
+          "tls": "Enable TLS for encrypted communication with your CCU. When it is off, the user name, the password and all commands are sent unencrypted, and others in the same network can read them.",
+          "verify_tls": "Verify the CCU's TLS certificate. Disable for self-signed certificates. When it is off, the connection is encrypted, but a different device could pretend to be the CCU."
         },
         "description": "Step {step_current} of {step_total}: Configure TLS and interfaces. Detected: {detected_interfaces}",
         "title": "TLS and interface selection"
@@ -179,7 +184,7 @@
           "username": "CCU username"
         },
         "data_description": {
-          "password": "Case sensitive. Allowed characters: A-Z, a-z, 0-9 and .!$():;#-",
+          "password": "Case sensitive. Allowed characters: A-Z, a-z, 0-9 and .!$():;#- Leave empty to keep the stored password.",
           "username": "Case sensitive. User must have administrator role"
         },
         "description": "Step {step_current} of {step_total}: Authentication for {host} has failed. Please enter new credentials.",
@@ -192,7 +197,7 @@
           "username": "CCU username"
         },
         "data_description": {
-          "password": "Case sensitive. Allowed characters: A-Z, a-z, 0-9 and .!$():;#-",
+          "password": "Case sensitive. Allowed characters: A-Z, a-z, 0-9 and .!$():;#- Leave empty to keep the stored password.",
           "username": "Case sensitive. User must have administrator role"
         },
         "description": "Step {step_current} of {step_total}: Update connection settings",
@@ -212,8 +217,8 @@
         },
         "data_description": {
           "custom_port_config": "Enable to configure non-standard ports on the next page. Otherwise, ports are automatically set based on TLS setting.",
-          "tls": "Enable TLS for encrypted communication with your CCU.",
-          "verify_tls": "Verify the CCU's TLS certificate. Disable for self-signed certificates."
+          "tls": "Enable TLS for encrypted communication with your CCU. When it is off, the user name, the password and all commands are sent unencrypted, and others in the same network can read them.",
+          "verify_tls": "Verify the CCU's TLS certificate. Disable for self-signed certificates. When it is off, the connection is encrypted, but a different device could pretend to be the CCU."
         },
         "description": "Step {step_current} of {step_total}: Configure TLS and interfaces",
         "title": "TLS and interface selection"
@@ -246,19 +251,21 @@
       },
       "loom_token": {
         "title": "Sign in to the OpenCCU-Loom daemon (Beta)",
-        "description": "**Beta:** The openccu-loom backend is still under evaluation — the direct CCU connection remains the recommended setup.\n\nSign in to the discovered daemon {name} at {host}. Only the sign-in methods the daemon offers are shown: on an openccu-lite box that is the box token alone.",
+        "description": "**Beta:** The openccu-loom backend is still under evaluation — the direct CCU connection remains the recommended setup.\n\nSign in to the discovered daemon {name} at {address}. Only the sign-in methods the daemon offers are shown: on an openccu-lite box that is the box token alone.",
         "data": {
           "loom_token": "API bearer token",
           "sub_devices_enabled": "Create sub-device entities",
           "loom_pair": "Pair with the daemon (shows a code)",
           "loom_box": "Through an openccu-lite box",
-          "loom_box_token": "openccu-lite box token (optional)"
+          "loom_box_token": "openccu-lite box token (optional)",
+          "allow_unencrypted": "Use this connection without encryption"
         },
         "data_description": {
           "sub_devices_enabled": "Splits devices with multiple channel groups into a main device with sub-devices. Entities are assigned to their corresponding sub-device based on channel group.",
           "loom_pair": "Instead of pasting a token: the daemon shows a six-digit code here, which you type on its web UI under Settings → API tokens. Paired tokens carry operator rights; paste an admin token for backups, system update and device removal.",
           "loom_box": "Only when the daemon runs on an openccu-lite box (openccu-lite 1.0.0-dev.36 or newer): the connection then goes through the box's web server (path /addons/loom/ on the box), and Home Assistant pairs with the box for a token that opens it — the box's administrator approves the request on the box's status page. The host is then the box, TLS refers to the box's web server, and the API token stays empty. Paired box tokens carry operator rights.",
-          "loom_box_token": "Only for a connection through an openccu-lite box: a box API token with the scope addon:openccu-loom (or Full access), created on the box's token page. Leave it empty and Home Assistant pairs with the box instead — the box's administrator approves the request on the box's status page. Paired box tokens carry operator rights."
+          "loom_box_token": "Only for a connection through an openccu-lite box: a box API token with the scope addon:openccu-loom (or Full access), created on the box's token page. Leave it empty and Home Assistant pairs with the box instead — the box's administrator approves the request on the box's status page. Paired box tokens carry operator rights.",
+          "allow_unencrypted": "The connection to {address} is not encrypted: others in the same network can read the token and all commands. Nothing is sent until you switch this on. If the daemon can serve HTTPS, set that up first."
         }
       },
       "loom_select_ccu": {
@@ -284,14 +291,16 @@
           "loom_token": "API bearer token",
           "loom_pair": "Pair with the daemon (shows a code)",
           "loom_box": "Through an openccu-lite box",
-          "loom_box_token": "openccu-lite box token (optional)"
+          "loom_box_token": "openccu-lite box token (optional)",
+          "allow_unencrypted": "Use this connection without encryption"
         },
         "data_description": {
           "loom_box": "Only when the daemon runs on an openccu-lite box (openccu-lite 1.0.0-dev.36 or newer): the connection then goes through the box's web server (path /addons/loom/ on the box), and Home Assistant pairs with the box for a token that opens it — the box's administrator approves the request on the box's status page. The host is then the box, TLS refers to the box's web server, and the API token stays empty. Paired box tokens carry operator rights.",
           "loom_pair": "Instead of pasting a token: the daemon shows a six-digit code here, which you type on its web UI under Settings → API tokens. Paired tokens carry operator rights; paste an admin token for backups, system update and device removal.",
-          "loom_box_token": "Only for a connection through an openccu-lite box: a box API token with the scope addon:openccu-loom (or Full access), created on the box's token page. Leave it empty and Home Assistant pairs with the box instead — the box's administrator approves the request on the box's status page. Paired box tokens carry operator rights."
+          "loom_box_token": "Only for a connection through an openccu-lite box: a box API token with the scope addon:openccu-loom (or Full access), created on the box's token page. Leave it empty and Home Assistant pairs with the box instead — the box's administrator approves the request on the box's status page. Paired box tokens carry operator rights.",
+          "allow_unencrypted": "The connection to {address} is not encrypted: others in the same network can read the token and all commands. Nothing is sent until you switch this on. If the daemon can serve HTTPS, set that up first."
         },
-        "description": "**Beta:** The openccu-loom backend is still under evaluation — the direct CCU connection remains the recommended setup.\n\nSign in to the daemon at {host}. Only the sign-in methods the daemon offers are shown: on an openccu-lite box that is the box token alone.",
+        "description": "**Beta:** The openccu-loom backend is still under evaluation — the direct CCU connection remains the recommended setup.\n\nSign in to the daemon at {address}. Only the sign-in methods the daemon offers are shown: on an openccu-lite box that is the box token alone.",
         "title": "Sign in to the OpenCCU-Loom daemon (Beta)"
       },
       "reauth_loom": {
@@ -320,12 +329,29 @@
         "data_description": {
           "loom_port": "Not used when connecting through an openccu-lite box: the box's web server port applies (443 with TLS, 80 without).",
           "loom_box_token": "The openccu-lite box API token this entry connects with (scope addon:openccu-loom or Full access, from the box's token page). Paste a new one to replace it; left empty, the stored token stays.",
-          "tls": "Only when the daemon serves HTTPS (a certificate is configured in its north.rest.tls settings). Out of the box the daemon serves plain HTTP on 8119; with TLS on against it the connection fails. Through an openccu-lite box, TLS refers to the box's web server instead."
+          "tls": "Only when the daemon serves HTTPS (a certificate is configured in its north.rest.tls settings). Out of the box the daemon serves plain HTTP on 8119; with TLS on against it the connection fails. Through an openccu-lite box, TLS refers to the box's web server instead.",
+          "loom_token": "A token created on the daemon's web UI under Settings → API tokens. Left empty, the stored token stays."
         }
       },
       "reconfigure_move": {
         "title": "Move to new hardware?",
         "description": "The connection reaches a CCU with the serial {new_serial}, but the entry {name} belongs to the CCU with the serial {old_serial}.\n\nIf this is the same installation on new hardware (for example after restoring a backup), confirm to move the entry there. Devices, entities, history, areas and automations stay; system variables, programs and the other hub entities keep their entity IDs and are re-keyed onto the new serial. If this is a different CCU, close this dialog and set it up as a new entry instead."
+      },
+      "backend_switch": {
+        "description": "The CCU with the serial {serial} is already set up as {name}.\n\n- Today it connects to: {old}\n- After the switch: {new}\n\nThe entry keeps its settings, entities and history, and its stored sign-in data is deleted. Switch only if you know the new address: from then on all states and commands of this CCU go through it. Close this dialog to leave the entry as it is.",
+        "title": "Switch the existing entry?"
+      },
+      "central_unencrypted": {
+        "description": "No encrypted connection to {host} was found. If you continue, the user name, the password and all commands are sent unencrypted, and others in the same network can read them.\n\nTo use encryption, close this dialog, make sure that the CCU can be reached over TLS and start again.",
+        "title": "Connection is not encrypted"
+      },
+      "loom_discovery_confirm": {
+        "description": "A daemon named {name} announced itself at {address}. Anybody in the network can send such an announcement.\n\nContinue if you want to connect to it. Home Assistant then asks the daemon which sign-in it offers.",
+        "title": "OpenCCU-Loom daemon found (Beta)"
+      },
+      "loom_other_ccu": {
+        "description": "The entry {name} belongs to the CCU with the serial {serial}, but this daemon serves other CCUs: {centrals}.\n\nContinue only if this is the same installation. Otherwise close this dialog and check the address.",
+        "title": "Different CCU?"
       }
     }
   },
@@ -882,6 +908,10 @@
     "diagnosis_unknown": {
       "title": "Diagnosis {code}",
       "description": "Diagnosis {code}"
+    },
+    "mqtt_prefix_shared": {
+      "description": "The entries **{instance_name}** and **{other}** listen on the same MQTT prefix. The topics do not name the CCU, so a value of one CCU can be shown for the other.\n\nGive each CCU its own prefix in CCU-Jack and enter it in the advanced settings of the entry.",
+      "title": "{instance_name} and {other} use the same MQTT prefix"
     }
   },
   "options": {
@@ -890,7 +920,8 @@
       "invalid_auth": "Authentication failed for CCU [{invalid_items}]. Please verify: 1) Username and password are correct (case-sensitive), 2) The user has admin privileges on the CCU, 3) Password only contains allowed characters: A-Z, a-z, 0-9 and .!$():;#-",
       "invalid_config": "Invalid configuration: [{invalid_items}]. Please check the entered values and try again.",
       "unknown": "An unexpected error occurred. Please check the Home Assistant logs for more details.",
-      "incompatible_version": "The OpenCCU-Loom daemon and this integration are not compatible with each other: they expect different generations of the connection between them. Update the daemon, or update this integration, so that both are up to date, then try again."
+      "incompatible_version": "The OpenCCU-Loom daemon and this integration are not compatible with each other: they expect different generations of the connection between them. Update the daemon, or update this integration, so that both are up to date, then try again.",
+      "mqtt_prefix_in_use": "The entry {other} already uses this MQTT prefix. The topics do not name the CCU, so values of both would be mixed up. Please set a different prefix."
     },
     "step": {
       "advanced_settings": {
@@ -918,7 +949,7 @@
           "disable_config_panel": "Hide the device configuration panel from the sidebar.",
           "enable_system_notifications": "Show notifications for connection issues and device errors in Home Assistant.",
           "light_last_brightness_enabled": "When enabled, lights will turn on with the last non-zero brightness level instead of default 100%.",
-          "listen_on_all_ip": "Enable if Home Assistant runs in Docker or a VM. Required when HA's IP differs from the host IP.",
+          "listen_on_all_ip": "Enable if Home Assistant runs in Docker or a VM. Required when HA's IP differs from the host IP. The callback port is then open on every network this machine is connected to, not only towards the CCU, and it asks for no sign-in. Make sure that it cannot be reached from other networks, for example with a firewall. Without a callback port of your own, a free port is chosen at each start.",
           "mqtt_enabled": "Required for CUxD and CCU-Jack device support. Requires MQTT broker connected to Home Assistant.",
           "mqtt_prefix": "MQTT topic prefix configured in CCU-Jack. Leave empty if not using CCU-Jack MQTT bridge.",
           "optional_settings": "Enable experimental features to try out new functionality. These features may change or be removed in future versions.",
@@ -936,7 +967,7 @@
           "username": "CCU username"
         },
         "data_description": {
-          "password": "Case sensitive. Allowed characters: A-Z, a-z, 0-9 and .!$():;#-",
+          "password": "Case sensitive. Allowed characters: A-Z, a-z, 0-9 and .!$():;#- Leave empty to keep the stored password.",
           "username": "Case sensitive. User must have administrator role"
         },
         "description": "Configure connection settings to your CCU",
@@ -968,8 +999,8 @@
         },
         "data_description": {
           "custom_port_config": "Enable to configure non-standard ports on the next page. Otherwise, ports are automatically set based on TLS setting.",
-          "tls": "Enable TLS for encrypted communication with your CCU.",
-          "verify_tls": "Verify the CCU's TLS certificate. Disable for self-signed certificates."
+          "tls": "Enable TLS for encrypted communication with your CCU. When it is off, the user name, the password and all commands are sent unencrypted, and others in the same network can read them.",
+          "verify_tls": "Verify the CCU's TLS certificate. Disable for self-signed certificates. When it is off, the connection is encrypted, but a different device could pretend to be the CCU."
         },
         "description": "Configure TLS and interfaces",
         "title": "TLS and interface selection"
@@ -1007,7 +1038,8 @@
         "data_description": {
           "loom_port": "Not used when connecting through an openccu-lite box: the box's web server port applies (443 with TLS, 80 without).",
           "loom_box_token": "The openccu-lite box API token this entry connects with (scope addon:openccu-loom or Full access, from the box's token page). Paste a new one to replace it; left empty, the stored token stays.",
-          "tls": "Only when the daemon serves HTTPS (a certificate is configured in its north.rest.tls settings). Out of the box the daemon serves plain HTTP on 8119; with TLS on against it the connection fails. Through an openccu-lite box, TLS refers to the box's web server instead."
+          "tls": "Only when the daemon serves HTTPS (a certificate is configured in its north.rest.tls settings). Out of the box the daemon serves plain HTTP on 8119; with TLS on against it the connection fails. Through an openccu-lite box, TLS refers to the box's web server instead.",
+          "loom_token": "A token created on the daemon's web UI under Settings → API tokens. Left empty, the stored token stays."
         }
       },
       "permissions": {
@@ -1036,7 +1068,18 @@
         },
         "description": "Configure program and system variable scanning",
         "title": "Programs & system variables"
+      },
+      "loom_other_ccu": {
+        "description": "The entry {name} belongs to the CCU with the serial {serial}, but this daemon serves other CCUs: {centrals}.\n\nContinue only if this is the same installation. Otherwise close this dialog and check the address.",
+        "title": "Different CCU?"
+      },
+      "move": {
+        "description": "The connection reaches a CCU with the serial {new_serial}, but the entry {name} belongs to the CCU with the serial {old_serial}.\n\nIf this is the same installation on new hardware (for example after restoring a backup), confirm to move the entry there. Devices, entities, history, areas and automations stay; system variables, programs and the other hub entities keep their entity IDs and are re-keyed onto the new serial. If this is a different CCU, close this dialog and set it up as a new entry instead.",
+        "title": "Move to new hardware?"
       }
+    },
+    "abort": {
+      "already_configured": "Entry with the serial {serial} is already configured"
     }
   },
   "selector": {
