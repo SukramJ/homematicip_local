@@ -9,11 +9,13 @@ from aiohomematic.const import DataPointCategory, DataPointType
 from aiohomematic.model.custom.text_display import CustomDpTextDisplay
 from homeassistant.components.notify import NotifyEntity, NotifyEntityFeature
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 
 from . import HomematicConfigEntry
+from .const import DOMAIN
 from .control_unit import ControlUnit, signal_new_data_point
 from .entity_adds import async_track_entity_adds
 from .generic_entity import AioHomematicGenericEntity
@@ -28,7 +30,7 @@ from .services import (
     ATTR_HAS_ICONS,
     ATTR_HAS_SOUNDS,
 )
-from .support import handle_homematic_errors
+from .support import MAX_DISPLAY_TEXT_LENGTH, handle_homematic_errors
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -178,6 +180,13 @@ class HmipTextDisplayNotifyEntity(AioHomematicGenericEntity[CustomDpTextDisplay]
     @handle_homematic_errors
     async def async_send_message(self, message: str, title: str | None = None, **kwargs: Any) -> None:
         """Send message to display."""
+        for text in (message, title):
+            if text is not None and len(text) > MAX_DISPLAY_TEXT_LENGTH:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="display_text_too_long",
+                    translation_placeholders={"max_length": str(MAX_DISPLAY_TEXT_LENGTH)},
+                )
         # Build display line from message
         line_id = 1
 

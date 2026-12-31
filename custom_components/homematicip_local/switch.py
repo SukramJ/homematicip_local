@@ -27,6 +27,7 @@ from .generic_entity import (
     AioHomematicGenericSysvarEntity,
     get_schedule_name,
 )
+from .permissions import async_require_admin, is_access_right_data_point
 from .support import handle_homematic_errors
 
 _LOGGER = logging.getLogger(__name__)
@@ -169,13 +170,20 @@ class AioHomematicSwitch(AioHomematicGenericRestoreEntity[CustomDpSwitch | DpSwi
     @handle_homematic_errors
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the switch off."""
+        await self._async_check_access_right()
         await self._data_point.turn_off()
 
     @override
     @handle_homematic_errors
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the switch on."""
+        await self._async_check_access_right()
         await self._data_point.turn_on()
+
+    async def _async_check_access_right(self) -> None:
+        """Leave a switch that grants or revokes access to administrators and automations."""
+        if is_access_right_data_point(self._data_point):
+            await async_require_admin(hass=self.hass, context=self._context)
 
 
 class AioHomematicSysvarSwitch(AioHomematicGenericSysvarEntity[SysvarDpSwitch], SwitchEntity):

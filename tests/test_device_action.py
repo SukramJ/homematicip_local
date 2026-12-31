@@ -22,6 +22,7 @@ from pytest_homeassistant.common import MockConfigEntry, mock_device_registry
 from aiohomematic.const import IDENTIFIER_SEPARATOR
 from custom_components.homematicip_local import DOMAIN as HMIP_DOMAIN
 from custom_components.homematicip_local.device_action import ACTION_SCHEMA
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_DEVICE_ID, CONF_DOMAIN, CONF_TYPE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -112,7 +113,7 @@ class TestAsyncGetActions:
         assert actions == []
 
         # Prepare entry and device with identifiers
-        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={})
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={}, state=ConfigEntryState.LOADED)
         device_entry = _add_device_with_identifiers(
             hass, device_reg, entry, address="ABC0001", interface_id=INTERFACE_ID
         )
@@ -183,7 +184,7 @@ class TestAsyncCallActionFromConfig:
         )
 
         # Prepare entry/device
-        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={})
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={}, state=ConfigEntryState.LOADED)
         device_entry = _add_device_with_identifiers(
             hass, device_reg, entry, address="ABC0002", interface_id=INTERFACE_ID
         )
@@ -270,7 +271,7 @@ class TestAsyncGetActionsRejectedDevices:
         """
         from custom_components.homematicip_local import device_action as da
 
-        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={})
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={}, state=ConfigEntryState.LOADED)
         entry.add_to_hass(hass)
         central_entry = device_reg.async_get_or_create(
             config_entry_id=entry.entry_id, identifiers={(HMIP_DOMAIN, "CentralName")}
@@ -294,7 +295,7 @@ class TestAsyncGetActionsRejectedDevices:
         """
         from custom_components.homematicip_local import device_action as da
 
-        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={})
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={}, state=ConfigEntryState.LOADED)
         device_entry = _add_device_with_identifiers(
             hass, device_reg, entry, address="ABC0004", interface_id=INTERFACE_ID
         )
@@ -325,7 +326,7 @@ class TestAsyncCallActionSkipsForeignDataPoints:
 
         monkeypatch.setattr(da, "DP_ACTION_OR_BUTTON", (MyDpAction,))
 
-        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={})
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={}, state=ConfigEntryState.LOADED)
         device_entry = _add_device_with_identifiers(
             hass, device_reg, entry, address="ABC0004", interface_id=INTERFACE_ID
         )
