@@ -498,6 +498,14 @@ CUxD/CCU-Jack differences from original hardware behavior are **not considered b
 
 The entity might be disabled. Go to Settings → Entities → find the entity → Enable.
 
+**Q: Entity shows "unknown"**
+
+The CCU has no valid value for it yet, for instance after its restart or for a battery device that has not reported since. The entity shows the value with the next report of the device.
+
+**Q: What does an entity show after a restart of Home Assistant?**
+
+Until the CCU delivers a valid value, the entity shows its last known state; the attribute `value_state` is `restored` during that time. That state can be out of date, also for locks, garage doors, contacts, detectors, sirens and valves. In an automation that must not act on it, check that `value_state` is `valid`. After the first valid value the old state is not used again.
+
 **Q: Button presses don't trigger automation**
 
 HomematicIP buttons need central links. See [Enabling Button Events](#enabling-button-events-homematicip).

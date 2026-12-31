@@ -672,6 +672,21 @@
         }, 
         "firmware_needs_newer_system": {
             "message": "Die Datei braucht die CCU-Firmware {min_system_version} oder neuer."
+        }, 
+        "hvac_mode_not_supported": {
+            "message": "{entity_id} unterstützt den Modus {hvac_mode} nicht."
+        }, 
+        "led_color_not_supported": {
+            "message": "{color} ist keine Farbe der LED. Mögliche Farben: {colors}."
+        }, 
+        "not_a_sound_player": {
+            "message": "{entity_id} gehört nicht zu einem Soundplayer (HmIP-MP3P)."
+        }, 
+        "number_not_finite": {
+            "message": "{value} ist kein Wert, der sich für {entity_id} setzen lässt."
+        }, 
+        "preset_mode_not_supported": {
+            "message": "{entity_id} bietet die Voreinstellung {preset_mode} im Modus {hvac_mode} nicht an."
         }
     }, 
     "issues": {
@@ -850,6 +865,10 @@
         "diagnosis_unknown": {
             "description": "Diagnose {code}", 
             "title": "Diagnose {code}"
+        }, 
+        "entities_of_other_entry": {
+            "description": "**{name}** meldet {count} Entitäten, die bereits für **{other_name}** registriert sind. Sie bleiben bei **{other_name}** und werden nicht ein zweites Mal angelegt:\n\n{entities}\n\nDas passiert, wenn dasselbe Gerät oder dieselbe CCU doppelt eingerichtet ist.\n\n- Führen beide Einträge zur selben CCU, entferne einen der Einträge und lade den anderen neu. Lösche keine Geräte: Das entfernt sie auch aus der CCU.\n- Sind die Geräte zur CCU von **{name}** umgezogen, lösche sie in **{other_name}** und lade **{name}** neu. Ein Gerät, das die CCU von **{other_name}** noch kennt, wird auch dort entfernt.", 
+            "title": "{name} meldet Entitäten von {other_name}"
         }, 
         "fetch_data_failed": {
             "description": "Fehler beim Abrufen von Gerätedaten von Interface **{interface_id}**.\n\nDaten können mit einem Rega-Skript nicht abgerufen werden. Dies weist auf ein Problem mit Ihrer CCU hin.\n\nDie Integration verwendet eine Fallback-Methode, die zu einem erhöhten DutyCycle beim Start für dieses Interface führen kann.", 

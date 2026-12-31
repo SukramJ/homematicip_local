@@ -17,7 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import HomematicConfigEntry
 from .backend_types import CUSTOM_DP_IP_IRRIGATION_VALVE
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericEntity, AioHomematicGenericRestoreEntity
 from .support import handle_homematic_errors
 
@@ -39,13 +39,13 @@ async def async_setup_entry(
         """Add valve from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_VALVE: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicValve(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicValve(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -86,7 +86,7 @@ class AioHomematicValve(AioHomematicGenericRestoreEntity[CustomDpIpIrrigationVal
     def is_closed(self) -> bool | None:
         """Return if the valve is closed or not."""
         if self._data_point.is_valid:
-            return self._data_point.value is False
+            return None if (value := self._data_point.value) is None else value is False
         if (
             self.is_restored
             and self._restored_state
@@ -124,5 +124,5 @@ class AioHomematicValve(AioHomematicGenericRestoreEntity[CustomDpIpIrrigationVal
         await self._data_point.open()
 
     async def async_set_on_time(self, on_time: float) -> None:
-        """Set the on time of the light."""
-        self._data_point.set_timer_on_time(on_time=on_time)
+        """Stage the on time for the next opening."""
+        self._async_stage_on_time(on_time=on_time)

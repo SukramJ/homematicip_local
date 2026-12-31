@@ -12,7 +12,8 @@ from aiohomematic.model.custom import CustomDpSwitch
 from aiohomematic.model.generic import DpSwitch
 from aiohomematic.model.hub import SysvarDpSwitch
 from custom_components.homematicip_local.switch import AioHomematicSwitch
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
 
 from tests import const, helper
 from tests.helper import Factory
@@ -37,7 +38,7 @@ class TestCeSwitch:
         ha_state, data_point = helper.get_and_check_state(
             hass=hass, control=control, entity_id=entity_id, entity_name=entity_name
         )
-        assert ha_state.state == STATE_OFF
+        assert ha_state.state == STATE_UNKNOWN
 
         await control.central.event_coordinator.data_point_event(
             interface_id=const.INTERFACE_ID, channel_address="VCU2128127:4", parameter="STATE", value=1
@@ -95,12 +96,16 @@ class TestSwitchSetOnTime:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("dp_class", [CustomDpSwitch, DpSwitch])
-    async def test_set_on_time_stages_on_time(self, dp_class: type[CustomDpSwitch | DpSwitch]) -> None:
+    async def test_set_on_time_stages_on_time(
+        self, hass: HomeAssistant, dp_class: type[CustomDpSwitch | DpSwitch]
+    ) -> None:
         """Stage the on-time on custom and generic switches; the following turn_on sends it."""
         data_point = MagicMock(spec=dp_class)
         switch = object.__new__(AioHomematicSwitch)
         switch._data_point = data_point
+        switch.hass = hass
 
         await switch.async_set_on_time(on_time=60.0)
 
         data_point.set_timer_on_time.assert_called_once_with(on_time=60.0)
+        switch._async_cancel_staged_on_time()

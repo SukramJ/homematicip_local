@@ -12,12 +12,14 @@ from homeassistant.components.siren import SirenEntity, SirenServiceArgument
 from homeassistant.components.siren.const import SirenEntityFeature
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
+from .const import DOMAIN
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericEntity, AioHomematicGenericRestoreEntity
 from .services import ATTR_AVAILABLE_SOUNDFILES, ATTR_CURRENT_SOUNDFILE, ATTR_HAS_SOUNDFILES, ATTR_LIGHT
 from .support import handle_homematic_errors
@@ -39,13 +41,13 @@ async def async_setup_entry(
         """Add siren from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_SIREN: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicSiren(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicSiren(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -97,21 +99,20 @@ class AioHomematicSiren(AioHomematicGenericRestoreEntity[BaseCustomDpSiren], Sir
     @property
     @override
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return extra state attributes for sound player entities."""
-        if not isinstance(self._data_point, SoundPlayerDataPointProtocol):
-            return {}
-        return {
-            ATTR_AVAILABLE_SOUNDFILES: self._data_point.available_soundfiles,
-            ATTR_CURRENT_SOUNDFILE: self._data_point.current_soundfile,
-            ATTR_HAS_SOUNDFILES: self._data_point.capabilities.soundfiles,
-        }
+        """Return the generic attributes, for a sound player also those of its sound files."""
+        attributes = super().extra_state_attributes
+        if isinstance(self._data_point, SoundPlayerDataPointProtocol):
+            attributes[ATTR_AVAILABLE_SOUNDFILES] = self._data_point.available_soundfiles
+            attributes[ATTR_CURRENT_SOUNDFILE] = self._data_point.current_soundfile
+            attributes[ATTR_HAS_SOUNDFILES] = self._data_point.capabilities.soundfiles
+        return attributes
 
     @property
     @override
     def is_on(self) -> bool | None:
         """Return true if siren is on."""
         if self._data_point.is_valid:
-            return self._data_point.is_on is True
+            return self._data_point.is_on
         if (
             self.is_restored
             and self._restored_state
@@ -136,11 +137,11 @@ class AioHomematicSiren(AioHomematicGenericRestoreEntity[BaseCustomDpSiren], Sir
     ) -> None:
         """Play a sound on HmIP-MP3P devices."""
         if not isinstance(self._data_point, SoundPlayerDataPointProtocol):
-            _LOGGER.warning(
-                "play_sound is only supported for HmIP-MP3P sound player entities, not %s",
-                type(self._data_point).__name__,
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="not_a_sound_player",
+                translation_placeholders={"entity_id": self.entity_id},
             )
-            return
 
         kwargs: PlaySoundArgs = {}
         if soundfile is not None:
@@ -160,11 +161,11 @@ class AioHomematicSiren(AioHomematicGenericRestoreEntity[BaseCustomDpSiren], Sir
     async def async_stop_sound(self) -> None:
         """Stop sound playback on HmIP-MP3P devices."""
         if not isinstance(self._data_point, SoundPlayerDataPointProtocol):
-            _LOGGER.warning(
-                "stop_sound is only supported for HmIP-MP3P sound player entities, not %s",
-                type(self._data_point).__name__,
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="not_a_sound_player",
+                translation_placeholders={"entity_id": self.entity_id},
             )
-            return
 
         await self._data_point.stop_sound()
 

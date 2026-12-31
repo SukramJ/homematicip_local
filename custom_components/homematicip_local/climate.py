@@ -29,14 +29,15 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
 from .backend_types import CUSTOM_DP_IP_THERMOSTAT
-from .const import CLIMATE_SCHEDULE_API_VERSION
+from .const import CLIMATE_SCHEDULE_API_VERSION, DOMAIN
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import ATTR_SCHEDULE_DATA, AioHomematicGenericEntity, AioHomematicGenericRestoreEntity
 from .support import handle_homematic_errors
 
@@ -88,13 +89,13 @@ async def async_setup_entry(
         """Add climate from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_CLIMATE: Adding %i data points", len(data_points))
 
-        if entities := [
-            AioHomematicClimate(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: AioHomematicClimate(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(
@@ -196,9 +197,7 @@ class AioHomematicClimate(AioHomematicGenericRestoreEntity[BaseCustomDpClimate],
     def hvac_mode(self) -> HVACMode | None:
         """Return hvac mode."""
         if self._data_point.is_valid:
-            if self._data_point.mode in HM_TO_HA_HVAC_MODE:
-                return HM_TO_HA_HVAC_MODE[self._data_point.mode]
-            return HVACMode.OFF
+            return HM_TO_HA_HVAC_MODE.get(self._data_point.mode)
         if (
             self.is_restored
             and self._restored_state
@@ -310,8 +309,11 @@ class AioHomematicClimate(AioHomematicGenericRestoreEntity[BaseCustomDpClimate],
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Set new target hvac mode."""
         if hvac_mode not in HA_TO_HM_HVAC_MODE:
-            _LOGGER.warning("Hvac mode %s is not supported by integration", hvac_mode)
-            return
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="hvac_mode_not_supported",
+                translation_placeholders={"entity_id": self.entity_id, "hvac_mode": hvac_mode},
+            )
         await self._data_point.set_mode(mode=HA_TO_HM_HVAC_MODE[hvac_mode])
 
     @override
@@ -319,12 +321,15 @@ class AioHomematicClimate(AioHomematicGenericRestoreEntity[BaseCustomDpClimate],
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Set new preset mode."""
         if preset_mode not in self.preset_modes:
-            _LOGGER.warning(
-                "Preset mode %s is not supported in hvac_mode %s",
-                preset_mode,
-                self.hvac_mode,
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="preset_mode_not_supported",
+                translation_placeholders={
+                    "entity_id": self.entity_id,
+                    "preset_mode": preset_mode,
+                    "hvac_mode": str(self.hvac_mode),
+                },
             )
-            return
         await self._data_point.set_profile(profile=ClimateProfile(preset_mode))
 
     @override

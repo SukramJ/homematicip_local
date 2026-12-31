@@ -447,6 +447,8 @@ Move a blind to a specific position and tilt position simultaneously.
 
 ## Light & Switch On-Time
 
+The on time applies to the next switch-on. If none follows within one hour, it is dropped.
+
 ### homematicip_local.light_set_on_time
 
 Set on time for a light entity. Must be followed by `light.turn_on`. Use 0 to reset.

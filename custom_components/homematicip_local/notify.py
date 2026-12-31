@@ -15,7 +15,7 @@ from homeassistant.helpers.storage import Store
 
 from . import HomematicConfigEntry
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericEntity
 from .services import (
     ATTR_AVAILABLE_ALIGNMENTS,
@@ -50,13 +50,13 @@ async def async_setup_entry(
         """Add notify entities from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_NOTIFY: Adding %i data points", len(data_points))
 
-        if entities := [
-            HmipTextDisplayNotifyEntity(
+        if entities := async_create_entities(
+            data_points=data_points,
+            create=lambda data_point: HmipTextDisplayNotifyEntity(
                 control_unit=control_unit,
                 data_point=data_point,
-            )
-            for data_point in data_points
-        ]:
+            ),
+        ):
             async_add_entities(entities)
 
     entry.async_on_unload(

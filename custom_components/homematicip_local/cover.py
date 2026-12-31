@@ -16,7 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
 from .control_unit import ControlUnit, signal_new_data_point
-from .entity_adds import async_track_entity_adds
+from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericEntity, AioHomematicGenericRestoreEntity
 from .support import handle_homematic_errors
 
@@ -44,9 +44,9 @@ async def async_setup_entry(
     def async_add_cover(data_points: tuple[HmGenericCover, ...]) -> None:
         """Add cover from Homematic(IP) Local for OpenCCU."""
         _LOGGER.debug("ASYNC_ADD_COVER: Adding %i data points", len(data_points))
-        entities: list[AioHomematicBaseCover[Any]] = []
 
-        for data_point in data_points:
+        def create_cover(data_point: HmGenericCover) -> AioHomematicBaseCover[Any] | None:
+            """Return the entity for the data point."""
             # Dispatch on what the device can do, not on which class produced
             # it. The category protocols discriminate the three cases the same
             # way on both backends — verified structurally: only a garage
@@ -55,40 +55,22 @@ async def async_setup_entry(
             # CoverDataPointProtocol — so the order below is Garage, then tilt,
             # then plain cover.
             if isinstance(data_point, GarageDataPointProtocol):
-                entities.append(
-                    AioHomematicGarage(
-                        control_unit=control_unit,
-                        data_point=data_point,
-                    )
-                )
-            elif isinstance(data_point, TiltCoverDataPointProtocol):
+                return AioHomematicGarage(control_unit=control_unit, data_point=data_point)
+            if isinstance(data_point, TiltCoverDataPointProtocol):
                 # An IP blind configured as a shutter presents no tilt to the
                 # user, so it becomes a plain cover. `operation_mode` lives on
                 # the concrete IP-blind class and on no protocol, which is why
                 # this reads it defensively rather than narrowing to a type.
                 if getattr(data_point, "operation_mode", None) == "SHUTTER":
-                    entities.append(
-                        AioHomematicCover(
-                            control_unit=control_unit,
-                            data_point=data_point,
-                        )
-                    )
-                else:
-                    entities.append(
-                        AioHomematicBlind(
-                            control_unit=control_unit,
-                            data_point=data_point,
-                        )
-                    )
-            elif isinstance(data_point, CoverDataPointProtocol):
-                entities.append(
-                    AioHomematicCover(
-                        control_unit=control_unit,
-                        data_point=data_point,
-                    )
-                )
+                    return AioHomematicCover(control_unit=control_unit, data_point=data_point)
+                return AioHomematicBlind(control_unit=control_unit, data_point=data_point)
+            return (
+                AioHomematicCover(control_unit=control_unit, data_point=data_point)
+                if isinstance(data_point, CoverDataPointProtocol)
+                else None
+            )
 
-        if entities:
+        if entities := async_create_entities(data_points=data_points, create=create_cover):
             async_add_entities(entities)
 
     entry.async_on_unload(
