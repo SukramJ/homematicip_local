@@ -725,7 +725,7 @@
         }, 
         "preset_mode_not_supported": {
             "message": "{entity_id} does not offer the preset {preset_mode} in the mode {hvac_mode}."
-        },
+        }, 
         "unknown_system_variable": {
             "message": "Home Assistant does not know a system variable named {variable} on {name}."
         }

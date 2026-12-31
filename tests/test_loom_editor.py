@@ -303,6 +303,16 @@ class TestEditorCommands:
         assert response["error"]["code"] == "editor_unavailable"
         assert editor.sent == []
 
+    async def test_manifest_available(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
+        _add_entry(hass)
+        client = await hass_ws_client(hass)
+        response = await _manifest(client)
+        assert response["success"] is True
+        assert response["result"] == {
+            "available": True,
+            "module_url": f"/homematicip_local/loom-editor/{ENTRY_ID}/{MODULE_HASH}.js",
+        }
+
     async def test_manifest_without_a_valid_signature_means_unavailable(
         self, hass: HomeAssistant, hass_ws_client: Any, hass_client_no_auth: Any, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -329,16 +339,6 @@ class TestEditorCommands:
             assert (await http.get(module_url(entry_id=ENTRY_ID, module_hash=MODULE_HASH))).status == 404
         assert editor.module_fetches == []
         assert editor.sent == []
-
-    async def test_manifest_available(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
-        _add_entry(hass)
-        client = await hass_ws_client(hass)
-        response = await _manifest(client)
-        assert response["success"] is True
-        assert response["result"] == {
-            "available": True,
-            "module_url": f"/homematicip_local/loom-editor/{ENTRY_ID}/{MODULE_HASH}.js",
-        }
 
     async def test_non_admin_is_refused(
         self, hass: HomeAssistant, hass_ws_client: Any, hass_read_only_access_token: str
