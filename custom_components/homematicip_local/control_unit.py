@@ -8,7 +8,7 @@ from datetime import datetime
 from functools import partial
 import logging
 import time
-from typing import TYPE_CHECKING, Any, Final, Self, TypedDict, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Self, TypedDict, TypeVar, cast
 
 from openccu_data.diagnosis_catalog import DiagnosisCatalog, diagnosis_catalog
 from slugify import slugify
@@ -63,6 +63,7 @@ from aiohomematic.model.data_point import CallbackDataPoint
 from aiohomematic.support.address import get_device_address
 from homeassistant.const import CONF_HOST, CONF_PATH, CONF_PORT
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 
 # --- Repairs/fix flow support ---
 from homeassistant.helpers import aiohttp_client, device_registry as dr, entity_registry as er, issue_registry as ir
@@ -153,6 +154,8 @@ from .support import (
     get_device_identifier,
     get_issue_id,
     is_valid_event,
+    plain_placeholders,
+    plain_text,
     realign_hub_unique_id,
 )
 
@@ -430,6 +433,8 @@ class ControlUnit(BaseControlUnit):
         super().__init__(control_config=control_config, central=central)
         self._mqtt_consumer: MQTTConsumer | None = None
         self._auto_confirm_until: Final = control_config.auto_confirm_until
+        # The repair callbacks this control unit registered; they hold a reference to it.
+        self._repair_callbacks: Final[dict[str, Callable[..., Awaitable[Any]]]] = {}
         self._subscription_group: Final[SubscriptionGroup] = self._central.event_bus.create_subscription_group(
             name="homematicip_local"
         )
@@ -579,7 +584,15 @@ class ControlUnit(BaseControlUnit):
         self._diagnosis_repairs.reconcile(open_set=self.open_diagnoses)
         if self._enable_mqtt:
             self._mqtt_consumer = MQTTConsumer(hass=self._hass, central=self._central, mqtt_prefix=self._mqtt_prefix)
-            await self._mqtt_consumer.subscribe()
+            try:
+                await self._mqtt_consumer.subscribe()
+            except HomeAssistantError as err:
+                # The devices of the other interfaces do not depend on MQTT.
+                _LOGGER.warning(
+                    "MQTT is not available for %s, values of CUxD and CCU-Jack are not updated: %s",
+                    self._instance_name,
+                    err,
+                )
         # Remove orphaned entity registry entries (incl. disabled ones) whose
         # underlying data point no longer exists in the central. Deferred so
         # the aiohomematic scheduler can perform its initial hub data fetch
@@ -600,6 +613,11 @@ class ControlUnit(BaseControlUnit):
             self._mqtt_consumer.unsubscribe()
 
         self._subscription_group.unsubscribe_all()
+
+        for issue_id, repair_callback in self._repair_callbacks.items():
+            if REPAIR_CALLBACKS.get(issue_id) is repair_callback:
+                del REPAIR_CALLBACKS[issue_id]
+        self._repair_callbacks.clear()
 
         await super().stop_central(*args)
 
@@ -992,7 +1010,7 @@ class ControlUnit(BaseControlUnit):
                 severity=ir.IssueSeverity.WARNING,
                 learn_more_url="https://homematic-forum.de/forum/viewtopic.php?t=77531",
                 translation_key=issue.translation_key,
-                translation_placeholders=issue.translation_placeholders,
+                translation_placeholders=plain_placeholders(placeholders=issue.translation_placeholders),
             )
             return
         if issue.severity == IntegrationIssueSeverity.ERROR:
@@ -1004,7 +1022,7 @@ class ControlUnit(BaseControlUnit):
                 is_fixable=False,
                 severity=ir.IssueSeverity.ERROR,
                 translation_key=issue.translation_key,
-                translation_placeholders=issue.translation_placeholders,
+                translation_placeholders=plain_placeholders(placeholders=issue.translation_placeholders),
             )
 
     def _handle_callback_state(self, event: SystemStatusChangedEvent) -> None:
@@ -1025,7 +1043,7 @@ class ControlUnit(BaseControlUnit):
                 is_fixable=False,
                 severity=ir.IssueSeverity.ERROR,
                 translation_key="callback_server_failed",
-                translation_placeholders={"interface_id": interface_id},
+                translation_placeholders={"interface_id": plain_text(text=interface_id)},
             )
 
     def _handle_central_state(self, event: SystemStatusChangedEvent) -> bool:
@@ -1071,7 +1089,7 @@ class ControlUnit(BaseControlUnit):
                 is_fixable=False,
                 severity=ir.IssueSeverity.ERROR,
                 translation_key="client_failed",
-                translation_placeholders={"interface_id": interface_id},
+                translation_placeholders={"interface_id": plain_text(text=interface_id)},
             )
 
     def _handle_connection_state(self, event: SystemStatusChangedEvent) -> None:
@@ -1092,7 +1110,7 @@ class ControlUnit(BaseControlUnit):
                 is_fixable=False,
                 severity=ir.IssueSeverity.ERROR,
                 translation_key="connection_failed",
-                translation_placeholders={"interface_id": interface_id},
+                translation_placeholders={"interface_id": plain_text(text=interface_id)},
             )
         self._hass.bus.async_fire(
             event_type=f"{DOMAIN}.interface_connection_changed",
@@ -1191,7 +1209,7 @@ class ControlUnit(BaseControlUnit):
                 translation_placeholders={
                     "instance_name": self._instance_name,
                     "reason": reason_text,
-                    "interface_id": event.failure_interface_id or "Unknown",
+                    "interface_id": plain_text(text=event.failure_interface_id or "Unknown"),
                 },
             )
             _LOGGER.error(
@@ -1312,7 +1330,9 @@ class ControlUnit(BaseControlUnit):
                         interface_id=_interface_id, address_names={_address: device_name}
                     )
 
-                REPAIR_CALLBACKS[issue_id] = partial(_fix_callback, _interface_id=interface_id, _address=address)
+                self._repair_callbacks[issue_id] = REPAIR_CALLBACKS[issue_id] = partial(
+                    _fix_callback, _interface_id=interface_id, _address=address
+                )
 
                 ir.async_create_issue(
                     hass=self._hass,
@@ -1324,8 +1344,8 @@ class ControlUnit(BaseControlUnit):
                     translation_key="devices_delayed",
                     translation_placeholders={
                         "instance_name": self._instance_name,
-                        "interface_id": interface_id,
-                        "address": address,
+                        "interface_id": plain_text(text=interface_id),
+                        "address": plain_text(text=address),
                     },
                 )
 
@@ -1548,8 +1568,9 @@ class ControlConfig:
         self._host: Final[str] = self._data[CONF_HOST]
         self._username: Final[str] = self._data.get(CONF_USERNAME, "")
         self._password: Final[str] = self._data.get(CONF_PASSWORD, "")
-        self._tls: Final[bool] = self._data.get(CONF_TLS, False)
-        self._verify_tls: Final[bool] = self._data.get(CONF_VERIFY_TLS, False)
+        tls_settings = get_tls_settings(data=self._data)
+        self._tls: Final[bool] = tls_settings.tls
+        self._verify_tls: Final[bool] = tls_settings.verify_tls
         # loom-only connection inputs
         self._loom_token: Final[str | None] = self._data.get(CONF_LOOM_TOKEN)
         self._loom_port: Final[int | None] = self._data.get(CONF_LOOM_PORT)
@@ -1639,8 +1660,6 @@ class ControlConfig:
 
     async def check_config(self) -> None:
         """Check config. Throws BaseHomematicException on failure."""
-        if not self._check_instance_name_is_unique():
-            raise InvalidConfig("Instance name must be unique.")
         storage_directory = get_storage_directory(hass=self.hass)
         if self._backend == BACKEND_LOOM:
             loom_check_config = await self.hass.async_add_import_executor_job(_import_loom_check_config)
@@ -1690,15 +1709,6 @@ class ControlConfig:
     async def create_control_unit_temp(self) -> ControlUnitTemp:
         """Create a temporary control unit asynchronously."""
         return await ControlUnitTemp.async_create(control_config=self._temporary_config)
-
-    def _check_instance_name_is_unique(self) -> bool:
-        """Check if instance_name is unique in HA."""
-        for entry in self.hass.config_entries.async_entries(domain=DOMAIN):
-            if entry.entry_id == self.entry_id or len(entry.data) == 0:
-                continue
-            if hasattr(entry.data, CONF_INSTANCE_NAME) and entry.data[CONF_INSTANCE_NAME] == self.instance_name:
-                return False
-        return True
 
     async def _create_ccu_central(self) -> CentralUnit:
         """Create the central unit for ccu callbacks."""
@@ -1799,6 +1809,24 @@ class ControlConfig:
         # The loom adapter duck-types CentralUnit; aiohomematic's Protocol
         # metaclass blocks subclassing, so a cast is the only bridge.
         return cast(CentralUnit, central)
+
+
+class TlsSettings(NamedTuple):
+    """The TLS settings of an entry."""
+
+    tls: bool
+    verify_tls: bool
+
+
+def get_tls_settings(*, data: Mapping[str, Any]) -> TlsSettings:
+    """
+    Return the TLS settings of an entry's data.
+
+    A key that is absent means what the backend's setup form shows: on for
+    openccu-loom, off for a direct CCU connection.
+    """
+    default = data.get(CONF_BACKEND, DEFAULT_BACKEND) == BACKEND_LOOM
+    return TlsSettings(tls=data.get(CONF_TLS, default), verify_tls=data.get(CONF_VERIFY_TLS, default))
 
 
 class LoomBoxKwargs(TypedDict, total=False):

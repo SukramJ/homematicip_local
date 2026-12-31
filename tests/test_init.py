@@ -13,7 +13,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from aiohomematic.central.events import SystemStatusChangedEvent
-from aiohomematic.const import IDENTIFIER_SEPARATOR, CentralState, DeviceTriggerEventType
+from aiohomematic.const import IDENTIFIER_SEPARATOR, CentralState, DeviceTriggerEventType, FailureReason
 from aiohomematic.exceptions import AuthFailure
 from aiohomematic.model.support import generate_channel_unique_id
 import custom_components.homematicip_local
@@ -43,8 +43,10 @@ from custom_components.homematicip_local.const import (
     ISSUE_TYPE_CONNECTION,
 )
 from custom_components.homematicip_local.control_unit import ControlUnit, hub_key_from_name_slug
+from custom_components.homematicip_local.repairs import REPAIR_CALLBACKS
 from custom_components.homematicip_local.support import get_issue_id, realign_hub_unique_id
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import (
     area_registry as ar,
@@ -171,6 +173,58 @@ class TestSetupEntry:
 
         assert mock_config_entry_v2.state == ConfigEntryState.LOADED
         assert "has already been setup" not in caplog.text
+
+    async def test_failure_after_the_start_leaves_nothing_either(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_v2: MockConfigEntry,
+        mock_control_unit: ControlUnit,
+    ) -> None:
+        """What fails once the central runs stops it again and unloads the platforms."""
+        mock_control_unit.start_central = AsyncMock()
+        mock_control_unit.stop_central = AsyncMock()
+        with (
+            patch("custom_components.homematicip_local.find_free_port", return_value=8765),
+            patch(
+                "custom_components.homematicip_local.control_unit.ControlConfig.create_control_unit",
+                return_value=mock_control_unit,
+            ),
+        ):
+            mock_config_entry_v2.add_to_hass(hass)
+            with patch("custom_components.homematicip_local.async_register_cards", side_effect=RuntimeError("no")):
+                assert await hass.config_entries.async_setup(mock_config_entry_v2.entry_id) is False
+            await hass.async_block_till_done()
+            mock_control_unit.stop_central.assert_awaited_once()
+
+            assert await hass.config_entries.async_reload(mock_config_entry_v2.entry_id) is True
+            await hass.async_block_till_done()
+        assert mock_config_entry_v2.state == ConfigEntryState.LOADED
+
+    async def test_reload_leaves_no_stop_listener(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_v2: MockConfigEntry,
+        mock_control_unit: ControlUnit,
+    ) -> None:
+        """The listener for the end of Home Assistant holds the control unit, so unloading removes it."""
+        mock_control_unit.start_central = AsyncMock()
+        mock_control_unit.stop_central = AsyncMock()
+        before = hass.bus.async_listeners().get(EVENT_HOMEASSISTANT_STOP, 0)
+        with (
+            patch("custom_components.homematicip_local.find_free_port", return_value=8765),
+            patch(
+                "custom_components.homematicip_local.control_unit.ControlConfig.create_control_unit",
+                return_value=mock_control_unit,
+            ),
+        ):
+            mock_config_entry_v2.add_to_hass(hass)
+            assert await hass.config_entries.async_setup(mock_config_entry_v2.entry_id)
+            await hass.async_block_till_done()
+            loaded = hass.bus.async_listeners().get(EVENT_HOMEASSISTANT_STOP, 0)
+            assert loaded > before
+            assert await hass.config_entries.async_reload(mock_config_entry_v2.entry_id)
+            await hass.async_block_till_done()
+        assert hass.bus.async_listeners().get(EVENT_HOMEASSISTANT_STOP, 0) == loaded
 
     async def test_setup_entry(
         self,
@@ -2992,3 +3046,64 @@ class TestLegacyLoomBoxAccountTriggersReauth:
         create_control_unit.assert_not_called()
         flows = hass.config_entries.flow.async_progress_by_handler(HMIP_DOMAIN)
         assert [f["context"]["source"] for f in flows] == ["reauth"]
+
+
+class TestLoomTlsMigration:
+    """An entry keeps the connection it has when an absent TLS setting changes its meaning."""
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            pytest.param({"backend": BACKEND_LOOM}, (False, False), id="absent"),
+            pytest.param({"backend": BACKEND_LOOM, "tls": True}, (True, False), id="tls only"),
+            pytest.param({"backend": BACKEND_LOOM, "tls": True, "verify_tls": True}, (True, True), id="both"),
+            pytest.param({"backend": BACKEND_CCU}, (None, None), id="ccu"),
+        ],
+    )
+    async def test_migration(
+        self, hass: HomeAssistant, data: dict[str, Any], expected: tuple[bool | None, bool | None]
+    ) -> None:
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, version=18, minor_version=1, data={"instance_name": "x", **data})
+        entry.add_to_hass(hass)
+        assert await custom_components.homematicip_local.async_migrate_entry(hass, entry)
+        assert (entry.version, entry.minor_version) == (18, 2)
+        assert (entry.data.get("tls"), entry.data.get("verify_tls")) == expected
+
+
+class TestRejectedCredentialDuringStart:
+    """A credential refused while the central starts leads to the sign-in dialog."""
+
+    async def test_event_during_start_starts_reauth(self, hass: HomeAssistant) -> None:
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, unique_id="ABC", data={"instance_name": "x", "host": "h"})
+        entry.add_to_hass(hass)
+        handlers: dict[type, Any] = {}
+
+        def subscribe(*, event_type: type, event_key: Any, handler: Any) -> None:
+            handlers[event_type] = handler
+
+        async def start() -> None:
+            await handlers[SystemStatusChangedEvent](
+                SystemStatusChangedEvent(
+                    timestamp=datetime.now(),
+                    central_state=CentralState.DEGRADED,
+                    degraded_interfaces={"x-HmIP-RF": FailureReason.AUTH},
+                )
+            )
+
+        central = MagicMock(url="http://h", model="CCU3", version="3")
+        central.name = "x"
+        central.start = start
+        central.event_bus.create_subscription_group.return_value.subscribe = subscribe
+        control_config = MagicMock(hass=hass, entry_id=entry.entry_id, backend=BACKEND_CCU)
+        control = ControlUnit(control_config=control_config, central=central, catalog=MagicMock())
+        with patch.object(MockConfigEntry, "async_start_reauth") as start_reauth:
+            await control.start_central()
+        start_reauth.assert_called_once_with(hass)
+
+        # Stopping releases the repair callbacks of this control unit only.
+        own, other = MagicMock(), MagicMock()
+        control._repair_callbacks.update({"own": own, "taken_over": own})  # pylint: disable=protected-access
+        central.stop = AsyncMock()
+        with patch.dict(REPAIR_CALLBACKS, {"own": own, "taken_over": other}, clear=True):
+            await control.stop_central()
+            assert {"taken_over": other} == REPAIR_CALLBACKS
