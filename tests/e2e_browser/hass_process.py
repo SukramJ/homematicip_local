@@ -121,6 +121,9 @@ def _write_config(config_dir: Path, *, port: int, entry: dict[str, Any]) -> None
     if public_key := os.environ.get("E2E_EDITOR_PUBLIC_KEY"):
         # The daemon under test is signed for this run (tests/e2e/sign_editor.py).
         # Its key goes into a copy, so the integration itself has no way to add one.
+        # Without an __init__.py the package of this checkout would win: Home
+        # Assistant runs with the checkout on its import path.
+        (custom / "__init__.py").touch()
         shutil.copytree(_INTEGRATION_DIR, integration)
         with (integration / "loom_editor_signature.py").open("a", encoding="utf-8") as module:
             module.write(f"\nEDITOR_PUBLIC_KEYS[{KEY_ID!r}] = {public_key!r}\n")
