@@ -43,7 +43,7 @@ All backup management is done through the standard Home Assistant backup UI:
 
 ## Backup Button
 
-The integration creates a **"Create Backup"** button entity on the CCU device. Pressing it creates a standalone CCU system backup (`.sbk` file) on demand — independent of the HA backup system.
+The integration creates a **"Create Backup"** button entity on the CCU device. Pressing it creates a standalone CCU system backup (`.sbk` file) on demand — independent of the HA backup system. Administrators and automations can use it; for other users Home Assistant refuses the press.
 
 The button is only created for OpenCCU backends and is available as long as the CCU is reachable. The resulting backup file is saved to the backup directory.
 
@@ -65,6 +65,8 @@ This directory is created automatically when the first backup is made. It contai
 | `*.sbk`       | CCU system backups                         |
 
 Home Assistant backup archives (`.tar`) are not stored here.
+
+Every backup is a file of its own: if the name exists, the new file gets a number (`…_2.sbk`). Only the user that runs Home Assistant can read the files. The integration does not remove old backups by itself.
 
 ---
 

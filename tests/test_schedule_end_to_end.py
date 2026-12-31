@@ -72,6 +72,7 @@ class TestNonClimateGetScheduleEndToEnd:
         mock_device.name = "Hallway Dimmer"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
 
         with patch(
             "custom_components.homematicip_local.services._async_get_hm_device_by_service_data",
@@ -97,6 +98,7 @@ class TestNonClimateGetScheduleEndToEnd:
         mock_device.name = "Test Switch"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
 
         with patch(
             "custom_components.homematicip_local.services._async_get_hm_device_by_service_data",
@@ -126,6 +128,7 @@ class TestNonClimateSetScheduleEndToEnd:
         mock_device.name = "Unsupported Device"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_SCHEDULE_DATA: {}}
 
         with (
@@ -151,6 +154,7 @@ class TestNonClimateSetScheduleEndToEnd:
         mock_device.name = "Test Switch"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_SCHEDULE_DATA: schedule_data}
 
         with patch(
@@ -186,6 +190,7 @@ class TestClimateScheduleProfileEndToEnd:
         mock_device.name = "Living Room Thermostat"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_PROFILE: "P1"}
 
         with patch(
@@ -215,6 +220,7 @@ class TestClimateScheduleProfileEndToEnd:
         mock_device.name = "Living Room Thermostat"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_PROFILE: "P1", ATTR_SIMPLE_PROFILE_DATA: profile_data}
 
         with patch(
@@ -257,6 +263,7 @@ class TestClimateScheduleWeekdayEndToEnd:
         mock_device.name = "Living Room Thermostat"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_PROFILE: "P1", ATTR_WEEKDAY: "MONDAY"}
 
         with patch(
@@ -284,6 +291,7 @@ class TestClimateScheduleWeekdayEndToEnd:
         mock_device.name = "Living Room Thermostat"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {
             ATTR_PROFILE: "P1",
             ATTR_WEEKDAY: "MONDAY",
@@ -327,6 +335,7 @@ class TestCopyScheduleEndToEnd:
         target_device.name = "Target Thermostat"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_TARGET_DEVICE_ID: "target_device_id"}
 
         with (
@@ -357,6 +366,7 @@ class TestCopyScheduleEndToEnd:
         mock_device.name = "Living Room Thermostat"
 
         mock_service = MagicMock()
+        mock_service.context.user_id = None
         mock_service.data = {ATTR_SOURCE_PROFILE: "P1", ATTR_TARGET_PROFILE: "P2"}
 
         with patch(

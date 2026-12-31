@@ -667,8 +667,20 @@
         }
     }, 
     "exceptions": {
+        "backup_filename_invalid": {
+            "message": "Das System hat das Backup nicht mit einem einfachen Dateinamen benannt. Es wurde nichts gespeichert."
+        }, 
         "backup_not_supported": {
             "message": "{name} kann kein Backup erstellen: Dieses System unterstützt keine Backups."
+        }, 
+        "command_replaced": {
+            "message": "Der Befehl für {name} wurde nicht ausgeführt: Ein neuerer Befehl ist an seine Stelle getreten."
+        }, 
+        "display_text_too_long": {
+            "message": "Der Text für das Display ist länger als {max_length} Zeichen."
+        }, 
+        "entry_not_loaded": {
+            "message": "{name} ist gerade nicht verbunden."
         }, 
         "firmware_needs_newer_system": {
             "message": "Die Datei braucht die CCU-Firmware {min_system_version} oder neuer."
@@ -687,6 +699,9 @@
         }, 
         "preset_mode_not_supported": {
             "message": "{entity_id} bietet die Voreinstellung {preset_mode} im Modus {hvac_mode} nicht an."
+        },
+        "unknown_system_variable": {
+            "message": "Home Assistant kennt auf {name} keine Systemvariable mit dem Namen {variable}."
         }
     }, 
     "issues": {
@@ -1561,7 +1576,7 @@
                     "name": "Parametersatzschlüssel"
                 }, 
                 "retry": {
-                    "description": "Bei vorübergehenden Fehlern wiederholen (Standard: true)", 
+                    "description": "Nach einem vorübergehenden Fehler wiederholen. Standard: ein, aber aus bei einem Befehl, der ein Schloss oder ein Tor öffnet oder eine Taste drückt", 
                     "name": "Wiederholen"
                 }, 
                 "rx_mode": {
@@ -1729,7 +1744,7 @@
                     "name": "Parameter"
                 }, 
                 "retry": {
-                    "description": "Bei vorübergehenden Fehlern wiederholen (Standard: true)", 
+                    "description": "Nach einem vorübergehenden Fehler wiederholen. Standard: ein, aber aus bei einem Befehl, der ein Schloss oder ein Tor öffnet oder eine Taste drückt", 
                     "name": "Wiederholen"
                 }, 
                 "rx_mode": {

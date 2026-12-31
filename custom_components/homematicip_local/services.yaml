@@ -557,7 +557,6 @@ set_device_value:
             - "BURST"
             - "WAKEUP"
     retry:
-      default: true
       selector:
         boolean:
 
@@ -635,7 +634,6 @@ put_paramset:
             - "BURST"
             - "WAKEUP"
     retry:
-      default: true
       selector:
         boolean:
 

@@ -86,7 +86,7 @@ from .support import (
     loom_forbidden_error,
     realign_hub_unique_id,
 )
-from .websocket_api import async_register_websocket_commands
+from .websocket_api import async_discard_sessions, async_register_websocket_commands
 
 HA_VERSION = AwesomeVersion(HA_VERSION_STR)
 HomematicConfigEntry: TypeAlias = ConfigEntry[ControlUnit]
@@ -387,6 +387,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -
     # Finally stop the central unit
     if hasattr(entry, "runtime_data") and (control := entry.runtime_data):
         await control.stop_central()
+    async_discard_sessions(hass=hass, entry_id=entry.entry_id)
     if len(async_get_loaded_config_entries(hass=hass)) == 0:
         async_unregister_panel(hass)
         async_unregister_cards(hass)

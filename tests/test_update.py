@@ -478,7 +478,7 @@ class TestAioHomematicHubUpdateMethods:
             await hub_update.async_install(version="3.1.0", backup=True)
 
     @pytest.mark.asyncio
-    async def test_async_install_with_backup(self, hass: HomeAssistant) -> None:
+    async def test_async_install_with_backup(self, hass: HomeAssistant, tmp_path: Path) -> None:
         """Test async_install with backup."""
         hub_update = create_mock_hub_update()
         hub_update.hass = hass
@@ -488,9 +488,9 @@ class TestAioHomematicHubUpdateMethods:
         mock_backup_data.filename = "backup_2024.tar.gz"
         mock_backup_data.content = b"backup content"
         hub_update._cu.central.create_backup_and_download.return_value = mock_backup_data
+        hub_update._cu.backup_directory = str(tmp_path)
 
-        with patch.object(Path, "mkdir"), patch.object(Path, "write_bytes"):
-            await hub_update.async_install(version="3.1.0", backup=True)
+        await hub_update.async_install(version="3.1.0", backup=True)
 
         hub_update._cu.central.create_backup_and_download.assert_called_once()
         hub_update._data_point.install.assert_called_once()

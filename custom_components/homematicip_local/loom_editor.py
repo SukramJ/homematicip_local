@@ -523,13 +523,30 @@ async def ws_loom_editor_subscribe(
     def forward(frame: dict[str, Any]) -> None:
         connection.send_message(event_message(msg_id, frame))
 
+    # Registered before the wait, so that a connection that closes meanwhile is noticed.
+    remove: Callable[[], None] | None = None
+    closed = False
+
+    @callback
+    def unsubscribe() -> None:
+        nonlocal closed
+        closed = True
+        if remove is not None:
+            remove()
+
+    connection.subscriptions[msg_id] = unsubscribe
     try:
         remove = await relay.add_listener(on_frame=forward)
     except Exception as err:
+        connection.subscriptions.pop(msg_id, None)
+        if closed:
+            return
         if not _send_relay_error(connection=connection, msg_id=msg_id, err=err):
             raise
         return
-    connection.subscriptions[msg_id] = remove
+    if closed:
+        remove()
+        return
     connection.send_result(msg_id)
 
 
