@@ -514,6 +514,7 @@ class TestWsSessionLifecycle:
         hass: HomeAssistant,
         mock_loaded_config_entry: MockConfigEntry,
         hass_ws_client: Any,
+        hass_admin_user: Any,
         mock_facade: Mock,
     ) -> None:
         """Test that opening a session replaces an existing one."""
@@ -564,7 +565,7 @@ class TestWsSessionLifecycle:
 
         # New session should not be dirty
         sessions = hass.data.get(SESSIONS_KEY, {})
-        session_key = f"{entry_id}_VCU0000001:1_MASTER"
+        session_key = (entry_id, hass_admin_user.id, "VCU0000001:1", "MASTER")
         assert session_key in sessions
         assert sessions[session_key].is_dirty is False
 
@@ -573,6 +574,7 @@ class TestWsSessionLifecycle:
         hass: HomeAssistant,
         mock_loaded_config_entry: MockConfigEntry,
         hass_ws_client: Any,
+        hass_admin_user: Any,
         mock_facade: Mock,
     ) -> None:
         """Test session discard removes session."""
@@ -625,7 +627,7 @@ class TestWsSessionLifecycle:
 
         # Session should be gone
         sessions = hass.data.get(SESSIONS_KEY, {})
-        session_key = f"{entry_id}_VCU0000001:1_MASTER"
+        session_key = (entry_id, hass_admin_user.id, "VCU0000001:1", "MASTER")
         assert session_key not in sessions
 
     async def test_session_open_set_save(
@@ -633,6 +635,7 @@ class TestWsSessionLifecycle:
         hass: HomeAssistant,
         mock_loaded_config_entry: MockConfigEntry,
         hass_ws_client: Any,
+        hass_admin_user: Any,
         mock_facade: Mock,
     ) -> None:
         """Test session lifecycle: open, set, save."""
@@ -704,7 +707,7 @@ class TestWsSessionLifecycle:
 
         # Session should be removed after save
         sessions = hass.data.get(SESSIONS_KEY, {})
-        session_key = f"{entry_id}_VCU0000001:1_MASTER"
+        session_key = (entry_id, hass_admin_user.id, "VCU0000001:1", "MASTER")
         assert session_key not in sessions
 
     async def test_session_open_set_undo_redo(
