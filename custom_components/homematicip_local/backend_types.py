@@ -48,7 +48,7 @@ from aiohomematic.model.custom import (
 )
 from aiohomematic.model.event import ClickEvent
 from aiohomematic.model.generic import DpAction, DpButton
-from aiohomematic.model.hub import ProgramDpSwitch, SysvarDpSwitch
+from aiohomematic.model.hub import InstallModeDpButton, ProgramDpSwitch, SysvarDpSwitch
 
 if TYPE_CHECKING:
     from openccu_loom_client.compat.aiohomematic.model.alarm_panel import LoomDpAlarmControlPanel
@@ -60,6 +60,7 @@ _h: object | None
 _a: object | None
 _e: object | None
 _ls: object | None
+_hs: object | None
 try:
     from openccu_loom_client.compat.aiohomematic.model import (
         alarm_panel as _loom_alarm_panel,
@@ -69,8 +70,9 @@ try:
         hub as _loom_hub,
         last_seen as _loom_last_seen,
     )
+    from openccu_loom_client.compat.aiohomematic.model.hub import singletons as _loom_hub_singletons
 except ImportError:  # pragma: no cover - CCU-only install
-    _g = _c = _h = _a = _e = _ls = None
+    _g = _c = _h = _a = _e = _ls = _hs = None
 else:
     _g = _loom_generic
     _c = _loom_custom
@@ -78,6 +80,7 @@ else:
     _a = _loom_alarm_panel
     _e = _loom_event
     _ls = _loom_last_seen
+    _hs = _loom_hub_singletons
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -140,6 +143,7 @@ CLICK_EVENT = _pair(ClickEvent, "ClickEvent", _e)
 # ---- hub ----
 SYSVAR_DP_SWITCH = _pair(SysvarDpSwitch, "SysvarDpSwitch", _h)
 PROGRAM_DP_SWITCH = _pair(ProgramDpSwitch, "ProgramDpSwitch", _h)
+INSTALL_MODE_DP_BUTTON = _pair(InstallModeDpButton, "InstallModeDpButton", _hs)
 
 # ---- loom-only (no aiohomematic class) ----
 LOOM_DP_ALARM_CONTROL_PANEL: tuple[type[LoomDpAlarmControlPanel], ...] = _loom_only("LoomDpAlarmControlPanel", _a)
@@ -159,3 +163,8 @@ CUSTOM_DP_SOUND_PLAYER = _pair(CustomDpSoundPlayer, "CustomDpSoundPlayer", _c)
 CUSTOM_DP_IP_IRRIGATION_VALVE = _pair(CustomDpIpIrrigationValve, "CustomDpIpIrrigationValve", _c)
 CUSTOM_DP_IP_FIXED_COLOR_LIGHT = _pair(CustomDpIpFixedColorLight, "CustomDpIpFixedColorLight", _c)
 CUSTOM_DP_SOUND_PLAYER_LED = _pair(CustomDpSoundPlayerLed, "CustomDpSoundPlayerLed", _c)
+
+
+def is_install_mode_button(data_point: object) -> bool:
+    """Return whether a hub button starts pairing; the others run a program of the CCU."""
+    return isinstance(data_point, INSTALL_MODE_DP_BUTTON)

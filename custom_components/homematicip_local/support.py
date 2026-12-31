@@ -6,6 +6,7 @@ from collections.abc import Callable, Coroutine, Mapping
 from copy import deepcopy
 from functools import wraps
 import logging
+import math
 import re
 from typing import TYPE_CHECKING, Any, Final, TypeAlias, TypeVar, cast
 
@@ -74,6 +75,12 @@ _CHANNEL_NO_MIN: Final = 0
 _CHANNEL_NO_MAX: Final = 255
 _WAIT_FOR_MIN: Final = 0
 _WAIT_FOR_MAX: Final = 120
+_PARAMETER_NAME_PATTERN: Final = re.compile(r"[A-Za-z0-9_]{1,64}")
+# Generous limits: one day is what the action forms offer, and no thermostat reaches 100 °C.
+_DURATION_MAX: Final = 86400.0
+_TEMPERATURE_MAX: Final = 100.0
+# Far more than one line of a display shows. The text is also stored for every line.
+MAX_DISPLAY_TEXT_LENGTH: Final = 1000
 
 # aiohomematic prefixes only these routing-key kinds with the central id (see
 # ``generate_unique_id``); after the central-id slot the key starts with one of
@@ -178,6 +185,34 @@ def validate_wait_for(value: Any) -> int:
         raise vol.Invalid(f"Wait time must be between {_WAIT_FOR_MIN} and {_WAIT_FOR_MAX} seconds")
 
     return wait_time
+
+
+def _validate_finite(value: Any, *, name: str, maximum: float) -> float:
+    """Validate and return a finite number between zero and the maximum."""
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError) as err:
+        raise vol.Invalid(f"{name} must be a number, got {type(value).__name__}") from err
+    if not math.isfinite(number) or not 0 <= number <= maximum:
+        raise vol.Invalid(f"{name} must be between 0 and {maximum:g}")
+    return number
+
+
+def validate_duration(value: Any) -> float:
+    """Validate and return a duration in seconds, one day at most."""
+    return _validate_finite(value, name="Duration", maximum=_DURATION_MAX)
+
+
+def validate_temperature(value: Any) -> float:
+    """Validate and return a base temperature in degrees Celsius."""
+    return _validate_finite(value, name="Temperature", maximum=_TEMPERATURE_MAX)
+
+
+def validate_parameter_name(value: Any) -> str:
+    """Validate and return the name of a device parameter."""
+    if not isinstance(value, str) or _PARAMETER_NAME_PATTERN.fullmatch(value) is None:
+        raise vol.Invalid("Parameter names consist of up to 64 letters, digits and underscores")
+    return value
 
 
 def validate_device_address(value: Any) -> str:

@@ -667,11 +667,26 @@
         }
     }, 
     "exceptions": {
+        "backup_filename_invalid": {
+            "message": "The system named the backup in a way that is not a plain file name. Nothing was saved."
+        }, 
         "backup_not_supported": {
             "message": "{name} cannot create a backup: this system does not support backups."
         }, 
+        "command_replaced": {
+            "message": "The command for {name} was not carried out: a newer command took its place."
+        }, 
+        "display_text_too_long": {
+            "message": "The text for the display is longer than {max_length} characters."
+        }, 
+        "entry_not_loaded": {
+            "message": "{name} is not connected at the moment."
+        }, 
         "firmware_needs_newer_system": {
             "message": "The file needs CCU firmware {min_system_version} or newer."
+        }, 
+        "unknown_system_variable": {
+            "message": "Home Assistant does not know a system variable named {variable} on {name}."
         }
     }, 
     "issues": {
@@ -1542,7 +1557,7 @@
                     "name": "Paramset key"
                 }, 
                 "retry": {
-                    "description": "Retry on transient failures (default: true)", 
+                    "description": "Repeat after a transient failure. Default: on, but off for a command that opens a lock or a door or presses a key", 
                     "name": "Retry"
                 }, 
                 "rx_mode": {
@@ -1710,7 +1725,7 @@
                     "name": "Parameter"
                 }, 
                 "retry": {
-                    "description": "Retry on transient failures (default: true)", 
+                    "description": "Repeat after a transient failure. Default: on, but off for a command that opens a lock or a door or presses a key", 
                     "name": "Retry"
                 }, 
                 "rx_mode": {
