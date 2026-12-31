@@ -895,7 +895,7 @@ The integration provides a diagnostics download feature:
 3. Click the three dots menu (⋮)
 4. Select **Download diagnostics**
 
-This file contains useful connectivity and configuration data for troubleshooting.
+This file contains useful connectivity and configuration data for troubleshooting. Credentials, the address and serial number of the CCU and the device addresses are masked; the names you gave your entry and other names can still appear, so look through the file before you publish it.
 
 ---
 

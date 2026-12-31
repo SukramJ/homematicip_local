@@ -1,7 +1,7 @@
 ---
 translation_source: docs/troubleshooting/homeassistant_troubleshooting.md
-translation_date: 2026-12-06
-translation_source_hash: ce4d0e743e24
+translation_date: 2026-12-31
+translation_source_hash: d2de4ccad576
 ---
 
 # Häufige Probleme und Fehlerbehebung (Home Assistant)
@@ -901,7 +901,7 @@ Die Integration bietet eine Funktion zum Herunterladen der Diagnose:
 3. Auf das Drei-Punkte-Menü klicken
 4. **Download diagnostics** auswählen
 
-Diese Datei enthält nützliche Verbindungs- und Konfigurationsdaten für die Fehlerbehebung.
+Diese Datei enthält nützliche Verbindungs- und Konfigurationsdaten für die Fehlerbehebung. Anmeldedaten, Adresse und Seriennummer der CCU und die Geräteadressen sind unkenntlich gemacht; der Name des Eintrags und andere Namen können darin stehen, deshalb die Datei vor dem Veröffentlichen durchsehen.
 
 ---
 
