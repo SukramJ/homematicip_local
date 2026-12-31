@@ -24,7 +24,7 @@ This document provides comprehensive guidance for AI assistants working with the
 
 **Project Name:** Homematic(IP) Local for OpenCCU
 **Type:** Home Assistant Custom Integration
-**Version:** 2.15.1
+**Version:** 2.16.0
 **Primary Language:** Python 3.14+
 **Domain:** `homematicip_local`
 
@@ -1388,7 +1388,7 @@ make hass
 
 ### Version Information
 
-- **Current Version:** 2.15.1
+- **Current Version:** 2.16.0
 - **Minimum HA Version:** 2026.11.0+
 - **Python Target:** 3.14+ (CI tests on 3.14)
 - **aiohomematic Version:** 2026.12.17
@@ -1416,4 +1416,4 @@ make hass
 ---
 
 **Last Updated**: 2026-11-07
-**Version**: 2.15.1
+**Version**: 2.16.0
