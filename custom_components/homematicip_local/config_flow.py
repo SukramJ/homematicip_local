@@ -719,7 +719,8 @@ def _loom_discovery_data(*, host: str, port: int, name: str, properties: Mapping
     from openccu_loom_client import parse_txt_record  # noqa: PLC0415
 
     txt = parse_txt_record(properties=dict(properties))
-    base_path = txt.path or DEFAULT_LOOM_BASE_PATH
+    # The client may leave out a path it cannot use; the record is refused then, too.
+    base_path = txt.path or properties.get("path") or DEFAULT_LOOM_BASE_PATH
     if _is_loopback(host=host) or not _LOOM_BASE_PATH_SHAPE.fullmatch(base_path):
         return None
     return {
