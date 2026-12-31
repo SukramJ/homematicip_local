@@ -122,10 +122,6 @@ class AioHomematicAlarmControlPanel(AioHomematicAlarmEntity, AlarmControlPanelEn
             # differ nominally, hence the cast.
             data_point=cast("GenericHubDataPointProtocol", data_point),
         )
-        features = AlarmControlPanelEntityFeature(0)
-        for mode in data_point.supported_modes:
-            features |= _FEATURE_BY_MODE.get(mode, AlarmControlPanelEntityFeature(0))
-        self._attr_supported_features = features
 
     @property
     def _panel(self) -> LoomDpAlarmControlPanel:
@@ -175,6 +171,15 @@ class AioHomematicAlarmControlPanel(AioHomematicAlarmEntity, AlarmControlPanelEn
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the panel's live detail (mode, countdown, readiness, incident)."""
         return dict(self._panel.attributes)
+
+    @property
+    @override
+    def supported_features(self) -> AlarmControlPanelEntityFeature:
+        """Return the modes the panel can be armed in; an edit of the area changes them while running."""
+        features = AlarmControlPanelEntityFeature(0)
+        for mode in self._panel.supported_modes:
+            features |= _FEATURE_BY_MODE.get(mode, AlarmControlPanelEntityFeature(0))
+        return features
 
     @handle_homematic_errors
     @override

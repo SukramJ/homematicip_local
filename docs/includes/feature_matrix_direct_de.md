@@ -1,4 +1,4 @@
-<!-- Erzeugt von script/generate_feature_matrix.py aus openccu-data 2026.12.8. Nicht von Hand bearbeiten. -->
+<!-- Erzeugt von script/generate_feature_matrix.py aus openccu-data 2026.12.14. Nicht von Hand bearbeiten. -->
 
 | Bereich | Funktion | Lieferung | CCU | OpenCCU | OpenCCU HA-App | CCU-Jack | Homegear |
 | --- | --- | --- | :---: | :---: | :---: | :---: | :---: |
@@ -29,7 +29,7 @@
 
 **Bedingungen:**
 
-1. OpenCCU nightly seit 3.89.14.20261204 (`valuechange`)
+1. OpenCCU ab 3.89.16.20261223 (`valuechange`)
 2. CCU-Jack-Werte werden standardmäßig gepollt; gepusht nur, wenn die Integration sie per MQTT liefert und CCU-Jack aus dem periodischen Refresh genommen ist (`interfaces_requiring_periodic_refresh`)
 
 **Varianten:**

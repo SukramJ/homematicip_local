@@ -129,10 +129,10 @@ homematicip_local/
 
 ### Runtime Dependencies
 
-- **aiohomematic** (v2026.12.15) - Core async library for Homematic device communication
-- **aiohomematic-config** (v2026.12.0) - Device configuration metadata
-- **openccu-data** (v2026.12.8) - CCU configuration metadata (translations, easymodes, link profiles, feature catalog, diagnosis catalogue); pulled in by aiohomematic and pinned in the manifest. The integration imports its diagnosis catalogue (`diagnosis_repairs.py` turns `central.diagnoses` into Repairs issues), and `script/generate_diagnosis_strings.py` writes the `diagnosis_*` issue texts of `strings.json` and the translations from it — `script/check_flow_translations.py` fails when they drift, so a pin bump is followed by a run of the generator. `script/generate_feature_matrix.py` renders the docs' backend feature matrix (`docs/includes/feature_matrix_*.md`) from its feature catalog, and `tests/test_feature_overview.py` fails when those files drift
-- **openccu-loom-client** (v2026.12.20) - Client for the openccu-loom backend (Beta)
+- **aiohomematic** (v2026.12.17) - Core async library for Homematic device communication
+- **aiohomematic-config** (v2026.12.2) - Device configuration metadata
+- **openccu-data** (v2026.12.14) - CCU configuration metadata (translations, easymodes, link profiles, feature catalog, diagnosis catalogue); pulled in by aiohomematic and pinned in the manifest. The integration imports its diagnosis catalogue (`diagnosis_repairs.py` turns `central.diagnoses` into Repairs issues), and `script/generate_diagnosis_strings.py` writes the `diagnosis_*` issue texts of `strings.json` and the translations from it — `script/check_flow_translations.py` fails when they drift, so a pin bump is followed by a run of the generator. `script/generate_feature_matrix.py` renders the docs' backend feature matrix (`docs/includes/feature_matrix_*.md`) from its feature catalog, and `tests/test_feature_overview.py` fails when those files drift
+- **openccu-loom-client** (v2026.12.21) - Client for the openccu-loom backend (Beta)
 - **Home Assistant Core** - Minimum version: 2026.11.0+
 - **Python 3.14+** (target version for development)
 
@@ -143,7 +143,7 @@ homematicip_local/
 - **pylint** (4.2.1) - Code linting
 - **ruff** (0.17.8) - Fast Python linter and formatter
 - **prek** (0.6.2) - Git hooks manager (Rust-based pre-commit alternative)
-- **aiohomematic-test-support** (2026.12.15) - Mock test data
+- **aiohomematic-test-support** (2026.12.17) - Mock test data
 - **async-upnp-client** (0.49.2) - UPnP discovery
 - **uv** - Fast Python package installer (preferred over pip)
 
@@ -587,10 +587,14 @@ The integration uses a modern, user-friendly multi-step configuration flow:
 - ✅ **Backend-Aware Flow Titles**: `flow_title` carries a `{backend}` placeholder (`aiohomematic` / `openccu-loom Beta`), so discovery cards (SSDP vs. mDNS), reauth and reconfigure dialogs show which backend a flow targets
 - ✅ **Backend-Neutral Device Identifiers**: The HA device identifier is composed by the integration — `ControlUnit.device_identifier()` / `support.get_device_identifier()` build `<address>@<instance_name>-<interface>` from the interface *type*, never from a backend's own `interface_id`. The two backends disagree on that id's leading component (aiohomematic uses the HA instance name, the openccu-loom daemon its own CCU name), so keying devices on it re-created every device entry on a backend switch and lost the `device_id` with its area and automations. For the direct-CCU backend the composed value is byte-identical to `Device.identifier`. `_async_migrate_device_identifiers` moves legacy entries over before the platforms are forwarded (plain rename; merge into the older entry when both exist). **Never key a device on `hm_device.identifier` again, and never parse an interface id back out of an identifier** — device actions/triggers/services resolve the device by address and read `interface_id` off the device
 - ✅ **Child Devices for Sub Devices**: With `sub_devices_enabled`, a channel group (`<device>-<group_no>`) and the schedule (`<device>-schedule`) are HA **child devices** of the physical device (`ChildDeviceInfo` with `parent_device_id`, HA ≥ 2026.9), never separate devices linked with `via_device`; only the device → central link and the virtual remotes stay `via_device`. `ControlUnit.ensure_parent_device_exists()` registers the parent with its full `DeviceInfo` and returns its id; the child itself is left to the entity platform. **Do not pre-create the child as a main device**: HA converts a legacy sub device in place (same identifiers, `device_id` kept) only when the config entry has not registered those identifiers as a main device in the same session, otherwise every entity of the child fails with `identifiers registered as a device and as a child device by the same config entry`. A child name carries no device prefix (HA composes parent + child + entity); the legacy `friendly_name` attribute is child + entity only. `dr.async_entries_for_config_entry` returns main devices only — children come from `dr.async_child_entries_for_config_entry` / `async_entries_for_parent_device`, are updated with `async_update_child_device`, cannot be reparented, and are removed (with their entities) together with their parent, which is why `_async_migrate_device_identifiers` hands the children of a merged-away parent over before removing it. `async_remove_config_entry_device` returns True for a child (and for a legacy sub device recognised by its identifier suffix) without calling `delete_device`: Home Assistant then removes just that child, while `delete_device` would remove the whole device and, on the loom backend, unpair it
-- ✅ **In-Place Backend Switch**: Setting up a CCU whose serial is already configured on the *other* backend switches the existing entry in place (abort reason `backend_switched`) instead of aborting with `already_configured`. The entry keeps its entry_id, instance name and advanced config (incl. `sub_devices_enabled`). An entry holds only its own backend's credentials: the switch drops the other set (`CCU_CREDENTIAL_KEYS` / `LOOM_CREDENTIAL_KEYS` in `const.py`), and a switch back asks for them in that backend's setup flow. **Never carry a credential across a switch** — openccu-loom-client refuses any credential beside a box token (`box_token is the only credential behind the box`), which left a switched entry in `SETUP_ERROR` (openccu-lite#20); the v17 → v18 migration cleans entries switched earlier. Non-credential keys such as the daemon port stay
+- ✅ **In-Place Backend Switch**: Setting up a CCU whose serial is already configured on the *other* backend switches the existing entry in place (abort reason `backend_switched`) — after the user confirmed the step `backend_switch`, the entry is unchanged until then — instead of aborting with `already_configured`. The entry keeps its entry_id, instance name and advanced config (incl. `sub_devices_enabled`). An entry holds only its own backend's credentials: the switch drops the other set (`CCU_CREDENTIAL_KEYS` / `LOOM_CREDENTIAL_KEYS` in `const.py`), and a switch back asks for them in that backend's setup flow. **Never carry a credential across a switch** — openccu-loom-client refuses any credential beside a box token (`box_token is the only credential behind the box`), which left a switched entry in `SETUP_ERROR` (openccu-lite#20); the v17 → v18 migration cleans entries switched earlier. Non-credential keys such as the daemon port stay
 - ✅ **Loom Sub-Device Toggle**: The openccu-loom setup flow (manual form and discovered-daemon token step) offers `sub_devices_enabled` directly, defaulting to enabled (`DEFAULT_LOOM_ENABLE_SUB_DEVICES`)
 - ✅ **Serial-Keyed Manual Loom Setup**: The manual loom form validates the daemon, lists its CCUs and routes into the shared CCU-selection step, so manual entries get the same serial-based dedup and in-place backend switch as discovered daemons (the user-chosen instance name is kept)
 - ✅ **Single-Reload Entry Updates**: `_async_update_reload_and_abort_entry` / `_async_update_entry_and_reload` (used by reauth, reconfigure, both backend-switch paths and the confirmed mDNS host move) schedule a reload only when the entry's update listener will not already reload it — never use `ConfigFlow.async_update_reload_and_abort` here (double reload, deprecated with HA 2026.12)
+- ✅ **Ask Before Sending or Changing**: The flow sends no credential over an unencrypted connection, contacts no announced daemon and repoints no entry before the user agreed: `central_unencrypted` (the CCU offers no TLS; `_async_probe_ccu_tls` finds out by a handshake without a credential), the checkbox `allow_unencrypted` in the loom credential forms, `loom_discovery_confirm`, `loom_other_ccu` (the daemon does not serve the entry's CCU, compared by `serial` and `key_serial`) and the options step `move` / `reconfigure_move` (another CCU serial). A rejected certificate raises `LoomCertificateError` and never leads to plain HTTP
+- ✅ **No Stored Secret In A Form**: No schema carries a stored password or token as a default; an empty field keeps the stored one
+- ✅ **Foreign Text Is Plain Text**: Names, addresses and error texts of a CCU, a daemon or an announcement go through `support.plain_text()` before they reach a dialog or a repair issue, because the frontend renders both as Markdown. The flows do that for every description placeholder (`_PlainPlaceholdersMixin`); a new issue does it itself
+- ✅ **One Name, One MQTT Prefix Per Entry**: A new entry needs an instance name no other entry uses, and an MQTT prefix of its own (`async_get_mqtt_prefix_rival`); existing duplicates keep loading, a shared prefix gets the repair issue `mqtt_prefix_shared`
 - ✅ **Loom Discovery Dedup**: `async_step_zeroconf` suppresses the daemon card once it is configured — per CCU serial when the daemon announces them (TXT key `ccus`; a configured CCU announced at another host/port gets a confirmation card before the entry moves, never an automatic follow-up; a serial on the CCU backend keeps the card as the backend-switch path), with a host/port fallback for pre-`ccus` daemons; `_async_create_loom_entry` clears lingering passive cards of the daemon it just handled
 
 ### Service Registration Pattern
@@ -927,7 +931,7 @@ ruff check --select F401,F841 custom_components/
 
 Config entry migrations (`async_migrate_entry` in `__init__.py`) are **only needed** when the **data structure** stored in config entries changes.
 
-**Current version:** 18 (as of 2026-11)
+**Current version:** 18.2 (`ENTRY_VERSION` / `ENTRY_MINOR_VERSION` in `const.py`, as of 2026-12). Raise the minor version for a change an earlier release can still read, so that a downgrade keeps loading the entry
 
 **Migration is required when:**
 
@@ -1387,8 +1391,8 @@ make hass
 - **Current Version:** 2.15.1
 - **Minimum HA Version:** 2026.11.0+
 - **Python Target:** 3.14+ (CI tests on 3.14)
-- **aiohomematic Version:** 2026.12.15
-- **openccu-loom-client Version:** 2026.12.20. Its wire layer is generated against daemon API `21.27.0`
+- **aiohomematic Version:** 2026.12.17
+- **openccu-loom-client Version:** 2026.12.21. Its wire layer is generated against daemon API `21.27.0`
   (`openccu_loom_client.wire.const.DAEMON_API_VERSION`), but that number no longer gates the
   connection: `_report_api_version` **logs and never raises** — a warning when the majors differ,
   an info line when only the minors do. Refusing on it was wrong in both directions, because the

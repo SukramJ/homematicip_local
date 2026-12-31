@@ -9,12 +9,14 @@
             "reauth_successful": "Erneute Authentifizierung erfolgreich. Verbindung wiederhergestellt.", 
             "reconfigure_failed": "Der zu ändernde Konfigurationseintrag konnte nicht gefunden werden", 
             "reconfigure_moved": "Auf die neue Hardware umgezogen. Der Eintrag wird mit der neuen Seriennummer neu geladen.", 
-            "reconfigure_successful": "Verbindungseinstellungen wurden erfolgreich aktualisiert"
+            "reconfigure_successful": "Verbindungseinstellungen wurden erfolgreich aktualisiert", 
+            "too_many_discoveries": "Es warten bereits zu viele gefundene Systeme. Bitte zuerst diese einrichten oder ignorieren."
         }, 
         "error": {
             "cannot_connect": "Verbindung zur CCU [{invalid_items}] nicht möglich. Bitte überprüfe: 1) Der Hostname/die IP-Adresse ist korrekt, 2) Die CCU ist eingeschaltet und erreichbar, 3) Keine Firewall blockiert die Verbindung.", 
             "detection_failed": "Verbindung zur CCU [{invalid_items}] nicht möglich. Bitte überprüfe: 1) Der Hostname/die IP-Adresse ist korrekt, 2) Die CCU ist eingeschaltet und erreichbar, 3) Benutzername und Passwort sind korrekt (Groß-/Kleinschreibung beachten), 4) Der Benutzer hat Admin-Rechte auf der CCU, 5) Keine Firewall blockiert die Verbindung.", 
             "incompatible_version": "Der OpenCCU-Loom-Daemon und diese Integration passen nicht zusammen: Sie erwarten unterschiedliche Generationen der Verbindung zwischen ihnen. Aktualisiere den Daemon oder diese Integration, sodass beide aktuell sind, und versuche es erneut.", 
+            "instance_name_in_use": "Ein anderer Eintrag dieser Integration verwendet diesen Namen bereits. Bitte einen anderen wählen.", 
             "interface_not_available": "Die folgenden Schnittstellen sind auf der CCU nicht verfügbar: [{invalid_items}]. Diese Schnittstellen wurden bei der Backend-Erkennung nicht gefunden. Bitte deaktiviere sie oder überprüfe, ob sie auf deiner CCU installiert und gestartet sind.", 
             "invalid_auth": "Authentifizierung bei CCU [{invalid_items}] fehlgeschlagen. Bitte überprüfe: 1) Benutzername und Passwort sind korrekt (Groß-/Kleinschreibung beachten), 2) Der Benutzer hat Admin-Rechte auf der CCU, 3) Das Passwort enthält nur erlaubte Zeichen: A-Z, a-z, 0-9 und .!$():;#-", 
             "invalid_config": "Ungültige Konfiguration: [{invalid_items}]. Bitte überprüfe die eingegebenen Werte und versuche es erneut.", 
@@ -23,8 +25,11 @@
             "loom_box_pairing_not_local": "Die openccu-lite-Box koppelt sich nur mit Aufrufern aus ihren lokalen Netzen.", 
             "loom_box_pairing_off": "Die openccu-lite-Box erlaubt Programmen nicht, Zugriff anzufragen. Schalte es auf der Seite der API-Tokens der Box ein, oder erstelle dort ein Token mit dem Scope addon:openccu-loom.", 
             "loom_box_pairing_refused": "Die openccu-lite-Box hat die Kopplungsanfrage abgelehnt (zu viele Anfragen, oder eine kürzliche Ablehnung). Bitte versuche es in ein paar Minuten erneut.", 
+            "loom_certificate": "Home Assistant vertraut dem Zertifikat von [{invalid_items}] nicht, deshalb wurde nichts gesendet. Installiere ein vertrauenswürdiges Zertifikat oder schalte „TLS-Zertifikat prüfen“ aus, wenn du sicher bist, dass es dein System ist. Die Verbindung ist dann verschlüsselt, die Identität der Gegenseite wird aber nicht geprüft.", 
             "loom_no_credential": "Füge ein API-Token ein oder schalte das Koppeln ein.", 
             "loom_no_supported_login": "Der Daemon unter {host} bietet weder ein API-Token noch das Koppeln als Anmeldung an, daher kann sich Home Assistant nicht mit ihm verbinden. Prüfe die Anmelde-Einstellungen des Daemons.", 
+            "loom_unencrypted": "Die Verbindung ist nicht verschlüsselt. Bestätige, dass du dich trotzdem anmelden möchtest, oder richte zuerst TLS ein.", 
+            "mqtt_prefix_in_use": "Der Eintrag {other} verwendet dieses MQTT-Präfix bereits. Die Topics nennen die CCU nicht, deshalb würden Werte beider vermischt. Bitte ein anderes Präfix eintragen.", 
             "no_ccus": "Der Daemon meldet keine CCUs.", 
             "pairing_expired": "Die Kopplungsanfrage ist abgelaufen. Bitte erneut versuchen.", 
             "pairing_mismatch": "Kopplung abgebrochen: Das vom Daemon gemeldete Zertifikat ist nicht das dieser Verbindung — möglicher Eingriff in die Verbindung.", 
@@ -69,7 +74,7 @@
                     "disable_config_panel": "Das Gerätekonfigurations-Panel aus der Seitenleiste ausblenden.", 
                     "enable_system_notifications": "Benachrichtigungen für Verbindungsprobleme und Gerätefehler in Home Assistant anzeigen.", 
                     "light_last_brightness_enabled": "Wenn aktiviert, schalten Lichter mit der letzten Helligkeitsstufe ein, anstatt mit 100%.", 
-                    "listen_on_all_ip": "Aktivieren, wenn Home Assistant in Docker oder einer VM läuft. Erforderlich wenn die IP von HA sich von der Host-IP unterscheidet.", 
+                    "listen_on_all_ip": "Aktivieren, wenn Home Assistant in Docker oder einer VM läuft. Erforderlich wenn die IP von HA sich von der Host-IP unterscheidet. Der Callback-Port ist dann in jedem Netzwerk offen, mit dem dieses Gerät verbunden ist, nicht nur zur CCU, und er verlangt keine Anmeldung. Sorge dafür, dass er aus anderen Netzwerken nicht erreichbar ist, zum Beispiel mit einer Firewall. Ohne eigenen Callback-Port wird bei jedem Start ein freier Port gewählt.", 
                     "mqtt_enabled": "Erforderlich für CUxD- und CCU-Jack-Geräteunterstützung. Erfordert MQTT-Broker verbunden mit Home Assistant.", 
                     "mqtt_prefix": "In CCU-Jack konfiguriertes MQTT-Topic-Präfix. Leer lassen, wenn CCU-Jack MQTT-Bridge nicht verwendet wird.", 
                     "optional_settings": "Experimentelle Funktionen aktivieren, um neue Funktionalitäten auszuprobieren. Diese Funktionen können sich ändern oder in zukünftigen Versionen entfernt werden.", 
@@ -83,6 +88,10 @@
                 }, 
                 "description": "Schritt {step_current} von {step_total}: Erweiterte Parameter konfigurieren", 
                 "title": "Erweiterte Einstellungen"
+            }, 
+            "backend_switch": {
+                "description": "Die CCU mit der Seriennummer {serial} ist bereits als {name} eingerichtet.\n\n- Heutige Verbindung: {old}\n- Nach der Umstellung: {new}\n\nDer Eintrag behält Einstellungen, Entitäten und Verlauf, seine gespeicherten Anmeldedaten werden gelöscht. Stelle nur um, wenn du die neue Adresse kennst: Danach laufen alle Zustände und Befehle dieser CCU darüber. Schließe den Dialog, um den Eintrag zu lassen, wie er ist.", 
+                "title": "Vorhandenen Eintrag umstellen?"
             }, 
             "central": {
                 "data": {
@@ -100,6 +109,10 @@
                 }, 
                 "description": "Schritt {step_current} von {step_total}: CCU-Verbindung konfigurieren", 
                 "title": "CCU-Verbindung"
+            }, 
+            "central_unencrypted": {
+                "description": "Zu {host} wurde keine verschlüsselte Verbindung gefunden. Wenn du fortfährst, werden Benutzername, Passwort und alle Befehle unverschlüsselt gesendet, und andere im selben Netzwerk können sie mitlesen.\n\nFür eine verschlüsselte Verbindung schließe den Dialog, sorge dafür, dass die CCU über TLS erreichbar ist, und beginne neu.", 
+                "title": "Verbindung ist nicht verschlüsselt"
             }, 
             "detect": {
                 "description": "Backend-Typ und verfügbare Schnittstellen werden erkannt...", 
@@ -127,8 +140,8 @@
                 }, 
                 "data_description": {
                     "custom_port_config": "Aktivieren um nicht-standard Ports auf der nächsten Seite zu konfigurieren. Andernfalls werden Ports automatisch basierend auf TLS-Einstellung gesetzt.", 
-                    "tls": "TLS für verschlüsselte Kommunikation mit der CCU aktivieren.", 
-                    "verify_tls": "Das TLS-Zertifikat der CCU überprüfen. Bei selbstsignierten Zertifikaten deaktivieren."
+                    "tls": "TLS für verschlüsselte Kommunikation mit der CCU aktivieren. Ist es aus, werden Benutzername, Passwort und alle Befehle unverschlüsselt gesendet, und andere im selben Netzwerk können sie mitlesen.", 
+                    "verify_tls": "Das TLS-Zertifikat der CCU überprüfen. Bei selbstsignierten Zertifikaten deaktivieren. Ist es aus, ist die Verbindung verschlüsselt, aber ein anderes Gerät könnte sich als die CCU ausgeben."
                 }, 
                 "description": "Schritt {step_current} von {step_total}: TLS und Schnittstellen konfigurieren. Erkannt: {detected_interfaces}", 
                 "title": "TLS und Schnittstellenauswahl"
@@ -152,22 +165,32 @@
             }, 
             "loom_credentials": {
                 "data": {
+                    "allow_unencrypted": "Diese Verbindung ohne Verschlüsselung verwenden", 
                     "loom_box": "Über eine openccu-lite-Box", 
                     "loom_box_token": "openccu-lite-Box-Token (optional)", 
                     "loom_pair": "Mit dem Daemon koppeln (zeigt einen Code)", 
                     "loom_token": "API-Bearer-Token"
                 }, 
                 "data_description": {
+                    "allow_unencrypted": "Die Verbindung zu {address} ist nicht verschlüsselt: Andere im selben Netzwerk können das Token und alle Befehle mitlesen. Bevor du das einschaltest, wird nichts gesendet. Kann der Daemon HTTPS, richte das zuerst ein.", 
                     "loom_box": "Nur wenn der Daemon auf einer openccu-lite-Box läuft (openccu-lite 1.0.0-dev.36 oder neuer): Die Verbindung läuft dann über den Webserver der Box (Pfad /addons/loom/ auf der Box), und Home Assistant koppelt sich mit der Box für ein Token, das ihn öffnet — der Administrator der Box bestätigt die Anfrage auf der Statusseite der Box. Der Host ist dann die Box, TLS bezieht sich auf den Webserver der Box, und das API-Token bleibt leer. Gekoppelte Box-Tokens haben Operator-Rechte.", 
                     "loom_box_token": "Nur für eine Verbindung über eine openccu-lite-Box: ein API-Token der Box mit dem Scope addon:openccu-loom (oder Vollzugriff), angelegt auf der Token-Seite der Box. Lässt du es leer, koppelt sich Home Assistant stattdessen mit der Box — der Administrator der Box bestätigt die Anfrage auf der Statusseite der Box. Gekoppelte Box-Tokens haben Operator-Rechte.", 
                     "loom_pair": "Statt ein Token einzufügen: Der Daemon zeigt hier einen sechsstelligen Code, den du in dessen Weboberfläche unter Einstellungen → API-Tokens eintippst. Gekoppelte Tokens haben Operator-Rechte; für Backups, Systemupdate und Geräte-Löschen ein Admin-Token einfügen."
                 }, 
-                "description": "**Beta:** Das openccu-loom-Backend befindet sich noch in Erprobung – die direkte CCU-Verbindung bleibt der empfohlene Weg.\n\nAm Daemon unter {host} anmelden. Es werden nur die Anmeldewege angezeigt, die der Daemon anbietet: auf einer openccu-lite-Box ist das allein das Box-Token.", 
+                "description": "**Beta:** Das openccu-loom-Backend befindet sich noch in Erprobung – die direkte CCU-Verbindung bleibt der empfohlene Weg.\n\nAm Daemon unter {address} anmelden. Es werden nur die Anmeldewege angezeigt, die der Daemon anbietet: auf einer openccu-lite-Box ist das allein das Box-Token.", 
                 "title": "Am OpenCCU-Loom-Daemon anmelden (Beta)"
+            }, 
+            "loom_discovery_confirm": {
+                "description": "Ein Daemon mit dem Namen {name} hat sich unter {address} gemeldet. Eine solche Meldung kann jeder im Netzwerk senden.\n\nFahre fort, wenn du dich mit ihm verbinden möchtest. Home Assistant fragt den Daemon dann, welche Anmeldung er anbietet.", 
+                "title": "OpenCCU-Loom-Daemon gefunden (Beta)"
             }, 
             "loom_move": {
                 "description": "Ein Daemon für {serial} meldet sich unter {new}. Der Eintrag {name} spricht mit {old}.\n\nStelle nur um, wenn du den Daemon selbst dorthin verlegt hast: Das Anmelde-Token des Eintrags wird an die neue Adresse gesendet.", 
                 "title": "OpenCCU-Loom umgezogen?"
+            }, 
+            "loom_other_ccu": {
+                "description": "Der Eintrag {name} gehört zur CCU mit der Seriennummer {serial}, dieser Daemon bedient aber andere CCUs: {centrals}.\n\nFahre nur fort, wenn es dieselbe Installation ist. Schließe sonst den Dialog und prüfe die Adresse.", 
+                "title": "Andere CCU?"
             }, 
             "loom_pick": {
                 "data": {
@@ -185,6 +208,7 @@
             }, 
             "loom_token": {
                 "data": {
+                    "allow_unencrypted": "Diese Verbindung ohne Verschlüsselung verwenden", 
                     "loom_box": "Über eine openccu-lite-Box", 
                     "loom_box_token": "openccu-lite-Box-Token (optional)", 
                     "loom_pair": "Mit dem Daemon koppeln (zeigt einen Code)", 
@@ -192,12 +216,13 @@
                     "sub_devices_enabled": "Untergeräte-Entitäten erstellen"
                 }, 
                 "data_description": {
+                    "allow_unencrypted": "Die Verbindung zu {address} ist nicht verschlüsselt: Andere im selben Netzwerk können das Token und alle Befehle mitlesen. Bevor du das einschaltest, wird nichts gesendet. Kann der Daemon HTTPS, richte das zuerst ein.", 
                     "loom_box": "Nur wenn der Daemon auf einer openccu-lite-Box läuft (openccu-lite 1.0.0-dev.36 oder neuer): Die Verbindung läuft dann über den Webserver der Box (Pfad /addons/loom/ auf der Box), und Home Assistant koppelt sich mit der Box für ein Token, das ihn öffnet — der Administrator der Box bestätigt die Anfrage auf der Statusseite der Box. Der Host ist dann die Box, TLS bezieht sich auf den Webserver der Box, und das API-Token bleibt leer. Gekoppelte Box-Tokens haben Operator-Rechte.", 
                     "loom_box_token": "Nur für eine Verbindung über eine openccu-lite-Box: ein API-Token der Box mit dem Scope addon:openccu-loom (oder Vollzugriff), angelegt auf der Token-Seite der Box. Lässt du es leer, koppelt sich Home Assistant stattdessen mit der Box — der Administrator der Box bestätigt die Anfrage auf der Statusseite der Box. Gekoppelte Box-Tokens haben Operator-Rechte.", 
                     "loom_pair": "Statt ein Token einzufügen: Der Daemon zeigt hier einen sechsstelligen Code, den du in dessen Weboberfläche unter Einstellungen → API-Tokens eintippst. Gekoppelte Tokens haben Operator-Rechte; für Backups, Systemupdate und Geräte-Löschen ein Admin-Token einfügen.", 
                     "sub_devices_enabled": "Teilt Geräte mit mehreren Kanalgruppen in ein Hauptgerät mit Untergeräten auf. Entitäten werden basierend auf ihrer Kanalgruppe dem entsprechenden Untergerät zugeordnet."
                 }, 
-                "description": "**Beta:** Das openccu-loom-Backend befindet sich noch in Erprobung – die direkte CCU-Verbindung bleibt der empfohlene Weg.\n\nAm gefundenen Daemon „{name}\" unter {host} anmelden. Es werden nur die Anmeldewege angezeigt, die der Daemon anbietet: auf einer openccu-lite-Box ist das allein das Box-Token.", 
+                "description": "**Beta:** Das openccu-loom-Backend befindet sich noch in Erprobung – die direkte CCU-Verbindung bleibt der empfohlene Weg.\n\nAm gefundenen Daemon „{name}\" unter {address} anmelden. Es werden nur die Anmeldewege angezeigt, die der Daemon anbietet: auf einer openccu-lite-Box ist das allein das Box-Token.", 
                 "title": "Am OpenCCU-Loom-Daemon anmelden (Beta)"
             }, 
             "port_config": {
@@ -225,7 +250,7 @@
                     "username": "CCU Benutzername"
                 }, 
                 "data_description": {
-                    "password": "Groß-/Kleinschreibung beachten. Erlaubte Zeichen: A-Z, a-z, 0-9 und .!$():;#-", 
+                    "password": "Groß-/Kleinschreibung beachten. Erlaubte Zeichen: A-Z, a-z, 0-9 und .!$():;#- Leer lassen, um das gespeicherte Passwort zu behalten.", 
                     "username": "Groß-/Kleinschreibung beachten. Benutzer muss die Administratorrolle haben"
                 }, 
                 "description": "Schritt {step_current} von {step_total}: Authentifizierung für {host} ist fehlgeschlagen. Bitte neue Zugangsdaten eingeben.", 
@@ -254,7 +279,7 @@
                     "username": "CCU Benutzername"
                 }, 
                 "data_description": {
-                    "password": "Groß-/Kleinschreibung beachten. Erlaubte Zeichen: A-Z, a-z, 0-9 und .!$():;#-", 
+                    "password": "Groß-/Kleinschreibung beachten. Erlaubte Zeichen: A-Z, a-z, 0-9 und .!$():;#- Leer lassen, um das gespeicherte Passwort zu behalten.", 
                     "username": "Groß-/Kleinschreibung beachten. Benutzer muss die Administratorrolle haben"
                 }, 
                 "description": "Schritt {step_current} von {step_total}: Verbindungseinstellungen aktualisieren", 
@@ -274,8 +299,8 @@
                 }, 
                 "data_description": {
                     "custom_port_config": "Aktivieren um nicht-standard Ports auf der nächsten Seite zu konfigurieren. Andernfalls werden Ports automatisch basierend auf TLS-Einstellung gesetzt.", 
-                    "tls": "TLS für verschlüsselte Kommunikation mit der CCU aktivieren.", 
-                    "verify_tls": "Das TLS-Zertifikat der CCU überprüfen. Bei selbstsignierten Zertifikaten deaktivieren."
+                    "tls": "TLS für verschlüsselte Kommunikation mit der CCU aktivieren. Ist es aus, werden Benutzername, Passwort und alle Befehle unverschlüsselt gesendet, und andere im selben Netzwerk können sie mitlesen.", 
+                    "verify_tls": "Das TLS-Zertifikat der CCU überprüfen. Bei selbstsignierten Zertifikaten deaktivieren. Ist es aus, ist die Verbindung verschlüsselt, aber ein anderes Gerät könnte sich als die CCU ausgeben."
                 }, 
                 "description": "Schritt {step_current} von {step_total}: TLS und Schnittstellen konfigurieren", 
                 "title": "TLS und Schnittstellenauswahl"
@@ -292,6 +317,7 @@
                 "data_description": {
                     "loom_box_token": "Das API-Token der openccu-lite-Box, mit dem sich dieser Eintrag verbindet (Scope addon:openccu-loom oder Vollzugriff, von der Token-Seite der Box). Füge ein neues ein, um es zu ersetzen; leer gelassen bleibt das gespeicherte Token erhalten.", 
                     "loom_port": "Wird bei der Verbindung über eine openccu-lite-Box nicht verwendet: Dann gilt der Port des Box-Webservers (443 mit TLS, 80 ohne).", 
+                    "loom_token": "Ein Token aus der Weboberfläche des Daemons unter Einstellungen → API-Tokens. Leer gelassen bleibt das gespeicherte Token.", 
                     "tls": "Nur wenn der Daemon HTTPS anbietet (ein Zertifikat ist in seinen north.rest.tls-Einstellungen eingerichtet). Ab Werk spricht der Daemon unverschlüsseltes HTTP auf 8119; mit eingeschaltetem TLS schlägt die Verbindung dann fehl. Über eine openccu-lite-Box bezieht sich TLS stattdessen auf den Webserver der Box."
                 }, 
                 "description": "Verbindung zum OpenCCU-Loom-Daemon aktualisieren. Ein Eintrag, der sich über eine openccu-lite-Box verbindet, bearbeitet hier sein Box-Token, jeder andere sein API-Token; ein Wechsel zwischen Box und direkter Verbindung geschieht nicht hier.", 
@@ -901,6 +927,10 @@
             "description": "Der Eintrag **{instance_name}** gehört zur CCU mit der Seriennummer `{serial}`. In openccu-loom gibt es keine CCU mit dieser Seriennummer. Das passiert, wenn eine CCU in openccu-loom entfernt und neu hinzugefügt wurde.\n\nIn openccu-loom sind derzeit eingerichtet:\n{centrals}\n\nDie Entitäten funktionieren weiter, aber die Gerätekonfiguration lässt sich nicht öffnen. Home Assistant kann nicht erkennen, welche CCU die richtige ist, oder ein anderer Eintrag verwendet sie bereits.\n\nSo lässt es sich beheben:\n- In openccu-loom die Einstellungen der richtigen CCU öffnen, `{serial}` als „Schlüsselanker (Seriennummer)“ eintragen und diesen Eintrag neu laden.\n- Falls ein anderer Eintrag diese CCU bereits verwendet, den nicht mehr benötigten Eintrag löschen.", 
             "title": "openccu-loom kennt die CCU von {instance_name} nicht mehr"
         }, 
+        "mqtt_prefix_shared": {
+            "description": "Die Einträge **{instance_name}** und **{other}** hören auf dasselbe MQTT-Präfix. Die Topics nennen die CCU nicht, deshalb kann ein Wert der einen CCU bei der anderen erscheinen.\n\nGib jeder CCU in CCU-Jack ein eigenes Präfix und trage es in den erweiterten Einstellungen des Eintrags ein.", 
+            "title": "{instance_name} und {other} verwenden dasselbe MQTT-Präfix"
+        }, 
         "new_device_firmware": {
             "description": "eQ-3 hat neuere Firmware für Geräte von **{instance_name}**:\n\n{firmware}\n\nEs wurde nichts heruntergeladen. Um sie auf der CCU abzulegen, öffne die Homematic-Gerätekonfiguration, wähle den Tab **Geräte-Firmware** und suche bei eQ-3. Die CCU überträgt sie danach an die Geräte.\n\nWenn du diese Meldungen nicht willst, schalte die tägliche Suche auf der Firmware-Seite von openccu-loom aus.", 
             "title": "Neue Gerätefirmware für {instance_name}"
@@ -927,11 +957,15 @@
         }
     }, 
     "options": {
+        "abort": {
+            "already_configured": "Der Eintrag mit der Seriennummer {serial} ist bereits konfiguriert"
+        }, 
         "error": {
             "cannot_connect": "Verbindung zur CCU [{invalid_items}] nicht möglich. Bitte überprüfe: 1) Der Hostname/die IP-Adresse ist korrekt, 2) Die CCU ist eingeschaltet und erreichbar, 3) Keine Firewall blockiert die Verbindung.", 
             "incompatible_version": "Der OpenCCU-Loom-Daemon und diese Integration passen nicht zusammen: Sie erwarten unterschiedliche Generationen der Verbindung zwischen ihnen. Aktualisiere den Daemon oder diese Integration, sodass beide aktuell sind, und versuche es erneut.", 
             "invalid_auth": "Authentifizierung bei CCU [{invalid_items}] fehlgeschlagen. Bitte überprüfe: 1) Benutzername und Passwort sind korrekt (Groß-/Kleinschreibung beachten), 2) Der Benutzer hat Admin-Rechte auf der CCU, 3) Das Passwort enthält nur erlaubte Zeichen: A-Z, a-z, 0-9 und .!$():;#-", 
             "invalid_config": "Ungültige Konfiguration: [{invalid_items}]. Bitte überprüfe die eingegebenen Werte und versuche es erneut.", 
+            "mqtt_prefix_in_use": "Der Eintrag {other} verwendet dieses MQTT-Präfix bereits. Die Topics nennen die CCU nicht, deshalb würden Werte beider vermischt. Bitte ein anderes Präfix eintragen.", 
             "unknown": "Ein unerwarteter Fehler ist aufgetreten. Bitte überprüfe die Home Assistant Protokolle für weitere Details."
         }, 
         "step": {
@@ -960,7 +994,7 @@
                     "disable_config_panel": "Das Gerätekonfigurations-Panel aus der Seitenleiste ausblenden.", 
                     "enable_system_notifications": "Persistente Benachrichtigungen für Systemereignisse wie Netzwerkprobleme oder nicht erreichbare Geräte aktivieren.", 
                     "light_last_brightness_enabled": "Wenn aktiviert, schalten Lichter mit der letzten Helligkeitsstufe ein, anstatt mit 100%.", 
-                    "listen_on_all_ip": "Aktivieren, wenn Home Assistant in Docker oder einer VM läuft. Erforderlich wenn die IP von HA sich von der Host-IP unterscheidet.", 
+                    "listen_on_all_ip": "Aktivieren, wenn Home Assistant in Docker oder einer VM läuft. Erforderlich wenn die IP von HA sich von der Host-IP unterscheidet. Der Callback-Port ist dann in jedem Netzwerk offen, mit dem dieses Gerät verbunden ist, nicht nur zur CCU, und er verlangt keine Anmeldung. Sorge dafür, dass er aus anderen Netzwerken nicht erreichbar ist, zum Beispiel mit einer Firewall. Ohne eigenen Callback-Port wird bei jedem Start ein freier Port gewählt.", 
                     "mqtt_enabled": "MQTT aktivieren um Callbacks für CCU-Jack und CUxD zu nutzen", 
                     "mqtt_prefix": "Das für die CCU-Jack-Brücke verwendete MQTT-Präfix", 
                     "optional_settings": "Experimentelle Funktionen aktivieren, um neue Funktionalitäten auszuprobieren. Diese Funktionen können sich ändern oder in zukünftigen Versionen entfernt werden.", 
@@ -978,7 +1012,7 @@
                     "username": "CCU Benutzername"
                 }, 
                 "data_description": {
-                    "password": "Groß-/Kleinschreibung beachten. Erlaubte Zeichen: A-Z, a-z, 0-9 und .!$():;#-", 
+                    "password": "Groß-/Kleinschreibung beachten. Erlaubte Zeichen: A-Z, a-z, 0-9 und .!$():;#- Leer lassen, um das gespeicherte Passwort zu behalten.", 
                     "username": "Groß-/Kleinschreibung beachten. Benutzer muss die Administratorrolle haben"
                 }, 
                 "description": "Verbindungseinstellungen zur CCU konfigurieren", 
@@ -1010,8 +1044,8 @@
                 }, 
                 "data_description": {
                     "custom_port_config": "Aktivieren um auf der nächsten Seite nicht-Standard-Ports zu konfigurieren. Andernfalls werden Ports automatisch basierend auf TLS gesetzt.", 
-                    "tls": "TLS für verschlüsselte Kommunikation mit der CCU aktivieren.", 
-                    "verify_tls": "Das TLS-Zertifikat der CCU überprüfen. Bei selbstsignierten Zertifikaten deaktivieren."
+                    "tls": "TLS für verschlüsselte Kommunikation mit der CCU aktivieren. Ist es aus, werden Benutzername, Passwort und alle Befehle unverschlüsselt gesendet, und andere im selben Netzwerk können sie mitlesen.", 
+                    "verify_tls": "Das TLS-Zertifikat der CCU überprüfen. Bei selbstsignierten Zertifikaten deaktivieren. Ist es aus, ist die Verbindung verschlüsselt, aber ein anderes Gerät könnte sich als die CCU ausgeben."
                 }, 
                 "description": "TLS und Schnittstellen konfigurieren", 
                 "title": "TLS und Schnittstellenauswahl"
@@ -1047,10 +1081,19 @@
                 "data_description": {
                     "loom_box_token": "Das API-Token der openccu-lite-Box, mit dem sich dieser Eintrag verbindet (Scope addon:openccu-loom oder Vollzugriff, von der Token-Seite der Box). Füge ein neues ein, um es zu ersetzen; leer gelassen bleibt das gespeicherte Token erhalten.", 
                     "loom_port": "Wird bei der Verbindung über eine openccu-lite-Box nicht verwendet: Dann gilt der Port des Box-Webservers (443 mit TLS, 80 ohne).", 
+                    "loom_token": "Ein Token aus der Weboberfläche des Daemons unter Einstellungen → API-Tokens. Leer gelassen bleibt das gespeicherte Token.", 
                     "tls": "Nur wenn der Daemon HTTPS anbietet (ein Zertifikat ist in seinen north.rest.tls-Einstellungen eingerichtet). Ab Werk spricht der Daemon unverschlüsseltes HTTP auf 8119; mit eingeschaltetem TLS schlägt die Verbindung dann fehl. Über eine openccu-lite-Box bezieht sich TLS stattdessen auf den Webserver der Box."
                 }, 
                 "description": "Mit einem openccu-loom-Daemon verbinden. Der Daemon verwaltet CCU-Verbindung, Interfaces und Callbacks. Ein Eintrag, der sich über eine openccu-lite-Box verbindet, bearbeitet hier sein Box-Token, jeder andere sein API-Token; ein Wechsel zwischen Box und direkter Verbindung geschieht nicht hier.", 
                 "title": "OpenCCU-Loom-Daemon"
+            }, 
+            "loom_other_ccu": {
+                "description": "Der Eintrag {name} gehört zur CCU mit der Seriennummer {serial}, dieser Daemon bedient aber andere CCUs: {centrals}.\n\nFahre nur fort, wenn es dieselbe Installation ist. Schließe sonst den Dialog und prüfe die Adresse.", 
+                "title": "Andere CCU?"
+            }, 
+            "move": {
+                "description": "Die Verbindung erreicht eine CCU mit der Seriennummer {new_serial}, der Eintrag {name} gehört aber zur CCU mit der Seriennummer {old_serial}.\n\nWenn das dieselbe Installation auf neuer Hardware ist (zum Beispiel nach dem Einspielen eines Backups), bestätige, um den Eintrag dorthin umzuziehen. Geräte, Entitäten, Verlauf, Bereiche und Automationen bleiben erhalten; Systemvariablen, Programme und die übrigen Hub-Entitäten behalten ihre Entitäts-IDs und werden auf die neue Seriennummer umgeschlüsselt. Ist es eine andere CCU, schließe diesen Dialog und richte sie stattdessen als neuen Eintrag ein.", 
+                "title": "Auf neue Hardware umziehen?"
             }, 
             "permissions": {
                 "data": {

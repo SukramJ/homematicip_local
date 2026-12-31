@@ -161,6 +161,7 @@ class AioHomematicButton(AioHomematicGenericEntity[DpButton], ButtonEntity):
     """Representation of the Homematic(IP) Local for OpenCCU button."""
 
     @override
+    @handle_homematic_errors
     async def async_press(self) -> None:
         """Execute a button press."""
         await self._data_point.press()
@@ -186,6 +187,7 @@ class AioHomematicProgramButton(AioHomematicGenericHubEntity, ButtonEntity):
         }
 
     @override
+    @handle_homematic_errors
     async def async_press(self) -> None:
         """Execute a button press; pairing is reserved for administrators and automations."""
         if is_install_mode_button(self._data_point):

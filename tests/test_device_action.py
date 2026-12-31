@@ -20,11 +20,13 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry, mock_device_registry
 
 from aiohomematic.const import IDENTIFIER_SEPARATOR
+from aiohomematic.exceptions import NoConnectionException
 from custom_components.homematicip_local import DOMAIN as HMIP_DOMAIN
 from custom_components.homematicip_local.device_action import ACTION_SCHEMA
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_DEVICE_ID, CONF_DOMAIN, CONF_TYPE
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 
 from tests.const import INTERFACE_ID
@@ -341,3 +343,30 @@ class TestAsyncCallActionSkipsForeignDataPoints:
         )
 
         matching.send_value.assert_awaited_once_with(value=True)
+
+
+class TestAsyncCallActionErrors:
+    """A key press that does not reach the device."""
+
+    @pytest.mark.asyncio
+    async def test_a_failed_press_is_an_error_of_home_assistant(
+        self, hass: HomeAssistant, device_reg: dr.DeviceRegistry, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The automation shows the reason."""
+        from custom_components.homematicip_local import device_action as da
+
+        monkeypatch.setattr(da, "DP_ACTION_OR_BUTTON", (_FakeActionDp,))
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={}, state=ConfigEntryState.LOADED)
+        device_entry = _add_device_with_identifiers(
+            hass, device_reg, entry, address="ABC0005", interface_id=INTERFACE_ID
+        )
+        data_point = _FakeActionDp(parameter="PRESS_SHORT", channel_no=1)
+        data_point.send_value.side_effect = NoConnectionException("no connection")
+        hm_device = Mock()
+        hm_device.generic_data_points = [data_point]
+        entry.runtime_data = _make_runtime_data(hm_device=hm_device)
+
+        with pytest.raises(HomeAssistantError, match="no connection"):
+            await da.async_call_action_from_config(
+                hass, {CONF_DEVICE_ID: device_entry.id, CONF_TYPE: "press_short", "subtype": 1}, {}, None
+            )

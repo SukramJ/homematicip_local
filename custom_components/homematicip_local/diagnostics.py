@@ -3,24 +3,41 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import asdict
 import re
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from aiohomematic.const import CONF_PASSWORD, CONF_USERNAME
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
+from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
 from . import HomematicConfigEntry
-from .const import CONF_LOOM_BOX_TOKEN, CONF_LOOM_TOKEN, LEGACY_LOOM_BOX_KEYS
+from .const import CONF_CALLBACK_HOST, CONF_LOOM_BOX_TOKEN, CONF_LOOM_INSTANCE_ID, CONF_LOOM_TOKEN, LEGACY_LOOM_BOX_KEYS
 from .control_unit import ControlUnit
 from .support import async_get_feature_overview
 
 # The loom backend carries its own secrets next to the CCU credentials: the
 # daemon bearer token, the openccu-lite box token, and the box web account an
 # entry from an earlier release may still hold until it pairs again.
-REDACT_CONFIG = {CONF_USERNAME, CONF_PASSWORD, CONF_LOOM_TOKEN, CONF_LOOM_BOX_TOKEN, *LEGACY_LOOM_BOX_KEYS}
+# The other keys identify the installation: the unique_id is the CCU serial, and
+# discovery_keys hold what the CCU or the daemon announced.
+REDACT_CONFIG = {
+    CONF_USERNAME,
+    CONF_PASSWORD,
+    CONF_LOOM_TOKEN,
+    CONF_LOOM_BOX_TOKEN,
+    *LEGACY_LOOM_BOX_KEYS,
+    CONF_CALLBACK_HOST,
+    CONF_HOST,
+    CONF_LOOM_INSTANCE_ID,
+    "discovery_keys",
+    "unique_id",
+}
+_REDACT_SYSTEM_INFORMATION: Final = {"serial", "hostname"}
+# Placeholders of a diagnosis that name the CCU, a host or a device.
+_REDACT_PLACEHOLDERS: Final = {"address", "advertised_host", "central", "host"}
 
 # Same shape the routing-key scoping in `__init__.py` recognises: ``CUX`` plus a
 # two-digit device type plus a five-digit running number, so ``CUX2801001``.
@@ -32,6 +49,46 @@ _CUXD_ADDRESS = re.compile(r"^CUX\d{7}", re.IGNORECASE)
 # time per report are bounded.
 _MAX_REPORTS: Final = 5
 _REPORT_TIMEOUT: Final = 10.0
+
+
+def _identifier_pattern(*, hosts: Iterable[str], identifiers: Iterable[str]) -> re.Pattern[str] | None:
+    """
+    Return the pattern that finds the identifiers of this installation in a text, or None without any.
+
+    A host name without a dot or colon may be an ordinary word ("ccu"), so it is
+    only looked for where a URL names its host.
+    """
+    parts = {re.escape(identifier) for identifier in identifiers if identifier}
+    for host in filter(None, hosts):
+        parts.add(re.escape(host) if "." in host or ":" in host else f"(?<=//){re.escape(host)}")
+    if not parts:
+        return None
+    # The longest first: a serial may start with a shorter identifier.
+    alternatives = "|".join(sorted(parts, key=len, reverse=True))
+    return re.compile(rf"(?<![A-Za-z0-9])(?:{alternatives})(?![A-Za-z0-9])", re.IGNORECASE)
+
+
+def _mask(*, value: Any, pattern: re.Pattern[str], masks: dict[str, str]) -> Any:
+    """
+    Return the diagnostics with every identifier replaced, in keys as well as in texts.
+
+    One identifier always gets the same replacement, so that a reader still
+    sees which lines belong to one device.
+    """
+    if isinstance(value, str):
+        return pattern.sub(
+            lambda match: masks.setdefault(match.group().upper(), f"**identifier {len(masks) + 1}**"), value
+        )
+    if isinstance(value, dict):
+        return {
+            _mask(value=key, pattern=pattern, masks=masks): _mask(value=item, pattern=pattern, masks=masks)
+            for key, item in value.items()
+        }
+    if isinstance(value, tuple):
+        return tuple(_mask(value=item, pattern=pattern, masks=masks) for item in value)
+    if isinstance(value, list):
+        return [_mask(value=item, pattern=pattern, masks=masks) for item in value]
+    return value
 
 
 async def _public_reports(*, get_report: Callable[..., Awaitable[Any]], report_ids: list[str]) -> list[dict[str, Any]]:
@@ -69,7 +126,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Homemat
         diag["models"] = device_registry.models
     else:
         diag["models"] = tuple(sorted({device.model for device in central.device_coordinator.devices}))
-    diag["system_information"] = async_redact_data(asdict(central.system_information), "serial")
+    diag["system_information"] = async_redact_data(asdict(central.system_information), _REDACT_SYSTEM_INFORMATION)
     diag["system_health"] = central.health.to_dict()
     # What the backend offers and how each value arrives. The catalog document itself
     # is left out: it is the static content of the pinned openccu-data release.
@@ -84,6 +141,12 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Homemat
     # publishes none.
     open_diagnoses = [diagnosis for _, diagnosis in sorted(control_unit.open_diagnoses.items())]
     diag["diagnoses"] = [diagnosis.to_wire() for diagnosis in open_diagnoses]
+    for diagnosis in diag["diagnoses"]:
+        # The central carries the name the user gave the CCU.
+        if central_name := diagnosis["scope"]["central"]:
+            diagnosis["scope"]["central"] = REDACTED
+            diagnosis["key"] = diagnosis["key"].replace(central_name, REDACTED)
+        diagnosis["placeholders"] = async_redact_data(diagnosis["placeholders"], _REDACT_PLACEHOLDERS)
     # The public report each diagnosis names; only a central that serves
     # reports has the accessor (the openccu-loom compat central).
     if (get_report := getattr(central, "get_public_diagnostic_report", None)) is not None:
@@ -126,4 +189,13 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Homemat
         deployment["daemon_centrals"] = central_count
     diag["deployment"] = deployment
 
-    return diag
+    pattern = _identifier_pattern(
+        hosts=(entry.data.get(CONF_HOST, ""), entry.data.get(CONF_CALLBACK_HOST) or ""),
+        identifiers=(
+            entry.unique_id or "",
+            getattr(central.system_information, "serial", None) or "",
+            *(device.address for device in central.device_coordinator.devices),
+            *(diagnosis.scope.device or "" for diagnosis in open_diagnoses),
+        ),
+    )
+    return diag if pattern is None else cast("dict[str, Any]", _mask(value=diag, pattern=pattern, masks={}))

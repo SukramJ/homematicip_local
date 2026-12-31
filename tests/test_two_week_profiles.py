@@ -61,6 +61,7 @@ class TestServices:
         """A climate service works although week_profile_data_point is the switch schedule."""
         device = _make_device()
         service = MagicMock()
+        service.context.user_id = None
         service.data = {ATTR_PROFILE: "P1"}
         with patch(
             "custom_components.homematicip_local.services._async_get_hm_device_by_service_data",
@@ -73,11 +74,13 @@ class TestServices:
     async def test_get_schedule_stays_on_the_switch_schedule(self) -> None:
         """The generic service keeps its target, as existing automations rely on it."""
         device = _make_device()
+        service = MagicMock()
+        service.context.user_id = None
         with patch(
             "custom_components.homematicip_local.services._async_get_hm_device_by_service_data",
             return_value=device,
         ):
-            result = await _async_service_get_schedule(hass=MagicMock(), service=MagicMock())
+            result = await _async_service_get_schedule(hass=MagicMock(), service=service)
         assert result == SWITCH_SCHEDULE
 
 

@@ -7,6 +7,7 @@ from typing import Any
 import probatio as vol
 
 from aiohomematic.const import Parameter
+from aiohomematic.exceptions import BaseHomematicException
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_DEVICE_ID, CONF_DOMAIN, CONF_TYPE
 from homeassistant.core import Context, HomeAssistant
@@ -95,4 +96,7 @@ async def async_call_action_from_config(
                 if not isinstance(dp, DP_ACTION_OR_BUTTON):
                     continue
                 if dp.parameter == action_type.upper() and dp.channel.no == action_subtype:
-                    await dp.send_value(value=True)
+                    try:
+                        await dp.send_value(value=True)
+                    except BaseHomematicException as err:
+                        raise HomeAssistantError(str(err)) from err

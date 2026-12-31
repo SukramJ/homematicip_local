@@ -28,6 +28,7 @@ from .const import (
     DOMAIN,
 )
 from .control_unit import signal_central_state_changed
+from .support import plain_text
 
 if TYPE_CHECKING:
     from .control_unit import ControlUnit
@@ -77,7 +78,7 @@ async def async_check_new_firmware(*, hass: HomeAssistant, entry: ConfigEntry[Co
         except BaseHomematicException as err:
             _LOGGER.debug("Could not read the new device firmware of %s: %s", entry.title, err)
             return
-    listed = "\n".join(f"- {item}" for item in firmware)
+    listed = "\n".join(f"- {plain_text(text=item)}" for item in firmware)
     issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
     if issue is not None and (issue.translation_placeholders or {}).get("firmware") != listed:
         # An issue the user ignored stays ignored while it exists; other

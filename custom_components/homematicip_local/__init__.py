@@ -31,7 +31,7 @@ from aiohomematic.support import find_free_port
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PORT, EVENT_HOMEASSISTANT_STOP, __version__ as HA_VERSION_STR
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.entity_registry import async_migrate_entries
 from homeassistant.util.hass_dict import HassKey
@@ -56,13 +56,17 @@ from .const import (
     CONF_LOOM_TOKEN,
     CONF_OPTIONAL_SETTINGS,
     CONF_SYS_SCAN_INTERVAL,
+    CONF_TLS,
     CONF_UN_IGNORES,
+    CONF_VERIFY_TLS,
     DEFAULT_AUTO_CONFIRM_NEW_DEVICES_TIMEOUT,
     DEFAULT_COMMAND_THROTTLE_INTERVAL,
     DEFAULT_DISABLE_CONFIG_PANEL,
     DEFAULT_ENABLE_SYSTEM_NOTIFICATIONS,
     DEFAULT_SYS_SCAN_INTERVAL,
     DOMAIN,
+    ENTRY_MINOR_VERSION,
+    ENTRY_VERSION,
     HMIP_LOCAL_MIN_HA_VERSION,
     HMIP_LOCAL_PLATFORMS,
     ISSUE_TYPE_CALLBACK,
@@ -76,6 +80,7 @@ from .entity_adds import async_cancel_entity_adds, async_create_entity_adds
 from .firmware_notice import async_follow_new_firmware
 from .loom_editor import async_register_loom_editor_view
 from .loom_serial import async_follow_loom_serial, loom_central_issue_id
+from .mqtt import async_update_mqtt_prefix_issues
 from .panel import async_register_cards, async_register_panel, async_unregister_cards, async_unregister_panel
 from .services import async_get_loaded_config_entries, async_setup_services, async_unload_services
 from .support import (
@@ -83,6 +88,7 @@ from .support import (
     async_delete_issues,
     get_aiohomematic_version,
     get_device_address_from_identifiers,
+    is_instance_name_used,
     loom_forbidden_error,
     realign_hub_unique_id,
 )
@@ -307,34 +313,46 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
     entity_adds.async_platforms_ready()
     try:
         await control.start_central()
-    except AuthFailure as err:
+        await _async_finish_setup(hass=hass, entry=entry, control=control)
+    except Exception as err:
         await _async_undo_forwarded_setup(hass=hass, entry=entry, control=control)
+        if (setup_error := _setup_error(entry=entry, err=err)) is not None:
+            raise setup_error from err
+        raise
+    return True
+
+
+def _setup_error(*, entry: HomematicConfigEntry, err: Exception) -> HomeAssistantError | None:
+    """Return the error that tells Home Assistant how to go on after a failed start, or None for any other failure."""
+    if isinstance(err, AuthFailure):
         _LOGGER.warning(
             "Authentication failed for %s. Triggering reauthentication flow",
             entry.data.get(CONF_INSTANCE_NAME),
         )
-        raise ConfigEntryAuthFailed("Authentication failed") from err
-    except _loom_incompatible_version_error() as err:
+        return ConfigEntryAuthFailed("Authentication failed")
+    # Before the general loom transport error, which it subclasses.
+    if isinstance(err, _loom_incompatible_version_error()):
         # Not a transient failure: the daemon on the other end speaks a
         # contract this build cannot, and retrying reaches the same daemon
         # with the same answer until somebody upgrades one side. Raising
         # ConfigEntryError stops the retry loop and tells the user, where
         # ConfigEntryNotReady would retry forever behind a spinner.
-        #
-        # Must be caught after AuthFailure and before the handler for the
-        # general loom transport error, which it subclasses.
-        await _async_undo_forwarded_setup(hass=hass, entry=entry, control=control)
         _LOGGER.error(
             "The openccu-loom daemon for %s is not compatible with this integration: %s",
             entry.data.get(CONF_INSTANCE_NAME),
             err,
         )
-        raise ConfigEntryError(str(err)) from err
-    except _loom_transport_error() as err:
+        return ConfigEntryError(str(err))
+    if isinstance(err, _loom_transport_error()):
         # The daemon did not answer (not running yet, network down). Transient:
         # Home Assistant retries the setup with backoff.
-        await _async_undo_forwarded_setup(hass=hass, entry=entry, control=control)
-        raise ConfigEntryNotReady(f"openccu-loom daemon not reachable: {err}") from err
+        return ConfigEntryNotReady(f"openccu-loom daemon not reachable: {err}")
+    return None
+
+
+async def _async_finish_setup(*, hass: HomeAssistant, entry: HomematicConfigEntry, control: ControlUnit) -> None:
+    """Register what the integration offers beside its platforms, once the central runs."""
+    is_loom_backend = entry.data.get(CONF_BACKEND) == BACKEND_LOOM
     if not is_loom_backend:
         await _async_reanchor_hub_unique_ids_on_serial_change(hass, entry, control)
     await async_setup_services(hass)
@@ -360,11 +378,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
     else:
         async_unregister_panel(hass)
 
+    async_update_mqtt_prefix_issues(hass=hass)
+
     # Register Lovelace cards (always, independent of panel setting)
     await async_register_cards(hass)
 
     # Register on HA stop event to gracefully shutdown Homematic(IP) Local connection
-    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, control.stop_central)
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, control.stop_central))
     entry.async_on_unload(entry.add_update_listener(update_listener))
     # After the update listener: it reloads the entry when the check takes over a new serial.
     async_follow_loom_serial(hass=hass, entry=entry)
@@ -373,7 +393,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
     # async_get_backup_agents only sees a loaded entry. Inside this function the
     # entry is still in setup, so the notification follows the entry's state.
     entry.async_on_unload(entry.async_on_state_change(partial(async_notify_backup_listeners, hass)))
-    return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -> bool:
@@ -400,7 +419,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -
 async def async_remove_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -> None:
     """Handle removal of an entry."""
     ir.async_delete_issue(hass=hass, domain=DOMAIN, issue_id=loom_central_issue_id(entry_id=entry.entry_id))
-    cleanup_files(central_name=entry.data[CONF_INSTANCE_NAME], storage_directory=get_storage_directory(hass=hass))
+    async_update_mqtt_prefix_issues(hass=hass)
+    instance_name = entry.data[CONF_INSTANCE_NAME]
+    if is_instance_name_used(hass=hass, instance_name=instance_name, entry_id=entry.entry_id):
+        _LOGGER.debug("Keeping the cache files of %s, another entry uses the same name", instance_name)
+        return
+    cleanup_files(central_name=instance_name, storage_directory=get_storage_directory(hass=hass))
 
 
 async def async_remove_config_entry_device(
@@ -1381,6 +1405,19 @@ def _migrate_v17_to_v18_data(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _migrate_v18_1_to_v18_2_data(data: dict[str, Any]) -> dict[str, Any]:
+    """
+    Migrate config entry data from v18.1 to v18.2: write the TLS settings of a loom entry out.
+
+    An absent key used to mean "off" on the loom backend and now means "on".
+    The entry keeps the connection it has.
+    """
+    if data.get(CONF_BACKEND) == BACKEND_LOOM:
+        data.setdefault(CONF_TLS, False)
+        data.setdefault(CONF_VERIFY_TLS, False)
+    return data
+
+
 # Dispatch table for pure data-only migrations (no hass / async work).
 # Each entry maps from-version -> data transformer. The to-version is always from + 1.
 _DATA_MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
@@ -1405,7 +1442,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: HomematicConfigEntry) 
     """Migrate old entry."""
     _LOGGER.debug("Migrating from version %s", entry.version)
 
-    while entry.version < 18:
+    while entry.version < ENTRY_VERSION:
         version = entry.version
         if migrator := _DATA_MIGRATIONS.get(version):
             data = migrator(dict(entry.data))
@@ -1430,6 +1467,11 @@ async def async_migrate_entry(hass: HomeAssistant, entry: HomematicConfigEntry) 
             hass.config_entries.async_update_entry(entry, version=14)
         else:
             break  # Unknown version - stop migrating to avoid infinite loop
+
+    if entry.version == ENTRY_VERSION and entry.minor_version < ENTRY_MINOR_VERSION:
+        hass.config_entries.async_update_entry(
+            entry, minor_version=ENTRY_MINOR_VERSION, data=_migrate_v18_1_to_v18_2_data(dict(entry.data))
+        )
 
     _LOGGER.info("Migration to version %s successful", entry.version)
     return True

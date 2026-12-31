@@ -73,7 +73,7 @@ class TestAlignLoomSerial:
         entry = _add_entry(hass)
         await async_align_loom_serial(hass=hass, entry=entry)
         kwargs = list_ccus.await_args.kwargs
-        assert (kwargs["host"], kwargs["token"], kwargs["verify_tls"]) == ("127.0.0.1", "t", False)
+        assert (kwargs["host"], kwargs["token"], kwargs["tls"], kwargs["verify_tls"]) == ("127.0.0.1", "t", True, True)
 
     async def test_ignored_discovery_does_not_hold_the_serial(self, hass: HomeAssistant, list_ccus: AsyncMock) -> None:
         """A dismissed discovery card of the same CCU does not block the change."""

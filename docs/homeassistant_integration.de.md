@@ -1,7 +1,7 @@
 ---
 translation_source: docs/homeassistant_integration.md
 translation_date: 2026-12-31
-translation_source_hash: a8b0d7f05fdf
+translation_source_hash: 9271792f4999
 ---
 
 # Homematic(IP) Local for OpenCCU
@@ -168,12 +168,14 @@ Nach Eingabe der Zugangsdaten erkennt die Integration automatisch:
 - Verfügbare Schnittstellen (HmIP-RF, BidCos-RF, BidCos-Wired, Virtual Devices, CUxD, CCU-Jack)
 - TLS-Konfiguration
 
+Bevor Benutzername und Passwort gesendet werden, prüft Home Assistant, ob die CCU TLS anbietet. Wenn nicht, weist ein Dialog darauf hin und wartet auf die Bestätigung.
+
 #### Schritt 2: TLS & Schnittstellen
 
 | Einstellung          | Standard     | Beschreibung                                                     |
 | -------------------- | ------------ | ---------------------------------------------------------------- |
-| **TLS verwenden**    | Auto-erkannt | Aktivieren, wenn die CCU HTTPS verwendet                         |
-| **TLS verifizieren** | `false`      | Nur mit gültigem (nicht selbst-signiertem) Zertifikat aktivieren |
+| **TLS verwenden**    | Auto-erkannt | Ohne TLS wird das Passwort unverschlüsselt gesendet              |
+| **TLS verifizieren** | Auto-erkannt | Nur mit gültigem (nicht selbst-signiertem) Zertifikat aktivieren |
 
 **Schnittstellenauswahl:**
 
@@ -194,10 +196,14 @@ Zugriff über **Erweiterte Optionen konfigurieren** während der Einrichtung ode
 
 ### Callback-Einstellungen (Docker/Netzwerk)
 
-| Einstellung                 | Zweck                                       |
-| --------------------------- | ------------------------------------------- |
-| **Callback Host**           | IP-Adresse, über die die CCU HA erreicht    |
-| **Callback Port (XML-RPC)** | Port für Statusaktualisierungen von der CCU |
+| Einstellung                                   | Zweck                                                    |
+| --------------------------------------------- | -------------------------------------------------------- |
+| **Callback Host**                             | IP-Adresse, über die die CCU HA erreicht                 |
+| **Callback Port (XML-RPC)**                   | Port für Statusaktualisierungen von der CCU              |
+| **Auf allen Netzwerkschnittstellen lauschen** | Öffnet den Callback-Port in jedem Netzwerk dieses Geräts |
+
+!!! warning "Auf allen Netzwerkschnittstellen lauschen"
+    Der Callback-Port verlangt keine Anmeldung. Wer das einschaltet, sorgt dafür, dass der Port aus anderen Netzwerken nicht erreichbar ist, zum Beispiel mit einer Firewall.
 
 !!! tip "Docker-Nutzer"
 **Empfohlen**: `network_mode: host` verwenden
@@ -222,10 +228,10 @@ Zugriff über **Erweiterte Optionen konfigurieren** während der Einrichtung ode
 
 ### MQTT-Integration
 
-| Einstellung         | Standard | Beschreibung                                          |
-| ------------------- | -------- | ----------------------------------------------------- |
-| **MQTT aktivieren** | `false`  | Für CCU-Jack- und CUxD-Callback-Ereignisse aktivieren |
-| **MQTT-Präfix**     | _(leer)_ | MQTT-Präfix für die CCU-Jack-Bridge                   |
+| Einstellung         | Standard | Beschreibung                                                      |
+| ------------------- | -------- | ----------------------------------------------------------------- |
+| **MQTT aktivieren** | `false`  | Für CCU-Jack- und CUxD-Callback-Ereignisse aktivieren             |
+| **MQTT-Präfix**     | _(leer)_ | MQTT-Präfix für die CCU-Jack-Bridge; jede CCU braucht ein eigenes |
 
 ### Geräteverhalten
 

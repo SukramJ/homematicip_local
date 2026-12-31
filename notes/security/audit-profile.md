@@ -37,10 +37,23 @@ runs inside Home Assistant with all of its rights.
 | Discovery                                    | no credential to an address from the network alone     | `config_flow.py`, `loom_serial.py`                            |
 | Configuration, repair and re-authentication  | validated, secrets not logged                          | `config_flow.py`, `repairs.py`, `diagnosis_repairs.py`        |
 | Files from the CCU or a daemon               | bare file name, size, folder                           | `backup.py`, `update.py`, `services.py`, `firmware_files.py`  |
-| Panel, cards, device icons                   | served files, escaped texts                            | `panel.py`, `device_icon.py`, `frontend/`                     |
+| Panel, cards, device icons                   | served files, escaped texts, signed editor of a daemon | `panel.py`, `device_icon.py`, `loom_editor_signature.py`, `frontend/` |
 | Diagnostics and logs                         | redacted                                               | `diagnostics.py`, `logbook.py`                                |
 | MQTT messages                                | topic belongs to the entry                             | `mqtt.py`                                                     |
 | Issue workflows, release                     | texts of an issue are data; tag on `main`              | `.github/`                                                    |
+
+## Accepted decisions
+
+- A connection without TLS stays possible, after the user has confirmed it.
+- Known system variables can be read and written by every user who may call
+  actions, as before.
+- Update entities follow the entity rights of Home Assistant. Only the buttons
+  for backup and pairing and the switches for access rights ask for an
+  administrator.
+- The icon view needs no sign-in, because an image tag cannot send one. It
+  passes on PNG pictures only.
+- Diagnostics keep the title of the entry and the names the user gave.
+- Backups are kept until the user deletes them.
 
 ## Expected from others
 
@@ -60,7 +73,7 @@ check and the tests.
 
 | #   | Slice         | Files                                                                                                                        | Last audit |
 | --- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1   | Commands      | `services.py`, `websocket_api.py`, `loom_editor.py`, `permissions.py`, `backup.py`, `firmware_files.py`, `button.py`, `update.py`, `notify.py`, `device_action.py` | none       |
-| 2   | Configuration | `config_flow.py`, `__init__.py`, `control_unit.py`, `loom_serial.py`, `repairs.py`, `diagnosis_repairs.py`, `diagnostics.py`, `mqtt.py`, `panel.py`, `device_icon.py`, `support.py` | none       |
-| 3   | Entities      | the entity platforms, `generic_entity.py`, `device_trigger.py`, `logbook.py`                                                 | none       |
-| 4   | Delivery      | `.github/`, `script/`, `requirements*.txt`, `manifest.json`, `blueprints/`, `Dockerfile.dev`                                 | none       |
+| 1   | Commands      | `services.py`, `websocket_api.py`, `loom_editor.py`, `permissions.py`, `backup.py`, `firmware_files.py`, `button.py`, `update.py`, `notify.py`, `device_action.py` | 2026-12-31, 0f41973 |
+| 2   | Configuration | `config_flow.py`, `__init__.py`, `control_unit.py`, `loom_serial.py`, `repairs.py`, `diagnosis_repairs.py`, `diagnostics.py`, `mqtt.py`, `panel.py`, `device_icon.py`, `support.py` | 2026-12-31, 0f41973 |
+| 3   | Entities      | the entity platforms, `generic_entity.py`, `device_trigger.py`, `logbook.py`                                                 | 2026-12-31, 0f41973 |
+| 4   | Delivery      | `.github/`, `script/`, `requirements*.txt`, `manifest.json`, `blueprints/`, `Dockerfile.dev`                                 | 2026-12-31, 0f41973 |
