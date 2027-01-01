@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 import contextlib
 from dataclasses import dataclass
 import logging
 import re
+import socket
 import time
 from typing import Any, Final, TypeAlias, cast
 
@@ -26,9 +28,9 @@ from aiohomematic.const import (
 )
 from aiohomematic.exceptions import AuthFailure, BaseHomematicException
 from aiohomematic.store.persistent import cleanup_files
-from aiohomematic.support import find_free_port
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_PORT, EVENT_HOMEASSISTANT_STOP, __version__ as HA_VERSION_STR
+from aiohomematic.support import find_free_port, get_ip_addr
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.const import CONF_HOST, CONF_PORT, EVENT_HOMEASSISTANT_STOP, __version__ as HA_VERSION_STR
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
@@ -110,6 +112,8 @@ class HomematicData:
 
 
 HM_KEY: HassKey[HomematicData] = HassKey(DOMAIN)
+# Nothing is sent to it: connecting a datagram socket only looks up the route.
+_ROUTE_CHECK_PORT: Final = 80
 _LOGGER = logging.getLogger(__name__)
 
 # Issue types that a setup of the config entry has to withdraw itself, because
@@ -154,7 +158,8 @@ def _any_entry_has_panel_enabled(*, hass: HomeAssistant) -> bool:
     for entry in hass.config_entries.async_entries(domain=DOMAIN, include_ignore=False, include_disabled=False):
         if entry.data.get(CONF_ADVANCED_CONFIG, {}).get(CONF_DISABLE_CONFIG_PANEL, DEFAULT_DISABLE_CONFIG_PANEL):
             continue
-        if hasattr(entry, "runtime_data") and entry.runtime_data:
+        # An entry registers the panel at the end of its own setup.
+        if entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS):
             return True
     return False
 
@@ -179,18 +184,23 @@ def _loom_incompatible_version_error() -> type[Exception]:
     return cast("type[Exception]", LoomIncompatibleVersionError)
 
 
-def _loom_transport_error() -> type[Exception]:
+async def _async_check_ccu_route(*, entry: HomematicConfigEntry) -> None:
     """
-    Return the loom client's transport error, or an unraisable stand-in.
+    Raise ConfigEntryNotReady while there is no way to the CCU's address.
 
-    Imported lazily and degraded like `_loom_incompatible_version_error`; the
-    incompatible-version error subclasses it, so its handler comes first.
+    A central determines the address the CCU calls back once, at its start.
+    Without a name server or a route, as after a power cut, that start fails or
+    settles on an address the CCU cannot reach. Checked before the central
+    exists, because stopping one that never connected empties its cache files.
     """
+    host = entry.data[CONF_HOST]
     try:
-        from openccu_loom_client import LoomTransportError  # noqa: PLC0415
-    except ImportError:
-        return _NeverRaised
-    return cast("type[Exception]", LoomTransportError)
+        addresses = await asyncio.get_running_loop().getaddrinfo(host, _ROUTE_CHECK_PORT, type=socket.SOCK_DGRAM)
+        # The central looks for an IPv4 address only and does without one for any other CCU.
+        if any(family == socket.AF_INET for family, *_ in addresses):
+            await get_ip_addr(host=host, port=_ROUTE_CHECK_PORT)
+    except (BaseHomematicException, OSError) as err:
+        raise ConfigEntryNotReady(f"No route to the CCU at {host}: {err}") from err
 
 
 async def _async_undo_forwarded_setup(
@@ -282,6 +292,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
     # freshly keyed device exists yet and the rename is plain.
     _async_migrate_device_identifiers(hass, entry)
 
+    if not is_loom_backend:
+        await _async_check_ccu_route(entry=entry)
+
     hass.data.setdefault(HM_KEY, HomematicData())
     if (default_callback_port_xml_rpc := hass.data[HM_KEY].default_callback_port_xml_rpc) is None:
         default_callback_port_xml_rpc = find_free_port()
@@ -290,7 +303,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
     # Check if this is an initial setup (no devices exist for this entry)
     # If so, enable auto-confirm for new devices during a time window
     device_registry = dr.async_get(hass)
-    existing_devices = dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+    # The central has a device from the first attempt on, also when that one failed.
+    existing_devices = [
+        device
+        for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+        if device.entry_type is not dr.DeviceEntryType.SERVICE
+    ]
     auto_confirm_until: float | None = None
     if len(existing_devices) == 0:
         auto_confirm_until = time.time() + DEFAULT_AUTO_CONFIRM_NEW_DEVICES_TIMEOUT
@@ -334,7 +352,7 @@ def _setup_error(*, entry: HomematicConfigEntry, err: Exception) -> HomeAssistan
             entry.data.get(CONF_INSTANCE_NAME),
         )
         return ConfigEntryAuthFailed("Authentication failed")
-    # Before the general loom transport error, which it subclasses.
+    # Before the general error, which it subclasses.
     if isinstance(err, _loom_incompatible_version_error()):
         # Not a transient failure: the daemon on the other end speaks a
         # contract this build cannot, and retrying reaches the same daemon
@@ -347,10 +365,11 @@ def _setup_error(*, entry: HomematicConfigEntry, err: Exception) -> HomeAssistan
             err,
         )
         return ConfigEntryError(str(err))
-    if isinstance(err, _loom_transport_error()):
-        # The daemon did not answer (not running yet, network down). Transient:
-        # Home Assistant retries the setup with backoff.
-        return ConfigEntryNotReady(f"openccu-loom daemon not reachable: {err}")
+    if isinstance(err, BaseHomematicException | OSError):
+        # The daemon did not answer or is not ready yet, the callback port is
+        # taken, the network is down. Home Assistant retries with backoff.
+        backend = "openccu-loom daemon" if entry.data.get(CONF_BACKEND) == BACKEND_LOOM else "CCU"
+        return ConfigEntryNotReady(f"No connection to the {backend}: {err}")
     return None
 
 
@@ -412,7 +431,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -
     if len(async_get_loaded_config_entries(hass=hass)) == 0:
         async_unregister_panel(hass)
         async_unregister_cards(hass)
-        del hass.data[HM_KEY]
+        # Two entries can be unloaded at the same time.
+        hass.data.pop(HM_KEY, None)
     elif not _any_entry_has_panel_enabled(hass=hass):
         async_unregister_panel(hass)
     return unload_ok
@@ -474,6 +494,9 @@ async def async_remove_config_entry_device(
     # The interface id is read off the device rather than parsed out of the
     # identifier: the identifier is backend-neutral now, while delete_device
     # needs the id the running backend routes on.
+    if entry.state is not ConfigEntryState.LOADED:
+        _LOGGER.warning("Device %s not removed: the entry is not connected to its CCU", device_entry.id)
+        return False
     if (control_unit := entry.runtime_data) and (
         hm_device := control_unit.central.device_coordinator.get_device(address=device_address)
     ):

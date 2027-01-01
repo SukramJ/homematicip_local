@@ -401,18 +401,11 @@ class BaseControlUnit:
                 # The box or the daemon refused the token: another token is
                 # the only way out, which is what reauthentication offers.
                 raise AuthFailure(str(ex)) from ex
-            if is_loom_transport_error(ex):
-                # The compat central has stopped itself before re-raising, so
-                # swallowing this would leave a loaded entry with a stopped
-                # central. Setup maps it: an incompatible daemon stops with an
-                # error, an unreachable one is retried.
-                raise
-            _LOGGER.warning(
-                "START_CENTRAL: Failed to start central unit for %s: %s",
-                self._instance_name,
-                ex,
-                exc_info=True,
-            )
+            # A central whose start failed does not try again on its own, so
+            # swallowing this would leave a loaded entry that never connects.
+            # A CCU that does not answer is no failure: the central starts
+            # without it and connects later. Setup maps the error.
+            raise
 
     async def stop_central(self, *args: Any) -> None:
         """Stop the control unit."""
@@ -1899,21 +1892,6 @@ def is_loom_credential_refused(exc: BaseException) -> bool:
     return isinstance(exc, LoomAuthError | LoomBoxGateError | LoomForbiddenError)
 
 
-def is_loom_transport_error(exc: BaseException) -> bool:
-    """
-    Return whether ``exc`` is a loom-client transport failure.
-
-    Covers the unreachable daemon and its subclass, the incompatible daemon.
-    Check :func:`is_loom_credential_refused` first: the box gate's refusal is a
-    transport error too. Without the package nothing is a transport error.
-    """
-    try:
-        from openccu_loom_client import LoomTransportError  # noqa: PLC0415
-    except ImportError:
-        return False
-    return isinstance(exc, LoomTransportError)
-
-
 def _loom_client_version() -> str:
     """Return the installed openccu-loom-client version.
 
@@ -1965,7 +1943,10 @@ async def validate_config_and_get_system_information(
 ) -> SystemInformation | None:
     """Validate the control configuration."""
     if control_unit := await control_config.create_control_unit_temp():
-        return await control_unit.central.validate_config_and_get_system_information()
+        try:
+            return await control_unit.central.validate_config_and_get_system_information()
+        finally:
+            await control_unit.stop_central()
     return None
 
 

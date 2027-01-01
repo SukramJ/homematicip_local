@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import datetime
 from functools import partial
+import socket
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -15,11 +16,14 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from aiohomematic.central.events import SystemStatusChangedEvent
 from aiohomematic.const import IDENTIFIER_SEPARATOR, CentralState, DeviceTriggerEventType, FailureReason
-from aiohomematic.exceptions import AuthFailure
+from aiohomematic.exceptions import AuthFailure, BaseHomematicException
 from aiohomematic.model.support import generate_channel_unique_id
 import custom_components.homematicip_local
 from custom_components.homematicip_local import (
+    HM_KEY,
+    HomematicData,
     _aiohomematic_restored_unique_id,
+    _async_check_ccu_route,
     _async_migrate_aiohomematic_hub_unique_ids,
     _async_migrate_cuxd_unique_ids,
     _async_migrate_device_identifiers,
@@ -31,6 +35,7 @@ from custom_components.homematicip_local import (
     _cuxd_event_group_repaired_unique_id,
     _cuxd_scoped_unique_id,
     _loom_migrated_unique_id,
+    async_unload_entry,
 )
 from custom_components.homematicip_local.config_flow import DomainConfigFlow
 from custom_components.homematicip_local.const import (
@@ -49,6 +54,7 @@ from custom_components.homematicip_local.support import get_device_identifier, g
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -342,6 +348,21 @@ class TestSetupEntry:
                 id="daemon-unreachable-retries",
             ),
             pytest.param(
+                lambda m: m.LoomHttpError(status=503, method="GET", url="x"),
+                ConfigEntryState.SETUP_RETRY,
+                id="daemon-not-ready-retries",
+            ),
+            pytest.param(
+                lambda _: BaseHomematicException("AioHomematicException", "callback port taken"),
+                ConfigEntryState.SETUP_RETRY,
+                id="callback-port-taken-retries",
+            ),
+            pytest.param(
+                lambda _: OSError(51, "Network is unreachable"),
+                ConfigEntryState.SETUP_RETRY,
+                id="no-route-retries",
+            ),
+            pytest.param(
                 lambda m: m.LoomIncompatibleVersionError("daemon lacks capability"),
                 ConfigEntryState.SETUP_ERROR,
                 id="incompatible-daemon-stops",
@@ -373,6 +394,55 @@ class TestSetupEntry:
 
         assert result is False
         assert mock_config_entry_v2.state == expected_state
+
+    async def test_unloading_two_entries_at_once(self, hass: HomeAssistant) -> None:
+        """Both see no loaded entry left and clear the shared data; the second one must not fail on it."""
+        hass.data[HM_KEY] = HomematicData()
+        entries = [MockConfigEntry(domain=HMIP_DOMAIN, data={}) for _ in range(2)]
+        for entry in entries:
+            entry.add_to_hass(hass)
+        with patch.object(hass.config_entries, "async_unload_platforms", AsyncMock(return_value=True)):
+            for entry in entries:
+                assert await async_unload_entry(hass, entry) is True
+        assert HM_KEY not in hass.data
+
+
+class TestCcuRoute:
+    """Home Assistant starts before the network does, as after a power cut."""
+
+    @staticmethod
+    async def _check(*, family: int = socket.AF_INET, resolve: Any = None, route: Any = None) -> AsyncMock:
+        """Run the check against a name server and a route that answer as given."""
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={"host": "ccu"})
+        loop = MagicMock(getaddrinfo=AsyncMock(return_value=[(family, 0, 0, "", ())], side_effect=resolve))
+        lookup = AsyncMock(return_value="192.0.2.1", side_effect=route)
+        with (
+            patch("custom_components.homematicip_local.asyncio.get_running_loop", return_value=loop),
+            patch("custom_components.homematicip_local.get_ip_addr", lookup),
+        ):
+            await _async_check_ccu_route(entry=entry)
+        return lookup
+
+    async def test_ipv6_ccu_is_not_looked_up(self) -> None:
+        """The lookup of the own address knows IPv4 only, and failing on it would lock such a CCU out."""
+        (await self._check(family=socket.AF_INET6)).assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            pytest.param({"resolve": socket.gaierror(8, "not known")}, id="no-name-server"),
+            pytest.param({"route": OSError(51, "Network is unreachable")}, id="no-route"),
+            pytest.param({"route": BaseHomematicException("AioHomematicException", "no")}, id="name-lost"),
+        ],
+    )
+    async def test_missing_network_is_retried(self, failure: dict[str, Any]) -> None:
+        """Home Assistant tries again until there is a way to the CCU."""
+        with pytest.raises(ConfigEntryNotReady, match="No route to the CCU at ccu"):
+            await self._check(**failure)
+
+    async def test_route_is_enough(self) -> None:
+        """A CCU that is off is none of this check's business."""
+        (await self._check()).assert_awaited_once()
 
 
 class TestCheckMinVersion:

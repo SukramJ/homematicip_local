@@ -66,6 +66,8 @@ def _mock_socket_access():
             "custom_components.homematicip_local.find_free_port",
             return_value=8765,
         ),
+        # Tests of the check itself import the function, which is not patched.
+        patch("custom_components.homematicip_local._async_check_ccu_route"),
     ):
         yield
 

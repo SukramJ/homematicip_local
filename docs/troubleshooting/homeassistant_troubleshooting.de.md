@@ -1,7 +1,7 @@
 ---
 translation_source: docs/troubleshooting/homeassistant_troubleshooting.md
-translation_date: 2026-12-31
-translation_source_hash: 46d8b943c1f5
+translation_date: 2027-01-01
+translation_source_hash: 5bbcb3a4a039
 ---
 
 # Häufige Probleme und Fehlerbehebung (Home Assistant)
@@ -728,11 +728,11 @@ Einige Texte sprechen von der „CCU“; bei einem openccu-loom-Eintrag ist der 
 
 | Zustand in Home Assistant | Ursache | Was passiert / was tun |
 | --- | --- | --- |
-| *Einrichtungsfehler, wird erneut versucht* — „openccu-loom daemon not reachable: …“ | Der Daemon war beim Start nicht erreichbar | Home Assistant versucht es selbst erneut. Prüfen, ob der Daemon läuft und der Host stimmt |
+| *Einrichtungsfehler, wird erneut versucht* — „No connection to the openccu-loom daemon: …“ | Der Daemon war beim Start nicht erreichbar | Home Assistant versucht es selbst erneut. Prüfen, ob der Daemon läuft und der Host stimmt |
 | Reparatur *Authentifizierung für <Name> abgelaufen* (der Eintrag muss erneut authentifiziert werden) | Der Daemon (401/403) oder die Box hat die gespeicherte Anmeldeinformation abgelehnt | Der Karte folgen: neues Token einfügen oder erneut koppeln — siehe [Erneut anmelden](../loom.md#signing-in-again) |
 | *Einrichtungsfehler* — „daemon at … is missing required capabilities“ | Daemon und Integration passen nicht zusammen | Daemon und Integration aktualisieren, dann den Eintrag neu laden. Home Assistant wiederholt das nicht selbst |
 
-Ist der Daemon erreichbar, beantwortet den Start aber mit einem HTTP-Fehler (5xx, 429, 404), wird der Eintrag ohne funktionierende Verbindung geladen, und im Log steht *START_CENTRAL: Failed to start central unit …*. Den Eintrag neu laden, sobald der Daemon bereit ist.
+Derselbe Zustand erscheint auch, wenn der Daemon mit einem Fehler (5xx, 429, 404) antwortet, weil er noch nicht bereit ist. Bei einer direkten Verbindung bedeutet „No connection to the CCU: …“ zum Beispiel, dass der Callback-Port belegt ist. „No route to the CCU at …“ bedeutet, dass Home Assistant noch kein Netzwerk hat oder den Namen der CCU nicht auflösen kann. Home Assistant versucht es in beiden Fällen von selbst erneut.
 
 **Token während des Betriebs widerrufen**
 

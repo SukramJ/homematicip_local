@@ -33,6 +33,7 @@ from custom_components.homematicip_local.diagnostics import (
     _public_reports,
     async_get_config_entry_diagnostics,
 )
+from homeassistant.config_entries import ConfigEntryState
 
 from tests.helper import loom_incident_store
 
@@ -84,6 +85,15 @@ def _device(*, address: str, model: str = "HmIP-BSM") -> MagicMock:
 
 class TestAsyncGetConfigEntryDiagnostics:
     """Tests for async_get_config_entry_diagnostics function."""
+
+    async def test_an_entry_without_a_central_says_why(self, hass) -> None:
+        """An entry whose setup failed still offers a download, with the reason in it."""
+        entry = MockConfigEntry(domain=DOMAIN, data={"host": "ccu", "password": "secret"})
+        entry.add_to_hass(hass)
+        entry.mock_state(hass, ConfigEntryState.SETUP_RETRY, reason="No route to the CCU")
+        diag = await async_get_config_entry_diagnostics(hass, entry)
+        assert diag["entry_state"] == {"state": "setup_retry", "reason": "No route to the CCU"}
+        assert diag["config"]["data"]["password"] == "**REDACTED**"
 
     @pytest.mark.asyncio
     async def test_compiles_payload_and_redacts(self, hass, mock_loaded_config_entry) -> None:
@@ -437,6 +447,7 @@ class TestInstallationIsMasked:
                 "instance_name": "Home",
             },
         )
+        entry.add_to_hass(hass)
         central = MagicMock()
         del central.metrics_aggregator
         del central.get_public_diagnostic_report
@@ -453,6 +464,7 @@ class TestInstallationIsMasked:
         control_unit.central = central
         control_unit.open_diagnoses = {}
         entry.runtime_data = control_unit
+        entry.mock_state(hass, ConfigEntryState.LOADED)
 
         diag = await async_get_config_entry_diagnostics(hass, entry)
         text = json.dumps(diag, default=str).lower()

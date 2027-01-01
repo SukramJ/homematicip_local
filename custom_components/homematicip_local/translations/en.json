@@ -728,6 +728,7 @@
     "devices_delayed": {
       "fix_flow": {
         "abort": {
+          "device_add_expired": "The device {address} was not added, because the connection to the CCU was restarted in the meantime. The repair appears again as soon as the CCU reports the device.", 
           "device_add_failed": "The device {address} could not be added: {error}"
         },
         "step": {

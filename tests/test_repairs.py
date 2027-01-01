@@ -48,8 +48,8 @@ class TestRepairsFlow:
         assert result["type"] == "create_entry"
 
     @pytest.mark.asyncio
-    async def test_confirm_without_callback_still_closes_issue(self, hass) -> None:
-        """If no callback is registered, confirming should still close the issue without error."""
+    async def test_confirm_without_callback_says_so(self, hass) -> None:
+        """After a reload nothing is left that adds the device, which must not look like a success."""
         issue_id = "devices_delayed|intfX|ADDRY"
 
         # No callback registered: ensure dict doesn't contain our key
@@ -61,4 +61,5 @@ class TestRepairsFlow:
             result = await flow.async_step_set_name(user_input={"device_name": ""})
 
         delete_issue.assert_called_once_with(hass=hass, domain=hm_repairs.DOMAIN, issue_id=issue_id)
-        assert result["type"] == "create_entry"
+        assert result["type"] == "abort"
+        assert result["reason"] == "device_add_expired"

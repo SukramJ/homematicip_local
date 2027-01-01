@@ -15,6 +15,10 @@
 - System variables and programs are kept when the CCU does not answer at the start after an update
 - Button triggers of an automation still fire after a switch to or from openccu-loom
 - The values of action numbers and selects survive the loss of their storage file
+- The entry connects by itself when Home Assistant starts without a network, e.g. after a power cut, when the callback
+  port is in use, or when the openccu-loom daemon is not ready yet
+- The repair for a new device says so when the device was not added because the connection was restarted in the meantime
+- The diagnostics of an entry can also be downloaded when its setup failed
 - The documentation says what restoring a Home Assistant backup does to the stored CCU backups: copy them first
 
 # Version [2.16.0](https://github.com/SukramJ/homematicip_local/compare/2.15.0...2.16.0) (unreleased)

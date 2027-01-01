@@ -89,6 +89,8 @@ async def test_every_entity_and_device_is_kept(
     children = {child.id for child in dr.async_child_entries_for_config_entry(device_registry, entry.entry_id)}
     assert devices | children == {device["id"] for device in _RELEASE["registries"]["device"]["devices"]}
 
-    # Nothing may be left over for the test framework.
     await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
+    # Run the timers that are still waiting, such as the debounced ones of Home Assistant.
+    for hours in (1, 2):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(hours=hours), fire_all=True)
+        await hass.async_block_till_done()

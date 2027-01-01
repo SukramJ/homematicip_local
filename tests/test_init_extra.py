@@ -20,6 +20,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 import custom_components.homematicip_local as hm_init
 from custom_components.homematicip_local.const import DOMAIN
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import device_registry as dr
 
 
@@ -29,6 +30,7 @@ class _MockEntry:
     domain: str = hm_init.DOMAIN
     data: dict | None = None
     runtime_data: object | None = None
+    state: ConfigEntryState = ConfigEntryState.NOT_LOADED
 
     def add_update_listener(self, fn):
         return lambda: None
@@ -90,6 +92,7 @@ class TestAsyncRemoveConfigEntryDevice:
         coordinator.get_device = MagicMock(return_value=SimpleNamespace(interface_id="ccu-HmIP-RF"))
         coordinator.delete_device = AsyncMock()
         entry = _MockEntry(entry_id="4", data={})
+        entry.state = ConfigEntryState.LOADED
         entry.runtime_data = SimpleNamespace(central=SimpleNamespace(device_coordinator=coordinator))
         return entry, coordinator
 
@@ -118,6 +121,16 @@ class TestAsyncRemoveConfigEntryDevice:
         device = SimpleNamespace(id="dev", identifiers={(DOMAIN, "VCU0000001@ccu-HmIP-RF")})
         assert await hm_init.async_remove_config_entry_device(hass, entry, device) is True  # type: ignore[arg-type]
         coordinator.delete_device.assert_awaited_once_with(interface_id="ccu-HmIP-RF", device_address="VCU0000001")
+
+    @pytest.mark.asyncio
+    async def test_device_of_an_unloaded_entry_is_kept(self, hass) -> None:
+        """Without a running central the backend cannot delete the device, so Home Assistant keeps it."""
+        entry, coordinator = self._entry_with_device()
+        entry.state = ConfigEntryState.SETUP_RETRY
+        del entry.runtime_data
+        device = SimpleNamespace(id="dev", identifiers={(DOMAIN, "VCU0000001@ccu-HmIP-RF")})
+        assert await hm_init.async_remove_config_entry_device(hass, entry, device) is False  # type: ignore[arg-type]
+        coordinator.delete_device.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_false_without_identifiers(self, hass) -> None:
