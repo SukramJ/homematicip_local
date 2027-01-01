@@ -19,6 +19,12 @@
   port is in use, or when the openccu-loom daemon is not ready yet
 - The repair for a new device says so when the device was not added because the connection was restarted in the meantime
 - The diagnostics of an entry can also be downloaded when its setup failed
+- CUxD and CCU-Jack devices that arrive after the start, or while MQTT is not set up yet, get their values via MQTT
+- System variables, programs and the other entities of the CCU are unavailable while the CCU is, instead of showing the
+  last value
+- An outage of openccu-loom is reported as a repair and as event `homematicip_local.central_state_changed`
+- A long outage is logged and reported once instead of every minute
+- The first button press after a device was unreachable starts the automations again
 - The documentation says what restoring a Home Assistant backup does to the stored CCU backups: copy them first
 
 # Version [2.16.0](https://github.com/SukramJ/homematicip_local/compare/2.15.0...2.16.0) (unreleased)

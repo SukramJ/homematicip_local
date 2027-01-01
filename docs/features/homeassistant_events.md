@@ -168,6 +168,10 @@ is required, `recovering` means a reconnect is in progress and `running` means a
 are connected. When a degraded or failed state is caused by an authentication problem, a
 reauthentication flow is started instead of firing this event.
 
+During one outage every state is reported once, although the reconnect is tried again every minute. With openccu-loom,
+`degraded` means that the daemon is not reachable. The entities then keep their last known values; locks, garage doors,
+alarm panels and smoke, water and gas detectors become unavailable after five minutes.
+
 ---
 
 ## homematicip_local.interface_connection_changed

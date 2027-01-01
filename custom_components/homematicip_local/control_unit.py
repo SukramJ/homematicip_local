@@ -61,6 +61,7 @@ from aiohomematic.exceptions import AuthFailure, BaseHomematicException
 from aiohomematic.interfaces import DeviceProtocol
 from aiohomematic.model.data_point import CallbackDataPoint
 from aiohomematic.support.address import get_device_address
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry, ConfigEntryChange, ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PATH, CONF_PORT
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -68,7 +69,7 @@ from homeassistant.exceptions import HomeAssistantError
 # --- Repairs/fix flow support ---
 from homeassistant.helpers import aiohttp_client, device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntry, DeviceEntryType, DeviceInfo
-from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.issue_registry import async_delete_issue
 
@@ -151,6 +152,7 @@ from .support import (
     InvalidConfig,
     cleanup_click_event_data,
     cleanup_instance_name,
+    get_device_address_from_identifiers,
     get_device_identifier,
     get_issue_id,
     is_valid_event,
@@ -425,6 +427,13 @@ class ControlUnit(BaseControlUnit):
         """Init the control unit."""
         super().__init__(control_config=control_config, central=central)
         self._mqtt_consumer: MQTTConsumer | None = None
+        self._mqtt_entry_unsub: CALLBACK_TYPE | None = None
+        self._mqtt_failure: str | None = None
+        # The outage reported last. The recovery fails again every minute while
+        # the CCU is away, and each round publishes the same states.
+        self._outage_state: CentralState | None = None
+        self._outage_reason: FailureReason | None = None
+        self._recovery_reported = False
         self._auto_confirm_until: Final = control_config.auto_confirm_until
         # The repair callbacks this control unit registered; they hold a reference to it.
         self._repair_callbacks: Final[dict[str, Callable[..., Awaitable[Any]]]] = {}
@@ -571,21 +580,19 @@ class ControlUnit(BaseControlUnit):
         # re-evaluate. The loom backend in particular reaches its running state
         # without emitting a state event, so nothing else would.
         self._async_signal_central_state_changed()
+        if self._config.backend == BACKEND_LOOM:
+            # That also means nobody withdraws what a reload during an outage left.
+            async_delete_issue(hass=self._hass, domain=DOMAIN, issue_id=f"{self._entry_id}_central_degraded")
         # Reconcile once against the open set the central holds now: on a
         # backend without diagnoses that is the empty set, which withdraws the
         # diagnosis issues a previous session or another backend left behind.
         self._diagnosis_repairs.reconcile(open_set=self.open_diagnoses)
         if self._enable_mqtt:
             self._mqtt_consumer = MQTTConsumer(hass=self._hass, central=self._central, mqtt_prefix=self._mqtt_prefix)
-            try:
-                await self._mqtt_consumer.subscribe()
-            except HomeAssistantError as err:
-                # The devices of the other interfaces do not depend on MQTT.
-                _LOGGER.warning(
-                    "MQTT is not available for %s, values of CUxD and CCU-Jack are not updated: %s",
-                    self._instance_name,
-                    err,
-                )
+            self._mqtt_entry_unsub = async_dispatcher_connect(
+                self._hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._async_mqtt_entry_changed
+            )
+            await self._async_subscribe_mqtt()
         # Remove orphaned entity registry entries (incl. disabled ones) whose
         # underlying data point no longer exists in the central. Deferred so
         # the aiohomematic scheduler can perform its initial hub data fetch
@@ -598,6 +605,9 @@ class ControlUnit(BaseControlUnit):
             self._orphan_cleanup_unsub()
             self._orphan_cleanup_unsub = None
 
+        if self._mqtt_entry_unsub is not None:
+            self._mqtt_entry_unsub()
+            self._mqtt_entry_unsub = None
         if self._mqtt_consumer:
             self._mqtt_consumer.unsubscribe()
 
@@ -920,6 +930,13 @@ class ControlUnit(BaseControlUnit):
         self._hass.config_entries.async_schedule_reload(self._entry_id)
 
     @callback
+    def _async_mqtt_entry_changed(self, _change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        """Subscribe once the MQTT integration is set up, which may be long after the start."""
+        if entry.domain == "mqtt" and entry.state is ConfigEntryState.LOADED:
+            # Fire-and-forget: HA tracks the task internally
+            _ = self._hass.async_create_task(self._async_subscribe_mqtt(), name="hmip_mqtt_subscribe")
+
+    @callback
     def _async_schedule_orphan_cleanup(self) -> None:
         """Schedule the next run of the hub key migration and the orphan cleanup."""
         self._orphan_cleanup_unsub = async_call_later(
@@ -956,6 +973,32 @@ class ControlUnit(BaseControlUnit):
         dispatcher signal instead and re-render on it.
         """
         async_dispatcher_send(self._hass, signal_central_state_changed(entry_id=self._entry_id))
+
+    async def _async_subscribe_mqtt(self) -> None:
+        """Bring the MQTT subscriptions in line with the devices; nothing polls the values that come this way."""
+        if self._mqtt_consumer is None:
+            return
+        failure: str | None = None
+        try:
+            if not await self._mqtt_consumer.subscribe():
+                failure = "the MQTT integration is not set up"
+        except HomeAssistantError as err:
+            # The devices of the other interfaces do not depend on MQTT.
+            failure = str(err)
+        if failure is not None and failure != self._mqtt_failure:
+            _LOGGER.warning(
+                "MQTT is not available for %s, values of CUxD and CCU-Jack are not updated: %s",
+                self._instance_name,
+                failure,
+            )
+        self._mqtt_failure = failure
+
+    def _fire_central_state(self, *, new_state: CentralState) -> None:
+        """Fire the event for the overall state of the connection."""
+        self._hass.bus.async_fire(
+            event_type=f"{DOMAIN}.central_state_changed",
+            event_data={"instance_name": self._instance_name, "new_state": new_state.value},
+        )
 
     @callback
     def _fire_device_availability_event(self, *, device_address: str, device_name: str | None, available: bool) -> None:
@@ -1078,6 +1121,8 @@ class ControlUnit(BaseControlUnit):
         issue_id_degraded = f"{self._entry_id}_central_degraded"
         issue_id_failed = f"{self._entry_id}_central_failed"
 
+        if self._is_reported_outage(event=event):
+            return False
         if central_state == CentralState.DEGRADED:
             async_delete_issue(hass=self._hass, domain=DOMAIN, issue_id=issue_id_failed)
             if self._handle_degraded_state(event, issue_id_degraded):
@@ -1089,10 +1134,11 @@ class ControlUnit(BaseControlUnit):
         else:
             return False
 
-        self._hass.bus.async_fire(
-            event_type=f"{DOMAIN}.central_state_changed",
-            event_data={"instance_name": self._instance_name, "new_state": central_state.value},
-        )
+        self._outage_reason = event.failure_reason
+        if central_state != self._outage_state:
+            self._outage_state = central_state
+            self._recovery_reported = False
+            self._fire_central_state(new_state=central_state)
         return False
 
     def _handle_client_state(self, event: SystemStatusChangedEvent) -> None:
@@ -1165,6 +1211,8 @@ class ControlUnit(BaseControlUnit):
                 self._instance_name,
                 ", ".join(auth_failed_interfaces),
             )
+            # The reauthentication says what to do; a lost connection does not.
+            async_delete_issue(hass=self._hass, domain=DOMAIN, issue_id=issue_id_degraded)
             # Get config entry and trigger reauth
             if entry := self._hass.config_entries.async_get_entry(self._entry_id):
                 entry.async_start_reauth(self._hass)
@@ -1248,25 +1296,33 @@ class ControlUnit(BaseControlUnit):
             _LOGGER.debug("SYSTEM NOTIFICATION disabled for FAILED state")
         return False
 
+    def _is_reported_outage(self, *, event: SystemStatusChangedEvent) -> bool:
+        """Return whether the event only repeats the outage reported last."""
+        if event.central_state is None or event.central_state != self._outage_state:
+            return False
+        if event.central_state == CentralState.DEGRADED:
+            return FailureReason.AUTH not in (event.degraded_interfaces or {}).values()
+        # After the first round the recovery no longer knows the reason.
+        return event.failure_reason in (None, FailureReason.NONE, FailureReason.UNKNOWN, self._outage_reason)
+
     async def _on_central_recovering(self) -> None:
         """Handle transition to RECOVERING state."""
+        if self._recovery_reported:
+            return
+        self._recovery_reported = True
         _LOGGER.info("Central %s is RECOVERING - attempting reconnection", self._instance_name)
-        self._hass.bus.async_fire(
-            event_type=f"{DOMAIN}.central_state_changed",
-            event_data={"instance_name": self._instance_name, "new_state": CentralState.RECOVERING.value},
-        )
+        self._fire_central_state(new_state=CentralState.RECOVERING)
 
     async def _on_central_running(self) -> None:
         """Handle transition to RUNNING state."""
+        self._outage_state = self._outage_reason = None
+        self._recovery_reported = False
         issue_id_degraded = f"{self._entry_id}_central_degraded"
         issue_id_failed = f"{self._entry_id}_central_failed"
         async_delete_issue(hass=self._hass, domain=DOMAIN, issue_id=issue_id_degraded)
         async_delete_issue(hass=self._hass, domain=DOMAIN, issue_id=issue_id_failed)
         _LOGGER.info("Central %s is RUNNING - all interfaces connected", self._instance_name)
-        self._hass.bus.async_fire(
-            event_type=f"{DOMAIN}.central_state_changed",
-            event_data={"instance_name": self._instance_name, "new_state": CentralState.RUNNING.value},
-        )
+        self._fire_central_state(new_state=CentralState.RUNNING)
 
     async def _on_central_state_changed(self, *, event: CentralStateChangedEvent) -> None:
         """Handle central state transitions."""
@@ -1277,6 +1333,8 @@ class ControlUnit(BaseControlUnit):
             await self._on_central_recovering()
         elif event.new_state == CentralState.RUNNING:
             await self._on_central_running()
+        elif event.new_state == CentralState.DEGRADED and self._config.backend == BACKEND_LOOM:
+            self._on_loom_connection_lost()
 
     async def _on_data_points_created(self, event: DataPointsCreatedEvent) -> None:
         """Handle data points created event from aiohomematic (Entity discovery)."""
@@ -1287,6 +1345,7 @@ class ControlUnit(BaseControlUnit):
                     signal_new_data_point(entry_id=self._entry_id, platform=category),
                     data_points,
                 )
+        await self._async_subscribe_mqtt()
 
     async def _on_device_lifecycle(self, event: DeviceLifecycleEvent) -> None:
         """Handle device lifecycle event from aiohomematic (Device lifecycle + availability)."""
@@ -1302,7 +1361,7 @@ class ControlUnit(BaseControlUnit):
                 return
 
             # Check if we're in auto-confirm window (initial setup)
-            if self._auto_confirm_until is not None and time.time() < self._auto_confirm_until:
+            if self._auto_confirm_until is not None and time.monotonic() < self._auto_confirm_until:
                 _LOGGER.debug(
                     "Auto-confirming devices during initial setup: %s on interface %s",
                     event.device_addresses,
@@ -1317,17 +1376,13 @@ class ControlUnit(BaseControlUnit):
 
             # Check which devices already exist in HA device registry (e.g., after cache clear)
             # These should be auto-confirmed without creating repair issues
-            device_registry = dr.async_get(self._hass)
-            existing_addresses: list[str] = []
-            new_addresses: list[str] = []
-
-            for address in event.device_addresses:
-                # Device identifier format is: {address}@{interface_id}
-                expected_identifier = f"{address}@{interface_id}"
-                if device_registry.async_get_device_by_identifier((DOMAIN, expected_identifier), self._entry_id):
-                    existing_addresses.append(address)
-                else:
-                    new_addresses.append(address)
+            # By address, because the identifier does not carry the interface id of the backend.
+            known_addresses = {
+                get_device_address_from_identifiers(identifiers=device.identifiers)
+                for device in dr.async_entries_for_config_entry(dr.async_get(self._hass), self._entry_id)
+            }
+            existing_addresses = [address for address in event.device_addresses if address in known_addresses]
+            new_addresses = [address for address in event.device_addresses if address not in known_addresses]
 
             # Auto-confirm devices that already exist in HA (cache was cleared but devices are known)
             if existing_addresses:
@@ -1385,6 +1440,10 @@ class ControlUnit(BaseControlUnit):
                     device_name=name_by_address.get(device_address),
                     available=available,
                 )
+                if available:
+                    async_dispatcher_send(
+                        self._hass, signal_device_available(entry_id=self._entry_id, device_address=device_address)
+                    )
 
     async def _on_device_trigger(self, event: DeviceTriggerEvent) -> None:
         """Handle device trigger event from aiohomematic (Device triggers for HA event bus)."""
@@ -1459,6 +1518,29 @@ class ControlUnit(BaseControlUnit):
     async def _on_diagnoses_changed(self, *, event: DiagnosesChangedEvent) -> None:
         """Reconcile the diagnosis Repairs against the central's new open set."""
         self._diagnosis_repairs.reconcile(open_set=event.open)
+
+    def _on_loom_connection_lost(self) -> None:
+        """
+        Report that the daemon does not answer.
+
+        aiohomematic describes an outage in a SystemStatusChangedEvent, the
+        loom client only changes its state. Its entities go on showing the last
+        value, so this is where the user learns about it.
+        """
+        self._outage_state = CentralState.DEGRADED
+        _LOGGER.warning("The connection of %s to the openccu-loom daemon is lost", self._instance_name)
+        if self._enable_system_notifications:
+            ir.async_create_issue(
+                hass=self._hass,
+                domain=DOMAIN,
+                config_entry_id=self._entry_id,
+                issue_id=f"{self._entry_id}_central_degraded",
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="loom_connection_lost",
+                translation_placeholders={"instance_name": self._instance_name},
+            )
+        self._fire_central_state(new_state=CentralState.DEGRADED)
 
     async def _on_optimistic_rollback(self, event: OptimisticRollbackEvent) -> None:
         """Handle optimistic rollback event from aiohomematic."""
@@ -1930,6 +2012,11 @@ def signal_new_data_point(*, entry_id: str, platform: DataPointCategory | str) -
     """Gateway specific event to signal new device."""
     platform_value = platform.value if isinstance(platform, DataPointCategory) else platform
     return f"{DOMAIN}-new-data-point-{entry_id}-{platform_value}"
+
+
+def signal_device_available(*, entry_id: str, device_address: str) -> str:
+    """Return the signal for a device that is reachable again."""
+    return f"{DOMAIN}-device-available-{entry_id}-{device_address}"
 
 
 def signal_central_state_changed(*, entry_id: str) -> str:

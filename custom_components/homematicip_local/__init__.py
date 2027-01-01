@@ -311,7 +311,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomematicConfigEntry) ->
     ]
     auto_confirm_until: float | None = None
     if len(existing_devices) == 0:
-        auto_confirm_until = time.time() + DEFAULT_AUTO_CONFIRM_NEW_DEVICES_TIMEOUT
+        auto_confirm_until = time.monotonic() + DEFAULT_AUTO_CONFIRM_NEW_DEVICES_TIMEOUT
         _LOGGER.debug(
             "Initial setup detected for %s. Auto-confirming new devices for %s seconds",
             entry.data.get(CONF_INSTANCE_NAME),

@@ -140,7 +140,7 @@ class _Clock:
     def __init__(self, now: float) -> None:
         self.now = now
 
-    def time(self) -> float:
+    def monotonic(self) -> float:
         return self.now
 
 
@@ -190,8 +190,7 @@ async def _start(
         monkeypatch.setattr(target, attr, _noop)
     await control_unit.start_central()
     await hass.async_block_till_done()
-    # start_central logs and swallows a failed start; a stopped central would
-    # make every "nothing happened" assertion below vacuous.
+    # A stopped central would make every "nothing happened" assertion below vacuous.
     assert central.available, "the loom central must have started"
     return control_unit
 

@@ -914,6 +914,10 @@
       "title": "Diagnosis {code}",
       "description": "Diagnosis {code}"
     },
+    "loom_connection_lost": {
+        "description": "The connection of **{instance_name}** to the openccu-loom daemon is lost.\n\nThe entities show their last known values until the daemon is back. Commands do not arrive. Please check that the daemon runs and can be reached.\n\nThe integration reconnects by itself.", 
+        "title": "openccu-loom daemon not reachable"
+    }, 
     "mqtt_prefix_shared": {
       "description": "The entries **{instance_name}** and **{other}** listen on the same MQTT prefix. The topics do not name the CCU, so a value of one CCU can be shown for the other.\n\nGive each CCU its own prefix in CCU-Jack and enter it in the advanced settings of the entry.",
       "title": "{instance_name} and {other} use the same MQTT prefix"
