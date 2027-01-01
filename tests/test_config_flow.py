@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from ipaddress import ip_address
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import probatio as vol
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, flush_store
 
@@ -63,6 +64,7 @@ from custom_components.homematicip_local.config_flow import (
     _update_interface_input,
     _update_loom_advanced_settings_input,
     get_advanced_schema,
+    get_advanced_settings_schema,
     get_interface_schema,
     get_loom_advanced_settings_schema,
     get_loom_credentials_schema,
@@ -556,9 +558,9 @@ class TestConfigFlowForm:
 class TestOptionsFlowForm:
     """Tests for options flow form."""
 
-    async def test_options_form(self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry) -> None:
+    async def test_options_form(self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry) -> None:
         """Test we get the form."""
-        data = await async_check_options_form(hass, mock_config_entry=mock_config_entry_v2, interface_data={})
+        data = await async_check_options_form(hass, mock_config_entry=mock_current_config_entry, interface_data={})
         interface = data["interface"]
         if_hmip_rf = interface[Interface.HMIP_RF]
         assert if_hmip_rf[CONF_PORT] == 2010
@@ -569,14 +571,14 @@ class TestOptionsFlowForm:
         assert interface.get(Interface.BIDCOS_WIRED) is None
 
     async def test_options_form_all_interfaces_enabled(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test we get the form."""
-        mock_config_entry_v2.data["interface"][Interface.VIRTUAL_DEVICES] = {"port": 9292}
-        mock_config_entry_v2.data["interface"][Interface.BIDCOS_WIRED] = {"port": 2000}
-        mock_config_entry_v2.add_to_hass(hass)
+        mock_current_config_entry.data["interface"][Interface.VIRTUAL_DEVICES] = {"port": 9292}
+        mock_current_config_entry.data["interface"][Interface.BIDCOS_WIRED] = {"port": 2000}
+        mock_current_config_entry.add_to_hass(hass)
 
-        data = await async_check_options_form(hass, mock_config_entry_v2)
+        data = await async_check_options_form(hass, mock_current_config_entry)
         interface = data["interface"]
         assert interface[Interface.BIDCOS_RF][CONF_PORT] == 2001
         assert interface[Interface.HMIP_RF][CONF_PORT] == 2010
@@ -584,7 +586,7 @@ class TestOptionsFlowForm:
         assert interface[Interface.VIRTUAL_DEVICES][CONF_PORT] == 9292
 
     async def test_options_form_no_hmip_other_bidcos_port(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test we get the form with custom port configuration."""
         # Step 1: Interface selection with custom_port_config enabled
@@ -598,7 +600,7 @@ class TestOptionsFlowForm:
         # Step 2: Port configuration
         port_data = {CONF_BIDCOS_RF_PORT: 5555}
         data = await async_check_options_form(
-            hass, mock_config_entry=mock_config_entry_v2, interface_data=interface_data, port_data=port_data
+            hass, mock_config_entry=mock_current_config_entry, interface_data=interface_data, port_data=port_data
         )
         interface = data["interface"]
         assert interface.get(Interface.HMIP_RF) is None
@@ -939,15 +941,37 @@ class TestConfigFlowErrorHandling:
         assert result3["step_id"] == "interface"
 
 
+class TestOptionsFlowOfAnEntryThatIsNotLoaded:
+    """The options repair an entry whose setup failed, so they open without its control unit."""
+
+    async def test_advanced_settings_keep_the_un_ignores(
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
+    ) -> None:
+        """Without a central there are no candidates; the stored parameters are offered nevertheless."""
+        mock_current_config_entry.add_to_hass(hass)
+        hass.config_entries.async_update_entry(
+            mock_current_config_entry,
+            data={**mock_current_config_entry.data, CONST_ADVANCED_CONFIG: {CONF_UN_IGNORES: ["X"]}},
+        )
+        assert not hasattr(mock_current_config_entry, "runtime_data")
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"next_step_id": "advanced_settings"}
+        )
+        assert result["type"] == FlowResultType.FORM
+        marker = next(key for key in result["data_schema"].schema if key == CONF_UN_IGNORES)
+        assert marker.default() == ["X"]
+
+
 class TestOptionsFlowErrorHandling:
     """Tests for options flow error handling."""
 
     async def test_options_form_cannot_connect(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test we handle cannot connect error."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         # Options flow now starts with a menu
         assert result["type"] == FlowResultType.MENU
@@ -984,10 +1008,12 @@ class TestOptionsFlowErrorHandling:
         assert result3["type"] == FlowResultType.FORM
         assert result3["errors"] == {"base": "cannot_connect"}
 
-    async def test_options_form_invalid_auth(self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry) -> None:
+    async def test_options_form_invalid_auth(
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
+    ) -> None:
         """Test we handle invalid auth."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         # Options flow now starts with a menu
         assert result["type"] == FlowResultType.MENU
@@ -1029,11 +1055,11 @@ class TestOptionsFlowErrorHandling:
         assert result3["errors"] == {"base": "invalid_auth"}
 
     async def test_options_form_invalid_password(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test we handle invalid auth."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         # Options flow now starts with a menu
         assert result["type"] == FlowResultType.MENU
@@ -1170,11 +1196,11 @@ class TestDiscoveryFlow:
     async def test_hassio_discovery_existing_configuration(
         self,
         hass: HomeAssistant,
-        mock_config_entry_v2: MockConfigEntry,
+        mock_current_config_entry: MockConfigEntry,
         discovery_info: ssdp.SsdpServiceInfo,
     ) -> None:
         """Test abort on an existing config entry."""
-        mock_config_entry_v2.add_to_hass(hass)
+        mock_current_config_entry.add_to_hass(hass)
         result = await hass.config_entries.flow.async_init(
             HMIP_DOMAIN,
             data=discovery_info,
@@ -1188,7 +1214,13 @@ class TestDiscoveryFlow:
         discovery_info: ssdp.SsdpServiceInfo,
     ) -> None:
         """Abort SSDP discovery of a configured hub whose serial is shorter than ten characters."""
-        MockConfigEntry(domain=HMIP_DOMAIN, unique_id="123456789", data={CONF_HOST: const.HOST}).add_to_hass(hass)
+        MockConfigEntry(
+            domain=HMIP_DOMAIN,
+            unique_id="123456789",
+            data={CONF_HOST: const.HOST},
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
+        ).add_to_hass(hass)
         discovery_info.upnp = {**discovery_info.upnp, "modelDescription": "OpenCCU 123456789"}
         result = await hass.config_entries.flow.async_init(
             HMIP_DOMAIN,
@@ -1201,6 +1233,22 @@ class TestDiscoveryFlow:
 
 class TestConfigFlowHelpers:
     """Tests for configuration flow helper functions."""
+
+    @pytest.mark.parametrize("candidates", [["A", "B", "C"], []])
+    @pytest.mark.parametrize("get_schema", [get_advanced_schema, get_advanced_settings_schema])
+    def test_a_stored_un_ignore_the_central_does_not_know_is_kept(
+        self, get_schema: Callable[..., vol.Schema], candidates: list[str]
+    ) -> None:
+        """A device that is not loaded at the moment must not cost the user the parameters stored for it."""
+        data = {CONST_ADVANCED_CONFIG: {CONF_UN_IGNORES: ["A", "X"]}}
+        schema = get_schema(data=data, all_un_ignore_parameters=candidates)
+        # Submitted as shown, without a change by the user.
+        defaults = {
+            str(marker): list(value) if isinstance(value := marker.default(), tuple) else value
+            for marker in schema.schema
+            if not isinstance(marker.default, vol.Undefined) and marker.default() is not vol.UNDEFINED
+        }
+        assert schema(defaults)[CONF_UN_IGNORES] == ["A", "X"]
 
     async def test_async_validate_config_and_get_system_information(self, hass: HomeAssistant, entry_data_v5) -> None:
         """Test backend validation."""
@@ -1244,9 +1292,9 @@ class TestConfigFlowHelpers:
         schema_no = get_advanced_schema(data=data, all_un_ignore_parameters=[])
         assert CONF_UN_IGNORES not in schema_no.schema
 
-        # When candidates exist, the field is present and defaults filtered to existing only
+        # When candidates exist, the field is present
         candidates = ["A", "B", "C"]
-        # Pre-populate advanced config with default un-ignores that include invalid entries
+        # Pre-populate advanced config with an un-ignore that is no candidate
         data_with = {CONST_ADVANCED_CONFIG: {CONF_UN_IGNORES: ["A", "X", "C"]}}
         schema_yes = get_advanced_schema(data=data_with, all_un_ignore_parameters=candidates)
         assert CONF_UN_IGNORES in schema_yes.schema
@@ -1509,6 +1557,8 @@ class TestAdvancedConfigurationFlow:
                 CONF_INTERFACE: {},
                 CONST_ADVANCED_CONFIG: {},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
 
         # Provide minimal runtime_data with required method for advanced schema
@@ -1580,6 +1630,8 @@ class TestReconfigureFlow:
                 CONF_INTERFACE: {Interface.HMIP_RF: {CONF_PORT: IF_HMIP_RF_PORT}},
                 CONST_ADVANCED_CONFIG: {},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
 
     async def test_reconfigure_of_loaded_entry_reloads_once(
@@ -1629,6 +1681,8 @@ class TestReconfigureFlow:
                 },
                 CONST_ADVANCED_CONFIG: {},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -1713,6 +1767,8 @@ class TestReconfigureFlow:
                 },
                 CONST_ADVANCED_CONFIG: {},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -1785,6 +1841,8 @@ class TestReconfigureFlow:
                 },
                 CONST_ADVANCED_CONFIG: {},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -1857,6 +1915,8 @@ class TestReconfigureFlow:
                 },
                 CONST_ADVANCED_CONFIG: {},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -2105,11 +2165,11 @@ class TestOptionsFlowProgramsSysvars:
     """Tests for Options Flow programs and sysvars step."""
 
     async def test_options_programs_sysvars_auth_failure(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test programs_sysvars step handles auth failure."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         await hass.config_entries.options.async_configure(
             result["flow_id"],
@@ -2137,11 +2197,11 @@ class TestOptionsFlowProgramsSysvars:
         assert result3["errors"] == {"base": "invalid_auth"}
 
     async def test_options_programs_sysvars_success(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test programs_sysvars step saves settings correctly."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         assert result["type"] == FlowResultType.MENU
         assert result["step_id"] == "init"
@@ -2179,7 +2239,7 @@ class TestOptionsFlowProgramsSysvars:
 
         assert result3["type"] == FlowResultType.CREATE_ENTRY
         # Verify settings were saved
-        advanced_config = mock_config_entry_v2.data.get(CONST_ADVANCED_CONFIG, {})
+        advanced_config = mock_current_config_entry.data.get(CONST_ADVANCED_CONFIG, {})
         assert advanced_config.get(CONF_ENABLE_PROGRAM_SCAN) is True
         assert advanced_config.get(CONF_ENABLE_SYSVAR_SCAN) is True
 
@@ -2188,11 +2248,11 @@ class TestOptionsFlowInterfacesPortConfig:
     """Tests for Options Flow interfaces port config step."""
 
     async def test_options_interfaces_port_config_auth_failure(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test interfaces_port_config step handles auth failure."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         assert result["type"] == FlowResultType.MENU
 
@@ -2249,11 +2309,11 @@ class TestOptionsFlowInterfacesPortConfig:
         assert result4["errors"] == {"base": "invalid_auth"}
 
     async def test_options_interfaces_port_config_invalid_config(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test interfaces_port_config step handles InvalidConfig exception."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         await hass.config_entries.options.async_configure(
             result["flow_id"],
@@ -2319,6 +2379,8 @@ class TestReconfigurePortConfigErrors:
                 },
                 CONST_ADVANCED_CONFIG: {},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -2392,6 +2454,8 @@ class TestReconfigurePortConfigErrors:
                 },
                 CONST_ADVANCED_CONFIG: {},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -2556,11 +2620,11 @@ class TestOptionsFlowInterfacesValidation:
     """Tests for Options Flow interfaces step validation without custom ports."""
 
     async def test_options_interfaces_no_custom_ports_auth_error(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test interfaces step shows auth error when not requesting custom ports."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         await hass.config_entries.options.async_configure(
             result["flow_id"],
@@ -2594,11 +2658,11 @@ class TestOptionsFlowInterfacesValidation:
         assert result3["errors"] == {"base": "invalid_auth"}
 
     async def test_options_interfaces_no_custom_ports_connection_error(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test interfaces step redirects to port_config on connection error when not requesting custom ports."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         await hass.config_entries.options.async_configure(
             result["flow_id"],
@@ -2632,11 +2696,11 @@ class TestOptionsFlowInterfacesValidation:
         assert result3["errors"] == {"base": "cannot_connect"}
 
     async def test_options_interfaces_no_custom_ports_success(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test interfaces step succeeds when validation passes without custom ports."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         await hass.config_entries.options.async_configure(
             result["flow_id"],
@@ -2677,13 +2741,13 @@ class TestOptionsFlowProgramsSysvarsErrors:
     """Tests for Options Flow programs_sysvars step error handling."""
 
     async def test_options_programs_sysvars_base_exception(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test programs_sysvars step handles BaseHomematicException."""
         from aiohomematic.exceptions import BaseHomematicException
 
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         await hass.config_entries.options.async_configure(
             result["flow_id"],
@@ -2711,11 +2775,11 @@ class TestOptionsFlowProgramsSysvarsErrors:
         assert result3["errors"] == {"base": "cannot_connect"}
 
     async def test_options_programs_sysvars_invalid_config(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test programs_sysvars step handles InvalidConfig."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         await hass.config_entries.options.async_configure(
             result["flow_id"],
@@ -2747,13 +2811,13 @@ class TestOptionsFlowInterfacesPortConfigErrors:
     """Tests for Options Flow interfaces_port_config exception handling."""
 
     async def test_options_interfaces_port_config_base_exception(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test interfaces_port_config handles BaseHomematicException."""
         from aiohomematic.exceptions import BaseHomematicException
 
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         await hass.config_entries.options.async_configure(
             result["flow_id"],
@@ -2797,11 +2861,11 @@ class TestOptionsFlowInterfacesPortConfigErrors:
         assert result4["errors"] == {"base": "cannot_connect"}
 
     async def test_options_interfaces_port_config_no_connection(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+        self, hass: HomeAssistant, mock_current_config_entry: MockConfigEntry
     ) -> None:
         """Test interfaces_port_config handles NoConnectionException."""
-        mock_config_entry_v2.add_to_hass(hass)
-        result = await hass.config_entries.options.async_init(mock_config_entry_v2.entry_id)
+        mock_current_config_entry.add_to_hass(hass)
+        result = await hass.config_entries.options.async_init(mock_current_config_entry.entry_id)
 
         await hass.config_entries.options.async_configure(
             result["flow_id"],
@@ -3192,6 +3256,8 @@ class TestReauthFlow:
                 CONF_VERIFY_TLS: False,
                 CONF_INTERFACE: {Interface.HMIP_RF: {CONF_PORT: IF_HMIP_RF_PORT}},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -3236,6 +3302,8 @@ class TestReauthFlow:
                 CONF_VERIFY_TLS: False,
                 CONF_INTERFACE: {Interface.HMIP_RF: {CONF_PORT: IF_HMIP_RF_PORT}},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -3280,6 +3348,8 @@ class TestReauthFlow:
                 CONF_VERIFY_TLS: False,
                 CONF_INTERFACE: {Interface.HMIP_RF: {CONF_PORT: IF_HMIP_RF_PORT}},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -3336,6 +3406,8 @@ class TestReauthFlow:
                 CONF_VERIFY_TLS: False,
                 CONF_INTERFACE: {Interface.HMIP_RF: {CONF_PORT: IF_HMIP_RF_PORT}},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
 
@@ -3389,6 +3461,8 @@ class TestLoomBackendMenu:
             domain=HMIP_DOMAIN,
             unique_id="ABC123",
             data={CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "ccu.local"},
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         ).add_to_hass(hass)
         result = await hass.config_entries.flow.async_init(HMIP_DOMAIN, context={"source": config_entries.SOURCE_USER})
         assert result["type"] == FlowResultType.MENU
@@ -3432,6 +3506,8 @@ class TestOptionsFlowLoom:
                 **credential,
                 CONST_ADVANCED_CONFIG: advanced_config or {},
             },
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.runtime_data = "123"
         return entry
@@ -3624,6 +3700,8 @@ class TestLoomZeroconfDiscovery:
             domain=HMIP_DOMAIN,
             unique_id="ABC123",
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "daemon.local"},
+            version=DomainConfigFlow.VERSION,
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         ccus = [{"name": "Home", "serial": "ABC123", "host": "ccu.local", "model": "CCU3", "available": True}]
@@ -3647,6 +3725,7 @@ class TestLoomZeroconfDiscovery:
             unique_id="ABC123",
             version=DomainConfigFlow.VERSION,
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "old.local", CONF_LOOM_PORT: 9999},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result = await self._init_zeroconf(hass, _loom_zeroconf_info(properties={"instance": "Loom", "ccus": "ABC123"}))
@@ -3664,6 +3743,7 @@ class TestLoomZeroconfDiscovery:
             unique_id="ABC123",
             version=DomainConfigFlow.VERSION,
             data={CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "ccu.local"},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result = await self._init_zeroconf(hass, _loom_zeroconf_info(properties={"instance": "Loom", "ccus": "ABC123"}))
@@ -3677,6 +3757,7 @@ class TestLoomZeroconfDiscovery:
             unique_id="ABC123",
             version=DomainConfigFlow.VERSION,
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "192.168.1.50", CONF_LOOM_PORT: 8080},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result = await self._init_zeroconf(hass, _loom_zeroconf_info(properties={"instance": "Loom", "ccus": "ABC123"}))
@@ -3691,6 +3772,7 @@ class TestLoomZeroconfDiscovery:
             unique_id="AAA",
             version=DomainConfigFlow.VERSION,
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "192.168.1.50", CONF_LOOM_PORT: 8080},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result = await self._init_zeroconf(
@@ -3711,6 +3793,7 @@ class TestLoomZeroconfDiscovery:
                 CONF_LOOM_PORT: 9999,
                 CONF_LOOM_INSTANCE_ID: "a" * 32,
             },
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result = await self._init_zeroconf(
@@ -3744,6 +3827,7 @@ class TestLoomZeroconfDiscovery:
                 CONF_PASSWORD: const.PASSWORD,
                 CONST_ADVANCED_CONFIG: {CONF_ENABLE_SUB_DEVICES: False, CONF_ENABLE_MQTT: True},
             },
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         ccus = [{"name": "Home", "serial": "ABC123", "host": "ccu.local", "model": "CCU3", "available": True}]
@@ -3777,6 +3861,7 @@ class TestLoomZeroconfDiscovery:
             unique_id="ABC123",
             version=DomainConfigFlow.VERSION,
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "old.local", CONF_LOOM_PORT: 9999},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         daemon_id = "0123456789abcdef0123456789abcdef"
@@ -3799,6 +3884,7 @@ class TestLoomZeroconfDiscovery:
             unique_id="ABC123",
             version=DomainConfigFlow.VERSION,
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "192.168.1.50", CONF_LOOM_PORT: 8080},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result = await self._init_zeroconf(hass, _loom_zeroconf_info())
@@ -3870,6 +3956,7 @@ class TestLoomZeroconfDiscovery:
             title=const.INSTANCE_NAME,
             version=DomainConfigFlow.VERSION,
             data={CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "ccu.local"},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         ccus = [{"name": "Home", "serial": "ABC123", "host": "ccu.local", "model": "CCU3", "available": True}]
@@ -3993,6 +4080,7 @@ class TestLoomZeroconfDiscovery:
                 CONF_LOOM_PORT: 9999,
                 CONF_LOOM_INSTANCE_ID: "a" * 32,
             },
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result = await self._init_zeroconf(
@@ -4035,6 +4123,7 @@ class TestLoomZeroconfDiscovery:
             unique_id="ABC123",
             version=DomainConfigFlow.VERSION,
             data={CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "ccu.local"},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         existing.mock_state(hass, config_entries.ConfigEntryState.LOADED)
@@ -4077,6 +4166,7 @@ class TestBackendSwitchToCcu:
             unique_id=const.SERIAL,
             version=DomainConfigFlow.VERSION,
             data={CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: const.HOST},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result3 = await self._run_central_flow(hass)
@@ -4107,6 +4197,7 @@ class TestBackendSwitchToCcu:
             title=const.INSTANCE_NAME,
             version=DomainConfigFlow.VERSION,
             data={CONF_BACKEND: BACKEND_LOOM, CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "daemon.local"},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result3 = await self._run_central_flow(hass)
@@ -4127,6 +4218,7 @@ class TestBackendSwitchToCcu:
                 CONF_LOOM_TOKEN: "tok",
                 CONST_ADVANCED_CONFIG: {CONF_ENABLE_SUB_DEVICES: True},
             },
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result3 = await self._run_central_flow(hass)
@@ -4408,6 +4500,7 @@ class TestLoomActiveBrowse:
                 CONF_PASSWORD: const.PASSWORD,
                 CONST_ADVANCED_CONFIG: {CONF_ENABLE_SUB_DEVICES: False},
             },
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         ccus = [{"name": "Home", "serial": "ABC123", "host": "ccu.local", "model": "CCU3", "available": True}]
@@ -4878,6 +4971,7 @@ class TestLoomBoxIngress:
             title="Box Loom",
             version=DomainConfigFlow.VERSION,
             data={CONF_BACKEND: BACKEND_LOOM, CONF_INSTANCE_NAME: "Box Loom", CONF_HOST: "box.local", **_LEGACY_BOX},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
         start = AsyncMock(side_effect=LoomBoxPairingError(message="off", code="pairing-off", status=403))
@@ -4906,6 +5000,7 @@ class TestLoomBoxIngress:
                 CONF_VERIFY_TLS: True,
                 **box_data,
             },
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
         session = _FakePairingSession(result=_box_pair_result("approved", "olt_" + "f" * 32))
@@ -4961,6 +5056,7 @@ class TestLoomBoxIngress:
             title=const.INSTANCE_NAME,
             version=DomainConfigFlow.VERSION,
             data={CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "ccu.local", **_BOX, **_LEGACY_BOX},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result, _ = await self._submit_manual(hass, {CONF_LOOM_TOKEN: "tok"})
@@ -4988,6 +5084,7 @@ class TestLoomBoxIngress:
             title=const.INSTANCE_NAME,
             version=DomainConfigFlow.VERSION,
             data={CONF_INSTANCE_NAME: const.INSTANCE_NAME, CONF_HOST: "ccu.local", **leftover},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         existing.add_to_hass(hass)
         result, _ = await self._submit_manual(hass, {CONF_LOOM_BOX: True, **_BOX})
@@ -5610,6 +5707,7 @@ def _direct_loom_entry(**extra: Any) -> MockConfigEntry:
             CONF_LOOM_TOKEN: "old-token",
             **extra,
         },
+        minor_version=DomainConfigFlow.MINOR_VERSION,
     )
 
 
@@ -5630,6 +5728,7 @@ class TestLoomReauth:
             title="CCU",
             version=DomainConfigFlow.VERSION,
             data={CONF_INSTANCE_NAME: "CCU", CONF_HOST: "ccu.local", CONF_USERNAME: "u", CONF_PASSWORD: "p"},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
         with patch(_PROBE, AsyncMock(return_value=_daemon_probe())) as probe:
@@ -5826,6 +5925,7 @@ class TestMoveToNewHardware:
                 CONF_INTERFACE: {Interface.HMIP_RF: {CONF_PORT: IF_HMIP_RF_PORT}},
                 CONST_ADVANCED_CONFIG: {},
             },
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         )
         entry.add_to_hass(hass)
         return entry
@@ -5862,6 +5962,7 @@ class TestMoveToNewHardware:
             unique_id=_OLD_SERIAL,
             version=DomainConfigFlow.VERSION,
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "old.local", CONF_LOOM_PORT: 9999},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         ).add_to_hass(hass)
         info = _loom_zeroconf_info(properties={"instance": "Loom", "ccus": _NEW_SERIAL, "keys": _OLD_SERIAL})
         result = await _async_init_zeroconf(hass, info)
@@ -5875,6 +5976,7 @@ class TestMoveToNewHardware:
             unique_id=_OLD_SERIAL,
             version=DomainConfigFlow.VERSION,
             data={CONF_BACKEND: BACKEND_LOOM, CONF_HOST: "192.168.1.50", CONF_LOOM_PORT: 8080},
+            minor_version=DomainConfigFlow.MINOR_VERSION,
         ).add_to_hass(hass)
         info = _loom_zeroconf_info(properties={"instance": "Loom", "ccus": _NEW_SERIAL, "keys": _OLD_SERIAL})
         result = await _async_init_zeroconf(hass, info)
