@@ -106,6 +106,8 @@ _EVENT_GROUP_PREFIX: Final = "event_group_"
 # central-id slot and the infix: ``<central-id>_calculated_<infix>...``. Device-anchored
 # calculated DPs are spelled ``calculated_<serial>_...`` (no central-id slot) instead.
 _CALCULATED_MARKER: Final = "calculated_"
+# Combined data points start with this kind, before the CUxD scoping without a central-id slot.
+_COMBINED_SLOT: Final = "combined"
 # CUxD addresses (``CUX`` + seven digits) repeat verbatim on every CCU, so aiohomematic
 # puts the central id in front of their keys like it does for the hub
 # (``generate_unique_id``): ``<central-id>_[calculated_]cux<7 digits>_...``.
@@ -148,7 +150,7 @@ def realign_hub_unique_id(unique_id: str, *, central_id: str) -> str | None:
     # device-anchored calculated DPs (``calculated_<serial>_...``) have no central-id
     # slot and fall through untouched.
     slot, sep, rest = key.partition("_")
-    if not sep:
+    if not sep or slot == _COMBINED_SLOT:
         return None
     marker = ""
     if rest.startswith(_CALCULATED_MARKER):

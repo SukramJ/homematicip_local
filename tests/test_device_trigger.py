@@ -278,9 +278,9 @@ class TestAsyncAttachTrigger:
         else:
             assert et_val == "evt_type"
 
+        # Not the interface id: it is another one after a switch of the backend.
         assert ev_cfg[dt.event_trigger.CONF_EVENT_DATA] == {
             CONF_DEVICE_ID: "dev123",
-            "interface_id": INTERFACE_ID,
             CONF_ADDRESS: "ABC0003",
             CONF_TYPE: "press_short",
             "subtype": 1,

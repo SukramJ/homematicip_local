@@ -10,6 +10,11 @@
 - Two CCUs that store their backups in the same directory no longer overwrite and delete each other's backups
 - A damaged change history no longer turns a saved device configuration into an error
 - An open device editor of openccu-loom keeps its live updates when the entry is reloaded
+- An entry whose name contains a slash or ends in an interface name no longer gets its devices anew at every start. The
+  devices with their area, name and automations are put together again
+- System variables and programs are kept when the CCU does not answer at the start after an update
+- Button triggers of an automation still fire after a switch to or from openccu-loom
+- The values of action numbers and selects survive the loss of their storage file
 - The documentation says what restoring a Home Assistant backup does to the stored CCU backups: copy them first
 
 # Version [2.16.0](https://github.com/SukramJ/homematicip_local/compare/2.15.0...2.16.0) (unreleased)

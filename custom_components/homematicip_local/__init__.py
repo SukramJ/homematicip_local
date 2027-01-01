@@ -33,10 +33,13 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.entity_registry import async_migrate_entries
+from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from .backup import async_follow_backup_support
 from .const import (
+    ACTION_NUMBER_STORAGE_KEY_PREFIX,
+    ACTION_SELECT_STORAGE_KEY_PREFIX,
     BACKEND_LOOM,
     CCU_CREDENTIAL_KEYS,
     CONF_ACTION_SELECT_VALUES,
@@ -85,8 +88,10 @@ from .services import async_get_loaded_config_entries, async_setup_services, asy
 from .support import (
     LOOM_ADMIN_ROLE_HINT,
     async_delete_issues,
+    cleanup_instance_name,
     get_aiohomematic_version,
     get_device_address_from_identifiers,
+    get_device_identifier,
     is_instance_name_used,
     loom_forbidden_error,
     realign_hub_unique_id,
@@ -417,11 +422,17 @@ async def async_remove_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -
     """Handle removal of an entry."""
     ir.async_delete_issue(hass=hass, domain=DOMAIN, issue_id=loom_central_issue_id(entry_id=entry.entry_id))
     async_update_mqtt_prefix_issues(hass=hass)
+    for prefix in (ACTION_NUMBER_STORAGE_KEY_PREFIX, ACTION_SELECT_STORAGE_KEY_PREFIX):
+        await Store(hass, 1, f"{prefix}.{entry.entry_id}").async_remove()
     instance_name = entry.data[CONF_INSTANCE_NAME]
     if is_instance_name_used(hass=hass, instance_name=instance_name, entry_id=entry.entry_id):
         _LOGGER.debug("Keeping the cache files of %s, another entry uses the same name", instance_name)
         return
-    cleanup_files(central_name=instance_name, storage_directory=get_storage_directory(hass=hass))
+    # The files carry the name of the central, which is the cleaned one.
+    cleanup_files(
+        central_name=cleanup_instance_name(instance_name=instance_name),
+        storage_directory=get_storage_directory(hass=hass),
+    )
 
 
 async def async_remove_config_entry_device(
@@ -514,10 +525,10 @@ def _split_device_identifier(identifier: str) -> tuple[str, str, str] | None:
     against the ``Interface`` values rather than with a suffix pattern: the
     leading component is a CCU or instance name that may contain anything,
     including a dash and a digit, so only the interface itself is a reliable
-    landmark. ``None`` when the identifier carries no separator, no known
-    interface, or more than one — the last of which would make the split
-    ambiguous (a CCU named after an interface), and is better skipped than
-    guessed.
+    landmark, and of one that occurs twice the last. ``None`` when the
+    identifier carries no separator, no known interface, or more than one —
+    the last of which would make the split ambiguous (a CCU named after an
+    interface), and is better skipped than guessed.
     """
     address, separator, remainder = identifier.partition(IDENTIFIER_SEPARATOR)
     if not separator:
@@ -526,7 +537,7 @@ def _split_device_identifier(identifier: str) -> tuple[str, str, str] | None:
     if len(matches) != 1:
         return None
     interface = matches[0]
-    _, _, suffix = remainder.partition(f"-{interface}")
+    _, _, suffix = remainder.rpartition(f"-{interface}")
     if suffix and not suffix.startswith("-"):
         # The interface matched inside a longer word rather than as its own
         # trailing component (``…-HmIP-RFX``); not ours to rewrite.
@@ -539,7 +550,9 @@ def _neutral_device_identifier(identifier: str, *, instance_name: str) -> str:
     if (parts := _split_device_identifier(identifier)) is None:
         return identifier
     address, interface, suffix = parts
-    return f"{address}{IDENTIFIER_SEPARATOR}{instance_name}-{interface}{suffix}"
+    # Composed by the same function as the identifiers of the platforms.
+    neutral = get_device_identifier(instance_name=instance_name, address=address, interface=interface)
+    return identifier if neutral is None else f"{neutral}{suffix}"
 
 
 @callback
@@ -573,20 +586,28 @@ def _async_move_child_devices(
             )
             for domain, identifier in child.identifiers
         }
-        if identifiers == child.identifiers:
-            _LOGGER.warning(
-                "Child device %s stays on a parent that is removed: its identifier %s is already neutral and "
-                "cannot move to another parent",
-                child.id,
-                sorted(child.identifiers),
-            )
-            continue
-        target = device_registry.async_get_or_create_child(
-            config_entry_id=entry.entry_id,
-            identifiers=identifiers,
-            name=child.name,
-            parent_device_id=new_parent_id,
+        # A child of the survivor can still wait for its own rename.
+        target = next(
+            (
+                candidate
+                for candidate in dr.async_entries_for_parent_device(device_registry, new_parent_id)
+                if any(
+                    (domain, _neutral_device_identifier(identifier, instance_name=instance_name)) in identifiers
+                    for domain, identifier in candidate.identifiers
+                )
+            ),
+            None,
         )
+        if target is None:
+            if identifiers == child.identifiers:
+                # The child is on the key already and is removed with its parent: give the key away first.
+                device_registry.async_update_child_device(child.id, new_identifiers={(DOMAIN, f"moved_{child.id}")})
+            target = device_registry.async_get_or_create_child(
+                config_entry_id=entry.entry_id,
+                identifiers=identifiers,
+                name=child.name,
+                parent_device_id=new_parent_id,
+            )
         device_registry.async_update_child_device(
             target.id,
             area_id=target.area_id if target.area_id is not None else child.area_id,
@@ -664,9 +685,10 @@ def _async_migrate_device_identifiers(hass: HomeAssistant, entry: HomematicConfi
 
     - the target key is free: a plain rename, the ``device_id`` survives.
     - the target key is taken, which is what a registry looks like after a
-      switch that already happened: the entry holding the target is the older
-      one, so its entities and children are moved over and the stale entry is
-      removed. The older ``device_id`` wins, which is the one automations use.
+      switch that already happened: the entry created first survives, because
+      its ``device_id`` is the one automations use. The entities and children
+      of the other one are moved over, its area and custom name as well where
+      the survivor has none, and it is removed.
 
     Child devices (channel groups, schedules) get the same two outcomes. One
     difference: HA cannot reparent a child, and removing a parent removes its
@@ -683,6 +705,8 @@ def _async_migrate_device_identifiers(hass: HomeAssistant, entry: HomematicConfi
     migrated = merged = 0
 
     for device_entry in list(dr.async_entries_for_config_entry(device_registry, entry.entry_id)):
+        if device_registry.async_get(device_entry.id) is None:
+            continue  # merged into another entry meanwhile
         for domain, identifier in device_entry.identifiers:
             if domain != DOMAIN:
                 continue
@@ -693,26 +717,31 @@ def _async_migrate_device_identifiers(hass: HomeAssistant, entry: HomematicConfi
             ) is not None:
                 if existing.id == device_entry.id:
                     continue
-                _LOGGER.info(
-                    "Merging device %s into the entry already holding %s, so its device_id survives",
-                    identifier,
-                    new_identifier,
-                )
+                survivor, stale = existing, device_entry
+                if device_entry.created_at < existing.created_at:
+                    survivor, stale = device_entry, existing
+                _LOGGER.info("Merging the device entries of %s, so the older device_id survives", new_identifier)
                 for entity_entry in er.async_entries_for_device(
-                    entity_registry, device_entry.id, include_disabled_entities=True
+                    entity_registry, stale.id, include_disabled_entities=True
                 ):
-                    entity_registry.async_update_entity(entity_entry.entity_id, device_id=existing.id)
+                    entity_registry.async_update_entity(entity_entry.entity_id, device_id=survivor.id)
                 for via_linked in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
-                    if via_linked.via_device_id == device_entry.id:
-                        device_registry.async_update_device(via_linked.id, via_device_id=existing.id)
+                    if via_linked.via_device_id == stale.id:
+                        device_registry.async_update_device(via_linked.id, via_device_id=survivor.id)
                 merged += _async_move_child_devices(
                     hass,
                     entry,
-                    old_parent_id=device_entry.id,
-                    new_parent_id=existing.id,
+                    old_parent_id=stale.id,
+                    new_parent_id=survivor.id,
                     instance_name=instance_name,
                 )
-                device_registry.async_remove_device(device_entry.id)
+                device_registry.async_remove_device(stale.id)
+                device_registry.async_update_device(
+                    survivor.id,
+                    new_identifiers={(DOMAIN, new_identifier)},
+                    area_id=survivor.area_id if survivor.area_id is not None else stale.area_id,
+                    name_by_user=survivor.name_by_user if survivor.name_by_user is not None else stale.name_by_user,
+                )
                 merged += 1
                 break
             _LOGGER.info("Migrating device identifier: %s -> %s", identifier, new_identifier)
@@ -1446,7 +1475,8 @@ async def async_migrate_entry(hass: HomeAssistant, entry: HomematicConfigEntry) 
             hass.config_entries.async_update_entry(entry, version=version + 1, data=data)
         elif version in _CLEANUP_FILE_VERSIONS:
             cleanup_files(
-                central_name=entry.data[CONF_INSTANCE_NAME], storage_directory=get_storage_directory(hass=hass)
+                central_name=cleanup_instance_name(instance_name=entry.data[CONF_INSTANCE_NAME]),
+                storage_directory=get_storage_directory(hass=hass),
             )
             hass.config_entries.async_update_entry(entry, version=version + 1, data=dict(entry.data))
         elif version == 2:
@@ -1455,7 +1485,8 @@ async def async_migrate_entry(hass: HomeAssistant, entry: HomematicConfigEntry) 
         elif version == 4:
             data = _migrate_v4_to_v5_data(data=dict(entry.data))
             cleanup_files(
-                central_name=entry.data[CONF_INSTANCE_NAME], storage_directory=get_storage_directory(hass=hass)
+                central_name=cleanup_instance_name(instance_name=entry.data[CONF_INSTANCE_NAME]),
+                storage_directory=get_storage_directory(hass=hass),
             )
             hass.config_entries.async_update_entry(entry, version=5, data=data)
         elif version == 13:

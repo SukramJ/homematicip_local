@@ -597,11 +597,7 @@ class ControlUnit(BaseControlUnit):
         # underlying data point no longer exists in the central. Deferred so
         # the aiohomematic scheduler can perform its initial hub data fetch
         # before we evaluate which entries are truly orphaned.
-        self._orphan_cleanup_unsub = async_call_later(
-            hass=self._hass,
-            delay=ORPHAN_CLEANUP_DELAY,
-            action=self._async_scheduled_orphan_cleanup,
-        )
+        self._async_schedule_orphan_cleanup()
 
     async def stop_central(self, *args: Any) -> None:
         """Stop the central unit."""
@@ -770,6 +766,7 @@ class ControlUnit(BaseControlUnit):
             if entry.platform == DOMAIN
         ]
         central_id = self._config.central_id
+        pending_hub_markers = self._get_pending_hub_markers()
 
         # Device addresses the central currently exposes. A device data point can be
         # absent from current_unique_ids for two very different reasons: its device
@@ -787,6 +784,7 @@ class ControlUnit(BaseControlUnit):
                 entry,
                 current_unique_ids=current_unique_ids,
                 migratable_unique_ids=migratable_unique_ids,
+                pending_hub_markers=pending_hub_markers,
                 known_device_addresses=known_device_addresses,
                 device_registry=device_registry,
                 central_id=central_id,
@@ -866,10 +864,13 @@ class ControlUnit(BaseControlUnit):
         # families only. Every other hub data point takes its name from a module
         # constant, cannot be renamed, and was never keyed on anything else.
         mapping: dict[str, str] = {}
+        # A name can be the id of another variable; that key is not an old one.
+        live_unique_ids = {data_point.unique_id for data_point in hub_data_points}
         for data_point in hub_data_points:
             if not (legacy_name := getattr(data_point, "legacy_name", None)):
                 continue
-            if (old_unique_id := hub_key_from_name_slug(data_point.unique_id, legacy_name=legacy_name)) is not None:
+            old_unique_id = hub_key_from_name_slug(data_point.unique_id, legacy_name=legacy_name)
+            if old_unique_id is not None and old_unique_id not in live_unique_ids:
                 mapping[f"{DOMAIN}_{old_unique_id}"] = f"{DOMAIN}_{data_point.unique_id}"
 
         if not mapping:
@@ -926,13 +927,31 @@ class ControlUnit(BaseControlUnit):
         self._hass.config_entries.async_schedule_reload(self._entry_id)
 
     @callback
+    def _async_schedule_orphan_cleanup(self) -> None:
+        """Schedule the next run of the hub key migration and the orphan cleanup."""
+        self._orphan_cleanup_unsub = async_call_later(
+            hass=self._hass,
+            delay=ORPHAN_CLEANUP_DELAY,
+            action=self._async_scheduled_orphan_cleanup,
+        )
+
+    @callback
     def _async_scheduled_orphan_cleanup(self, _now: datetime) -> None:
-        """Run the deferred hub key migration, then the orphan cleanup."""
+        """
+        Run the deferred hub key migration, then the orphan cleanup.
+
+        Both need what the CCU reports. While it has not answered, or the scan
+        of a hub family has brought nothing yet, they are tried again later.
+        """
         self._orphan_cleanup_unsub = None
         # Order matters and is not incidental: the migration reclaims registry
         # entries the cleanup would otherwise consider orphaned and delete.
         self._async_migrate_hub_keys_from_name_slug()
         self._async_cleanup_orphaned_entity_registry_entries()
+        if self._config.backend != BACKEND_LOOM and (
+            self._central.state != CentralState.RUNNING or self._get_pending_hub_markers()
+        ):
+            self._async_schedule_orphan_cleanup()
 
     @callback
     def _async_signal_central_state_changed(self) -> None:
@@ -991,6 +1010,18 @@ class ControlUnit(BaseControlUnit):
                 event_type=EVENT_TYPE_DEVICE_AVAILABILITY,
                 event_data=event_data,
             )
+
+    def _get_pending_hub_markers(self) -> tuple[str, ...]:
+        """Return the key markers of the hub families that are scanned but have no data point yet."""
+        unique_ids = [data_point.unique_id for data_point in self._central.hub_coordinator.get_hub_data_points()]
+        return tuple(
+            marker
+            for marker, enabled in (
+                (_PROGRAM_KEY_MARKER, self._config.enable_program_scan),
+                (_SYSVAR_KEY_MARKER, self._config.enable_sysvar_scan),
+            )
+            if enabled and not any(marker in unique_id for unique_id in unique_ids)
+        )
 
     def _handle_aiohomematic_issue(self, issue: Any) -> None:
         """Process a single aiohomematic-reported issue."""
@@ -1590,12 +1621,12 @@ class ControlConfig:
             CONF_ENABLE_LIGHT_LAST_BRIGHTNESS, DEFAULT_ENABLE_LIGHT_LAST_BRIGHTNESS
         )
         self.enable_mqtt: Final[bool] = ac.get(CONF_ENABLE_MQTT, DEFAULT_ENABLE_MQTT)
-        self._enable_program_scan: Final[bool] = ac.get(CONF_ENABLE_PROGRAM_SCAN, DEFAULT_ENABLE_PROGRAM_SCAN)
+        self.enable_program_scan: Final[bool] = ac.get(CONF_ENABLE_PROGRAM_SCAN, DEFAULT_ENABLE_PROGRAM_SCAN)
         self.enable_sub_devices: Final[bool] = ac.get(CONF_ENABLE_SUB_DEVICES, DEFAULT_ENABLE_SUB_DEVICES)
         self.enable_system_notifications: Final[bool] = ac.get(
             CONF_ENABLE_SYSTEM_NOTIFICATIONS, DEFAULT_ENABLE_SYSTEM_NOTIFICATIONS
         )
-        self._enable_sysvar_scan: Final[bool] = ac.get(CONF_ENABLE_SYSVAR_SCAN, DEFAULT_ENABLE_SYSVAR_SCAN)
+        self.enable_sysvar_scan: Final[bool] = ac.get(CONF_ENABLE_SYSVAR_SCAN, DEFAULT_ENABLE_SYSVAR_SCAN)
         self._listen_on_all_ip: Final[bool] = ac.get(CONF_LISTEN_ON_ALL_IP, DEFAULT_LISTEN_ON_ALL_IP)
         self.mqtt_prefix: Final[str] = ac.get(CONF_MQTT_PREFIX, DEFAULT_MQTT_PREFIX)
         self._optional_settings: Final[tuple[OptionalSettings | str, ...]] = (
@@ -1742,8 +1773,8 @@ class ControlConfig:
             client_session=aiohttp_client.async_get_clientsession(self.hass),
             delay_new_device_creation=True,
             enable_device_firmware_check=DEFAULT_ENABLE_DEVICE_FIRMWARE_CHECK,
-            enable_program_scan=self._enable_program_scan,
-            enable_sysvar_scan=self._enable_sysvar_scan,
+            enable_program_scan=self.enable_program_scan,
+            enable_sysvar_scan=self.enable_sysvar_scan,
             listen_ip_addr=IP_ANY_V4 if self._listen_on_all_ip else None,
             default_callback_port_xml_rpc=self._default_callback_port_xml_rpc,
             host=self._host,
@@ -1987,6 +2018,7 @@ def _is_orphan_registry_entry(
     *,
     current_unique_ids: set[str],
     migratable_unique_ids: set[str],
+    pending_hub_markers: tuple[str, ...],
     known_device_addresses: set[str],
     device_registry: dr.DeviceRegistry,
     central_id: str,
@@ -1998,6 +2030,10 @@ def _is_orphan_registry_entry(
     # slug-to-id migration has not taken it yet. The entry carries the history
     # and the migration is retried on every start, so never sweep it.
     if entry.unique_id in migratable_unique_ids:
+        return False
+    # A hub family without a single data point has not been read yet: neither
+    # are its entries gone, nor can the migration above name their old keys.
+    if any(marker in entry.unique_id for marker in pending_hub_markers):
         return False
     # The per-central backup button is integration-native (not an aiohomematic
     # routing key) and is recreated on every setup, so it must never be swept.

@@ -35,6 +35,9 @@ CLIMATE_SCHEDULE_API_VERSION: Final = "v2.0"
 SCHEDULE_API_VERSION: Final = "v1.0"
 
 DEFAULT_AUTO_CONFIRM_NEW_DEVICES_TIMEOUT: Final = 600  # 10 minutes in seconds
+# Storage keys of the values an entry keeps, followed by the entry id
+ACTION_NUMBER_STORAGE_KEY_PREFIX: Final = "homematicip_local.action_number"
+ACTION_SELECT_STORAGE_KEY_PREFIX: Final = "homematicip_local.action_select"
 DEFAULT_BACKUP_PATH: Final = "backup"
 DEFAULT_ENABLE_DEVICE_FIRMWARE_CHECK: Final = True
 DEFAULT_ENABLE_SYSTEM_NOTIFICATIONS: Final = True

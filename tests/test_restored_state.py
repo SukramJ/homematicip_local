@@ -25,7 +25,8 @@ from custom_components.homematicip_local.cover import AioHomematicGarage
 from custom_components.homematicip_local.generic_entity import ATTR_VALUE_STATE, AioHomematicGenericEntity
 from custom_components.homematicip_local.light import ATTR_LAST_BRIGHTNESS, AioHomematicLight
 from custom_components.homematicip_local.lock import AioHomematicLock
-from custom_components.homematicip_local.number import AioHomematicNumber
+from custom_components.homematicip_local.number import AioHomematicActionNumber, AioHomematicNumber
+from custom_components.homematicip_local.select import AioHomematicActionSelect
 from custom_components.homematicip_local.sensor import AioHomematicSensor
 from custom_components.homematicip_local.siren import AioHomematicSiren
 from custom_components.homematicip_local.switch import (
@@ -232,3 +233,26 @@ class TestHubBinarySensor:
         with patch.object(type(data_point), "value", new_callable=PropertyMock, return_value=None):
             hass.data["entity_components"]["binary_sensor"].get_entity(entity_id).async_write_ha_state()
             assert hass.states.get(entity_id).state == STATE_UNKNOWN
+
+
+class TestActionValueWithoutStorage:
+    """The value of an action number or select whose storage file is lost."""
+
+    @pytest.mark.parametrize(
+        ("entity_class", "default", "state", "value"),
+        [
+            (AioHomematicActionNumber, 1.0, "7.0", 7.0),
+            (AioHomematicActionNumber, 1.0, STATE_UNKNOWN, 1.0),
+            (AioHomematicActionSelect, "OFF", "blinking", "BLINKING"),
+            (AioHomematicActionSelect, "OFF", STATE_UNKNOWN, "OFF"),
+        ],
+    )
+    async def test_the_last_state_comes_before_the_default(
+        self, entity_class: type, default: Any, state: str, value: Any
+    ) -> None:
+        """The state of the last run holds what the file held; commands read it from the data point."""
+        entity = _entity(entity_class, is_valid=False, value=None, default=default)
+        entity._restored_state = None
+        entity._store = MagicMock(get_value=MagicMock(return_value=None))
+        await _add(entity, last_state=State("number.x", state))
+        assert entity._data_point.value == value

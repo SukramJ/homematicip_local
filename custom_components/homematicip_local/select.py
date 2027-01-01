@@ -17,7 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 
 from . import HomematicConfigEntry
-from .const import CONF_ACTION_SELECT_VALUES, DP_ACTION_SELECT_WHITELIST
+from .const import ACTION_SELECT_STORAGE_KEY_PREFIX, CONF_ACTION_SELECT_VALUES, DP_ACTION_SELECT_WHITELIST
 from .control_unit import ControlUnit, signal_new_data_point
 from .entity_adds import async_create_entities, async_track_entity_adds
 from .generic_entity import AioHomematicGenericRestoreEntity, AioHomematicGenericSysvarEntity
@@ -27,7 +27,6 @@ _LOGGER = logging.getLogger(__name__)
 
 # Storage constants for action select persistence
 STORAGE_VERSION: Final = 1
-STORAGE_KEY_PREFIX: Final = "homematicip_local.action_select"
 
 
 class ActionSelectStore:
@@ -38,7 +37,8 @@ class ActionSelectStore:
         self._store: Store[dict[str, dict[str, str]]] = Store(
             hass,
             STORAGE_VERSION,
-            f"{STORAGE_KEY_PREFIX}.{entry_id}",
+            f"{ACTION_SELECT_STORAGE_KEY_PREFIX}.{entry_id}",
+            atomic_writes=True,
         )
         self._data: dict[str, dict[str, str]] = {}
 
@@ -266,12 +266,8 @@ class AioHomematicActionSelect(AioHomematicGenericRestoreEntity[DpActionSelect],
         if value := self._data_point.value:
             return value.lower() if isinstance(value, str) else str(value)
 
-        if (
-            self.is_restored
-            and self._restored_state
-            and (restored_state := self._restored_state.state) not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
-        ):
-            return restored_state
+        if (restored := self._get_restored_option()) is not None:
+            return restored
 
         # Return default if available
         if default := self._data_point.default:
@@ -328,6 +324,16 @@ class AioHomematicActionSelect(AioHomematicGenericRestoreEntity[DpActionSelect],
         # Update HA state
         self.async_write_ha_state()
 
+    def _get_restored_option(self) -> str | None:
+        """Return the option of the restored state, None without one."""
+        if (
+            self.is_restored
+            and self._restored_state
+            and (restored_state := self._restored_state.state) not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
+        ):
+            return restored_state
+        return None
+
     def _load_persisted_value(self) -> None:
         """Load persisted value from storage file on startup."""
         channel_address = self._data_point.channel.address
@@ -341,6 +347,9 @@ class AioHomematicActionSelect(AioHomematicGenericRestoreEntity[DpActionSelect],
                 channel_address,
                 parameter,
             )
+        elif (restored := self._get_restored_option()) is not None:
+            # The storage file is lost; the state of the last run holds the same value.
+            self._data_point.value = restored.upper()
         elif default := self._data_point.default:
             # Use default if no persisted value
             self._data_point.value = default

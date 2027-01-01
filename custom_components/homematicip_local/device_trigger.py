@@ -102,7 +102,7 @@ async def async_attach_trigger(
         CONF_DEVICE_ID: _get_event_device_id(
             hass=hass, device_id=config[CONF_DEVICE_ID], device_address=config[CONF_ADDRESS]
         ),
-        CONF_INTERFACE_ID: config[CONF_INTERFACE_ID],
+        # Without the stored interface id: a switch of the backend changes it, and the device says enough.
         CONF_ADDRESS: config[CONF_ADDRESS],
         CONF_TYPE: config[CONF_TYPE],
         CONF_SUBTYPE: config[CONF_SUBTYPE],
