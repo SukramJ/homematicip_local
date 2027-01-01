@@ -189,6 +189,19 @@ class TestAioHomematicUpdateMethods:
     """Tests for AioHomematicUpdate methods."""
 
     @pytest.mark.asyncio
+    async def test_an_outage_is_a_readable_error(self) -> None:
+        """A backend error of the two firmware calls reaches the user as its text, not as an unknown error."""
+        update = create_mock_update()
+        update._data_point.update_firmware.side_effect = BaseHomematicException("Backend", "daemon gone")
+        update._data_point.refresh_firmware_data = AsyncMock(
+            side_effect=BaseHomematicException("Backend", "daemon gone")
+        )
+        with pytest.raises(HomeAssistantError, match="daemon gone"):
+            await update.async_install(version=None, backup=False)
+        with pytest.raises(HomeAssistantError, match="daemon gone"):
+            await update.async_update()
+
+    @pytest.mark.asyncio
     async def test_async_added_to_hass(self) -> None:
         """Test async_added_to_hass registers callbacks."""
         update = create_mock_update()

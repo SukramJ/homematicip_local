@@ -23,7 +23,7 @@ from .backup_files import async_save_backup
 from .const import DOMAIN
 from .control_unit import ControlUnit, signal_new_data_point
 from .entity_adds import async_create_entities, async_track_entity_adds
-from .support import LOOM_ADMIN_ROLE_HINT, loom_forbidden_error
+from .support import LOOM_ADMIN_ROLE_HINT, handle_homematic_errors, loom_forbidden_error
 
 if TYPE_CHECKING:
     from homeassistant.helpers.typing import Undefined
@@ -179,10 +179,12 @@ class AioHomematicUpdate(UpdateEntity):
         super().async_entity_id_changed(old_entity_id)
 
     @override
+    @handle_homematic_errors
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         """Install an update."""
         await self._data_point.update_firmware(refresh_after_update_intervals=(10, 60))
 
+    @handle_homematic_errors
     async def async_update(self) -> None:
         """Update entity."""
         await self._data_point.refresh_firmware_data()

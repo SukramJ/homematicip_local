@@ -170,8 +170,10 @@ reauthentication flow is started instead of firing this event.
 
 During one outage every state is reported once, although the reconnect is tried again every minute. With openccu-loom,
 the event reports the connection of the daemon to the CCU, and `degraded` also that the daemon itself is not reachable.
-Without the daemon the entities keep their last known values; locks, garage doors, alarm panels and smoke, water and gas
-detectors become unavailable after five minutes.
+Without the daemon the entities keep their last known values for five minutes and are unavailable after that. When the
+daemon runs but has lost the CCU, they are unavailable at once. The sensors that show the connection itself stay
+available, and a button event entity whose device is unreachable keeps showing its last press: a change to `unavailable`
+would start automations that react to every change of its state.
 
 ---
 

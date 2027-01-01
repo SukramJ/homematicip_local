@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/homeassistant_events.md
 translation_date: 2027-01-01
-translation_source_hash: 8b984c3d4bff
+translation_source_hash: 3f3e031e0484
 ---
 
 # Ereignis-Referenz
@@ -182,8 +182,11 @@ Authentifizierungsproblem, wird statt dieses Ereignisses eine erneute Anmeldung 
 
 Während eines Ausfalls wird jeder Zustand nur einmal gemeldet, obwohl der Verbindungsaufbau jede Minute neu versucht
 wird. Bei openccu-loom meldet das Ereignis die Verbindung des Daemons zur CCU, und `degraded` auch, dass der Daemon
-selbst nicht erreichbar ist. Ohne den Daemon behalten die Entitäten ihre letzten bekannten Werte; Schlösser, Garagentore, Alarmzentralen sowie Rauch-, Wasser- und Gasmelder sind nach fünf
-Minuten nicht mehr verfügbar.
+selbst nicht erreichbar ist. Ohne den Daemon behalten die Entitäten fünf Minuten lang ihre letzten bekannten Werte und
+sind danach nicht verfügbar. Läuft der Daemon, hat aber die CCU verloren, sind sie sofort nicht verfügbar. Die Sensoren,
+die die Verbindung selbst anzeigen, bleiben verfügbar, und eine Ereignis-Entität einer Taste, deren Gerät nicht
+erreichbar ist, zeigt weiter den letzten Tastendruck: Ein Wechsel zu `unavailable` würde Automationen starten, die auf
+jede Änderung ihres Zustands reagieren.
 
 ---
 
