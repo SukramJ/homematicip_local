@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 import contextlib
 from dataclasses import dataclass
-from functools import partial
 import logging
 import re
 import time
@@ -36,7 +35,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er, 
 from homeassistant.helpers.entity_registry import async_migrate_entries
 from homeassistant.util.hass_dict import HassKey
 
-from .backup import async_notify_backup_listeners
+from .backup import async_follow_backup_support
 from .const import (
     BACKEND_LOOM,
     CCU_CREDENTIAL_KEYS,
@@ -78,7 +77,7 @@ from .control_unit import ControlConfig, ControlUnit, get_storage_directory
 from .device_icon import ICON_VIEW_REGISTERED_KEY, DeviceIconView
 from .entity_adds import async_cancel_entity_adds, async_create_entity_adds
 from .firmware_notice import async_follow_new_firmware
-from .loom_editor import async_register_loom_editor_view
+from .loom_editor import async_register_loom_editor_view, async_resume_loom_editor
 from .loom_serial import async_follow_loom_serial, loom_central_issue_id
 from .mqtt import async_update_mqtt_prefix_issues
 from .panel import async_register_cards, async_register_panel, async_unregister_cards, async_unregister_panel
@@ -370,6 +369,7 @@ async def _async_finish_setup(*, hass: HomeAssistant, entry: HomematicConfigEntr
     # Register the openccu-loom editor module view once
     if is_loom_backend:
         async_register_loom_editor_view(hass=hass)
+        async_resume_loom_editor(hass=hass, entry=entry)
 
     # Register or unregister the panel per config-entry settings and
     # backend — see _any_entry_has_panel_enabled for what counts.
@@ -389,10 +389,7 @@ async def _async_finish_setup(*, hass: HomeAssistant, entry: HomematicConfigEntr
     # After the update listener: it reloads the entry when the check takes over a new serial.
     async_follow_loom_serial(hass=hass, entry=entry)
     async_follow_new_firmware(hass=hass, entry=entry)
-    # Home Assistant rebuilds its backup agents the moment it is notified, and
-    # async_get_backup_agents only sees a loaded entry. Inside this function the
-    # entry is still in setup, so the notification follows the entry's state.
-    entry.async_on_unload(entry.async_on_state_change(partial(async_notify_backup_listeners, hass)))
+    async_follow_backup_support(hass=hass, entry=entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HomematicConfigEntry) -> bool:

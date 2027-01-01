@@ -1,3 +1,17 @@
+# Version [2.16.1](https://github.com/SukramJ/homematicip_local/compare/2.16.0...2.16.1) (unreleased)
+
+## What's Changed
+
+### Integration
+
+- Saving the advanced options no longer drops activated parameters of devices that are not loaded at that moment. The
+  options can also be opened when the setup of the entry failed
+- The backup location of the CCU appears by itself when the CCU was off at the start of Home Assistant
+- Two CCUs that store their backups in the same directory no longer overwrite and delete each other's backups
+- A damaged change history no longer turns a saved device configuration into an error
+- An open device editor of openccu-loom keeps its live updates when the entry is reloaded
+- The documentation says what restoring a Home Assistant backup does to the stored CCU backups: copy them first
+
 # Version [2.16.0](https://github.com/SukramJ/homematicip_local/compare/2.15.0...2.16.0) (unreleased)
 
 ## What's Changed

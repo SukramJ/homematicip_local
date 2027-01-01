@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/backup.md
-translation_date: 2026-12-31
-translation_source_hash: b98fd34e11d4
+translation_date: 2027-01-01
+translation_source_hash: 8ce3052cea4b
 ---
 
 # CCU-Sicherung
@@ -25,7 +25,7 @@ Wenn eine Home Assistant-Sicherung erstellt und die CCU als Speicherort ausgewä
 
 1. Der Agent erstellt eine **CCU-Systemsicherung** (`.sbk`-Datei), indem er über ein ReGa-Skript eine vollständige Sicherung von der CCU anfordert
 2. Die CCU-Sicherung wird heruntergeladen und im Sicherungsverzeichnis gespeichert
-3. Eine **Metadaten-Datei** (`<backup-id>_meta.json`) hält die HA-Sicherung und den Dateinamen der zugehörigen CCU-Sicherung fest
+3. Eine **Metadaten-Datei** (`<backup-id>_<entry-id>_meta.json`) hält die HA-Sicherung und den Dateinamen der zugehörigen CCU-Sicherung fest
 
 Das bedeutet, dass jede mit ausgewählter CCU erstellte HA-Sicherung von einer passenden CCU-Systemsicherung begleitet wird, was einen Wiederherstellungspunkt für beide Systeme ergibt.
 
@@ -72,7 +72,7 @@ Dieses Verzeichnis wird automatisch erstellt, wenn die erste Sicherung durchgef�
 
 Home Assistant-Sicherungsarchive (`.tar`) werden hier nicht abgelegt.
 
-Jede Sicherung ist eine eigene Datei: Gibt es den Namen bereits, erhält die neue Datei eine Nummer (`…_2.sbk`). Nur der Benutzer, unter dem Home Assistant läuft, kann die Dateien lesen. Die Integration entfernt alte Sicherungen nicht von selbst.
+Jede Sicherung ist eine eigene Datei: Gibt es den Namen bereits, erhält die neue Datei eine Nummer (`…_2.sbk`). Nur der Benutzer, unter dem Home Assistant läuft, kann die Dateien lesen. Die Integration entfernt alte Sicherungen nicht von selbst. Jede Home Assistant-Sicherung enthält alle Dateien dieses Verzeichnisses. Nicht mehr benötigte Dateien daher löschen oder verschieben, sonst wachsen die Home Assistant-Sicherungen mit.
 
 ---
 
@@ -108,11 +108,12 @@ Die Home Assistant-Sicherung (`.tar`) wird aus dem Speicherort wiederhergestellt
 1. Zu **Settings** -> **System** -> **Backups** navigieren
 2. Die gewünschte Sicherung auswählen
 3. Dem Home Assistant-Wiederherstellungsassistenten folgen, um die HA-Sicherung aus einem ihrer anderen Speicherorte wiederherzustellen
-4. Die zugehörige CCU-Sicherung (`.sbk`-Datei) im Sicherungsverzeichnis suchen:
-   ```
-   <ha-config>/homematicip_local/backup/
-   ```
+4. Die zugehörige CCU-Sicherung (`.sbk`-Datei) aus der Kopie nehmen, die vor der Wiederherstellung angelegt wurde, siehe die Warnung unten
 5. Die CCU-Sicherung separat über das CCU-WebUI wiederherstellen (siehe unten)
+
+!!! warning "CCU-Sicherungen kopieren, bevor Home Assistant wiederhergestellt wird"
+
+    Das Sicherungsverzeichnis liegt im Konfigurationsverzeichnis, und eine Wiederherstellung ersetzt dieses Verzeichnis durch den Stand der Home Assistant-Sicherung. Home Assistant schreibt sein Archiv, **bevor** die CCU-Sicherung erstellt wird; das Archiv enthält die zugehörige CCU-Sicherung also nicht. Nach der Wiederherstellung fehlen diese und alle späteren CCU-Sicherungen in `<ha-config>/homematicip_local/backup/`. Die `.sbk`-Dateien daher vorher an einen anderen Ort kopieren.
 
 Die Home Assistant-Wiederherstellung stellt die CCU **nicht** automatisch wieder her. Die CCU muss unabhängig über ihre `.sbk`-Datei wiederhergestellt werden.
 

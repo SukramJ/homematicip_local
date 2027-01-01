@@ -16,6 +16,7 @@ from aiohomematic.exceptions import BaseHomematicException
 from custom_components.homematicip_local.const import BACKEND_LOOM, CONF_ADVANCED_CONFIG, CONF_BACKEND, DOMAIN
 from custom_components.homematicip_local.support import LOOM_ADMIN_ROLE_HINT
 from custom_components.homematicip_local.websocket_api import async_register_websocket_commands
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
@@ -55,6 +56,7 @@ async def device_firmware(hass: HomeAssistant) -> Mock:
         domain=DOMAIN,
         entry_id=ENTRY_ID,
         data={CONF_BACKEND: BACKEND_LOOM, "instance_name": "test", CONF_ADVANCED_CONFIG: {}},
+        state=ConfigEntryState.LOADED,
     )
     entry.add_to_hass(hass)
     firmware = Mock(
