@@ -25,6 +25,8 @@
 - An outage of openccu-loom is reported as a repair and as event `homematicip_local.central_state_changed`
 - A long outage is logged and reported once instead of every minute
 - The first button press after a device was unreachable starts the automations again
+- Installing or checking a device firmware, fetching the system variables and updating the firmware data show a readable
+  error when the CCU or openccu-loom does not answer
 - The documentation says what restoring a Home Assistant backup does to the stored CCU backups: copy them first
 
 # Version [2.16.0](https://github.com/SukramJ/homematicip_local/compare/2.15.0...2.16.0) (unreleased)

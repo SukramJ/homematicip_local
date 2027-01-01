@@ -1227,8 +1227,11 @@ async def _async_service_fetch_system_variables(*, hass: HomeAssistant, service:
     """Service to fetch system variables from backend."""
     entry_id = service.data[CONF_ENTRY_ID]
     if control := _async_get_control_unit(hass=hass, entry_id=entry_id):
-        await control.central.hub_coordinator.fetch_program_data(scheduled=False)
-        await control.central.hub_coordinator.fetch_sysvar_data(scheduled=False)
+        try:
+            await control.central.hub_coordinator.fetch_program_data(scheduled=False)
+            await control.central.hub_coordinator.fetch_sysvar_data(scheduled=False)
+        except BaseHomematicException as bhexc:
+            raise HomeAssistantError(bhexc) from bhexc
 
 
 async def _async_service_put_link_paramset(*, hass: HomeAssistant, service: ServiceCall) -> None:
@@ -1325,7 +1328,10 @@ async def _async_service_update_device_firmware_data(*, hass: HomeAssistant, ser
     """Service to clear the cache."""
     entry_id = service.data[CONF_ENTRY_ID]
     if control := _async_get_control_unit(hass=hass, entry_id=entry_id):
-        await control.central.device_coordinator.refresh_firmware_data()
+        try:
+            await control.central.device_coordinator.refresh_firmware_data()
+        except BaseHomematicException as bhexc:
+            raise HomeAssistantError(bhexc) from bhexc
 
 
 async def _async_service_create_ccu_backup(*, hass: HomeAssistant, service: ServiceCall) -> ServiceResponse:

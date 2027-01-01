@@ -807,6 +807,30 @@ class TestServiceFetchSystemVariables:
         mock_control_unit.central.hub_coordinator.fetch_sysvar_data.assert_called_once_with(scheduled=False)
 
 
+class TestServiceOutage:
+    """An outage of the backend reaches the caller of an action as a readable error."""
+
+    @pytest.mark.parametrize(
+        ("handler", "call"),
+        [
+            ("_async_service_fetch_system_variables", "hub_coordinator.fetch_program_data"),
+            ("_async_service_fetch_system_variables", "hub_coordinator.fetch_sysvar_data"),
+            ("_async_service_update_device_firmware_data", "device_coordinator.refresh_firmware_data"),
+        ],
+    )
+    async def test_backend_error(self, hass: HomeAssistant, mock_control_unit: Mock, handler: str, call: str) -> None:
+        """The error of the backend becomes a HomeAssistantError."""
+        coordinator, method = call.split(".")
+        target = getattr(mock_control_unit.central, coordinator)
+        setattr(target, method, AsyncMock(side_effect=BaseHomematicException("Backend", "daemon gone")))
+        service = MockServiceCall(service=handler, data={hm_services.CONF_ENTRY_ID: const.CONFIG_ENTRY_ID})
+        with (
+            patch.object(hm_services, "_async_get_control_unit", return_value=mock_control_unit),
+            pytest.raises(HomeAssistantError, match="daemon gone"),
+        ):
+            await getattr(hm_services, handler)(hass=hass, service=service)
+
+
 class TestServicePutLinkParamset:
     """Tests for _async_service_put_link_paramset."""
 
