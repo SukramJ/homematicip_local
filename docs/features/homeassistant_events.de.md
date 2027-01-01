@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/homeassistant_events.md
 translation_date: 2027-01-01
-translation_source_hash: af41ba884c17
+translation_source_hash: 8b984c3d4bff
 ---
 
 # Ereignis-Referenz
@@ -181,8 +181,8 @@ alle Schnittstellen verbunden sind. Beruht ein Zustand `degraded` oder `failed` 
 Authentifizierungsproblem, wird statt dieses Ereignisses eine erneute Anmeldung angestoßen.
 
 Während eines Ausfalls wird jeder Zustand nur einmal gemeldet, obwohl der Verbindungsaufbau jede Minute neu versucht
-wird. Bei openccu-loom bedeutet `degraded`, dass der Daemon nicht erreichbar ist. Die Entitäten behalten dann ihre
-letzten bekannten Werte; Schlösser, Garagentore, Alarmzentralen sowie Rauch-, Wasser- und Gasmelder sind nach fünf
+wird. Bei openccu-loom meldet das Ereignis die Verbindung des Daemons zur CCU, und `degraded` auch, dass der Daemon
+selbst nicht erreichbar ist. Ohne den Daemon behalten die Entitäten ihre letzten bekannten Werte; Schlösser, Garagentore, Alarmzentralen sowie Rauch-, Wasser- und Gasmelder sind nach fünf
 Minuten nicht mehr verfügbar.
 
 ---

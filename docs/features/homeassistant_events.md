@@ -169,8 +169,9 @@ are connected. When a degraded or failed state is caused by an authentication pr
 reauthentication flow is started instead of firing this event.
 
 During one outage every state is reported once, although the reconnect is tried again every minute. With openccu-loom,
-`degraded` means that the daemon is not reachable. The entities then keep their last known values; locks, garage doors,
-alarm panels and smoke, water and gas detectors become unavailable after five minutes.
+the event reports the connection of the daemon to the CCU, and `degraded` also that the daemon itself is not reachable.
+Without the daemon the entities keep their last known values; locks, garage doors, alarm panels and smoke, water and gas
+detectors become unavailable after five minutes.
 
 ---
 

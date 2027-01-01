@@ -1,7 +1,7 @@
 ---
 translation_source: docs/homeassistant_integration.md
-translation_date: 2026-12-31
-translation_source_hash: 9271792f4999
+translation_date: 2027-01-01
+translation_source_hash: a7fb3075781d
 ---
 
 # Homematic(IP) Local for OpenCCU
@@ -49,6 +49,22 @@ Ab Home Assistant 2026.11 den **Marketplace** von Home Assistant verwenden. In �
 2. Home Assistant neu starten
 
 !!! warning "Manuelle Installation unterstützt keine automatischen Updates"
+
+### Aktualisieren und zurück
+
+Ab Version 2.8.0 kann direkt auf die aktuelle Version aktualisiert werden; Versionen dazwischen dürfen übersprungen
+werden. Geräte, Entitäten und ihr Verlauf bleiben erhalten.
+
+!!! warning "Der Weg zurück braucht ein Backup"
+
+    Eine ältere Version kennt die Änderungen nicht, die eine neuere an den gespeicherten Daten vornimmt. Vor dem Update
+    ein Home-Assistant-Backup anlegen. Für den Weg zurück dieses Backup wiederherstellen; nur die ältere Version zu
+    installieren wird nicht unterstützt.
+
+### Die CCU ist beim Start von Home Assistant aus
+
+Es ist nichts zu tun. Die Integration verbindet sich von selbst, sobald die CCU erreichbar ist, egal wie lange das
+dauert, und in der Zwischenzeit geht keine Entität verloren.
 
 ---
 

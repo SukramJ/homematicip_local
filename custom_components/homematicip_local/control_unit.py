@@ -1333,8 +1333,8 @@ class ControlUnit(BaseControlUnit):
             await self._on_central_recovering()
         elif event.new_state == CentralState.RUNNING:
             await self._on_central_running()
-        elif event.new_state == CentralState.DEGRADED and self._config.backend == BACKEND_LOOM:
-            self._on_loom_connection_lost()
+        elif event.new_state in (CentralState.DEGRADED, CentralState.FAILED) and self._config.backend == BACKEND_LOOM:
+            self._on_loom_outage(new_state=event.new_state)
 
     async def _on_data_points_created(self, event: DataPointsCreatedEvent) -> None:
         """Handle data points created event from aiohomematic (Entity discovery)."""
@@ -1519,28 +1519,34 @@ class ControlUnit(BaseControlUnit):
         """Reconcile the diagnosis Repairs against the central's new open set."""
         self._diagnosis_repairs.reconcile(open_set=event.open)
 
-    def _on_loom_connection_lost(self) -> None:
+    def _on_loom_outage(self, *, new_state: CentralState) -> None:
         """
-        Report that the daemon does not answer.
+        Report that the daemon does not answer, or that the daemon lost its CCU.
 
         aiohomematic describes an outage in a SystemStatusChangedEvent, the
-        loom client only changes its state. Its entities go on showing the last
-        value, so this is where the user learns about it.
+        loom client only changes its state. The same event stands for both: the
+        client's own state is degraded while the daemon does not answer, and
+        stays running while it passes on what the daemon says about its CCU.
+        For the second case the daemon publishes a diagnosis, which is a repair
+        of its own.
         """
-        self._outage_state = CentralState.DEGRADED
-        _LOGGER.warning("The connection of %s to the openccu-loom daemon is lost", self._instance_name)
-        if self._enable_system_notifications:
-            ir.async_create_issue(
-                hass=self._hass,
-                domain=DOMAIN,
-                config_entry_id=self._entry_id,
-                issue_id=f"{self._entry_id}_central_degraded",
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key="loom_connection_lost",
-                translation_placeholders={"instance_name": self._instance_name},
-            )
-        self._fire_central_state(new_state=CentralState.DEGRADED)
+        if self._central.state == CentralState.DEGRADED:
+            _LOGGER.warning("The connection of %s to the openccu-loom daemon is lost", self._instance_name)
+            if self._enable_system_notifications:
+                ir.async_create_issue(
+                    hass=self._hass,
+                    domain=DOMAIN,
+                    config_entry_id=self._entry_id,
+                    issue_id=f"{self._entry_id}_central_degraded",
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key="loom_connection_lost",
+                    translation_placeholders={"instance_name": self._instance_name},
+                )
+        if new_state != self._outage_state:
+            self._outage_state = new_state
+            self._recovery_reported = False
+            self._fire_central_state(new_state=new_state)
 
     async def _on_optimistic_rollback(self, event: OptimisticRollbackEvent) -> None:
         """Handle optimistic rollback event from aiohomematic."""

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
+from openccu_loom_client.wire.enums import CentralState as LoomCentralState
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
@@ -126,8 +127,22 @@ class TestLongOutage:
 class TestLoomOutage:
     """The loom client only changes its state, and its entities keep their values."""
 
+    @pytest.mark.parametrize("state", [CentralState.DEGRADED, CentralState.FAILED])
+    async def test_daemon_without_its_ccu_is_not_a_lost_daemon(self, hass: HomeAssistant, state: CentralState) -> None:
+        """The daemon passes on the state of its CCU; the diagnosis of the daemon is the repair for that."""
+        unit = _control_unit(hass, backend=BACKEND_LOOM)
+        unit._central.state = LoomCentralState.Running
+        events = async_capture_events(hass, f"{DOMAIN}.central_state_changed")
+        for _ in range(2):
+            await unit._on_central_state_changed(event=_moved(state))
+            await unit._on_central_state_changed(event=_moved(CentralState.RECOVERING))
+        await hass.async_block_till_done()
+        assert [event.data["new_state"] for event in events] == [state.value, "recovering"]
+        assert not ir.async_get(hass).issues
+
     async def test_outage_is_reported_and_withdrawn(self, hass: HomeAssistant) -> None:
         unit = _control_unit(hass, backend=BACKEND_LOOM)
+        unit._central.state = LoomCentralState.Degraded
         events = async_capture_events(hass, f"{DOMAIN}.central_state_changed")
         await unit._on_central_state_changed(event=_moved(CentralState.DEGRADED))
         issue = _issue(hass, "central_degraded")
@@ -141,6 +156,7 @@ class TestLoomOutage:
     async def test_refused_token_replaces_the_report(self, hass: HomeAssistant) -> None:
         """The client degrades first and names the reason afterwards."""
         unit = _control_unit(hass, backend=BACKEND_LOOM)
+        unit._central.state = LoomCentralState.Degraded
         await unit._on_central_state_changed(event=_moved(CentralState.DEGRADED))
         with patch.object(MockConfigEntry, "async_start_reauth") as reauth:
             await unit._on_system_status(_status(CentralState.DEGRADED, degraded={"HmIP-RF": FailureReason.AUTH}))

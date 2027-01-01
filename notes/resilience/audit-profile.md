@@ -73,15 +73,15 @@ Of Home Assistant:
 
 | Lowest version                                            | Newest version                    | Tested with                                   |
 | --------------------------------------------------------- | --------------------------------- | --------------------------------------------- |
-| 2026.11.0 (`hacs.json`, `HMIP_LOCAL_MIN_HA_VERSION`)      | not stated                        | the one version in `requirements_test.txt`    |
+| 2026.11.0 (`hacs.json`, `HMIP_LOCAL_MIN_HA_VERSION`) | not stated | the version in `requirements_test.txt` for each pull request; lowest and newest, betas included, every night |
 
 ## Dependencies
 
 | Needs                       | If it is gone at start                                                                                                                       | If it goes while running                                                                                                 | Code                                                 |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| CCU (direct)                | a refused login starts the re-authentication; any other error of aiohomematic is logged and the entry loads, the retry is left to the library | recovery by aiohomematic; repair issues for a degraded, failed or unconnected state, bus event for each change           | `start_central`, `_on_system_status` in `control_unit.py` |
-| openccu-loom daemon         | not reachable: Home Assistant tries again; not compatible: final error; refused token: re-authentication; HTTP error: the entry loads          | left to openccu-loom-client; a token refused while running starts no re-authentication                               | `_setup_error` in `__init__.py`, `start_central`     |
-| MQTT, for CUxD and CCU-Jack | logged, the entry loads without these values                                                                          | left to Home Assistant's MQTT integration                                                                       | `mqtt.py`                                            |
+| CCU (direct) | no route or no name server, a taken callback port, any other error: Home Assistant tries again; a refused login starts the re-authentication; a CCU that does not answer: the entry loads and the library connects later | recovery by aiohomematic; entities unavailable; one repair issue and one bus event for each state of an outage | `_async_check_ccu_route`, `_setup_error` in `__init__.py`, `_on_system_status` in `control_unit.py` |
+| openccu-loom daemon | not reachable or an HTTP error: Home Assistant tries again; not compatible: final error; refused token: re-authentication | openccu-loom-client reconnects; repair issue and bus event; a refused token starts the re-authentication | `_setup_error` in `__init__.py`, `_on_loom_outage` in `control_unit.py` |
+| MQTT, for CUxD and CCU-Jack | logged once; subscribed as soon as the MQTT integration is set up | left to Home Assistant's MQTT integration | `mqtt.py`, `_async_subscribe_mqtt` in `control_unit.py` |
 | Pinned Python packages      | setup refused if aiohomematic is older than the pin                                                                                          | -                                                                                                                        | `async_setup_entry`                                  |
 | Callback port               | a free port is looked for once per process, unless one is configured                                                                          | see aiohomematic                                                                                                         | `find_free_port` in `async_setup_entry`              |
 
@@ -92,8 +92,8 @@ Of Home Assistant:
 | Restart of Home Assistant                 | the last known state, marked `restored`, until the first valid value; not used again after it              | `docs/homeassistant_integration.md`, FAQ                    |
 | Restart of Home Assistant                 | the selections of a siren persist                                                                          | `docs/features/homeassistant_actions.md`                    |
 | Daemon not reachable at the start         | Home Assistant tries again on its own                                                                      | `docs/troubleshooting/homeassistant_troubleshooting.md`     |
-| Daemon answers the start with an HTTP error | the entry loads without a connection; the user reloads it                                                | the same                                                    |
-| CCU not reachable at the start | the entry works by itself once the CCU is there, however long that takes, and no entity is lost | here, decided by the owner on 2027-01-01 |
+| Daemon answers the start with an HTTP error | Home Assistant tries again on its own | the same |
+| CCU not reachable at the start | the entry works by itself once the CCU is there, however long that takes, and no entity is lost | `docs/homeassistant_integration.md`, decided by the owner on 2027-01-01 |
 | CCU restarts while running                | the events `recovering` and `running` are described; that no action is needed is not stated                 | `docs/features/homeassistant_events.md`                     |
 | No values after a restart                 | the user reloads the entry                                                                                 | `docs/troubleshooting/homeassistant_troubleshooting.md`, F  |
 | Switch of the backend                     | entry, devices and entities are kept                                                                       | `docs/loom.md`, `CLAUDE.md`                                 |
@@ -101,7 +101,7 @@ Of Home Assistant:
 | CCU backup fails                          | the other locations still get the backup of Home Assistant; no half-finished record stays                  | `docs/features/backup.md`                                   |
 | Restore of Home Assistant                 | the CCU is not restored with it                                                                            | `docs/features/backup.md`                                   |
 | Restore of Home Assistant on a new machine | not stated                                                                                                | -                                                           |
-| Way back to an older release | only with a backup of Home Assistant | here, decided by the owner on 2027-01-01 |
+| Way back to an older release | only with a backup of Home Assistant | `docs/homeassistant_integration.md`, decided by the owner on 2027-01-01 |
 
 ## Growth
 
@@ -112,7 +112,7 @@ Of Home Assistant:
 | Values of action numbers and selects            | the parameters the user has set                      | `number.py`, `select.py`               |
 | Files of text displays                          | one per display                                      | `notify.py`                            |
 | Editing sessions                                | one per user, channel and paramset; end with the unload | `websocket_api.py`                  |
-| Entities without a data point, CCU backend      | swept once, 60 s after the start, at most half of them | `_async_cleanup_orphaned_entity_registry_entries` |
+| Entities without a data point, CCU backend | swept 60 s after the start, at most half of them; repeated every minute until the CCU has answered | `_async_cleanup_orphaned_entity_registry_entries` |
 | Entities without a data point, loom backend     | none                                                 | the same                               |
 | Callbacks of repair issues                      | the devices that wait; end with the unload           | `repairs.py`, `control_unit.py`        |
 
@@ -125,12 +125,15 @@ Of Home Assistant:
 | `tests/test_entity_adds_on_unload.py`                                 | no entity is left by an unload during the adds                                                           | repeated cycles                                                                    |
 | `tests/test_restored_state.py`                                        | restored state until the first valid value                                                               | -                                                                                  |
 | `tests/test_loom_serial.py`, `test_config_flow.py`                    | new serial, switch of the backend, one reload per change                                                 | -                                                                                  |
-| `tests/test_backup.py`                                                | agent, records, reload                                                                                   | a full disk                                                                        |
-| `tests/test_mqtt.py`                                                  | subscribe, unsubscribe, unusable messages                                                                | MQTT that comes later                                                              |
-| `tests/test_dependency_pins.py`                                       | the pins of the manifest are the tested ones                                                             | the lowest supported Home Assistant                                                |
+| `tests/test_backup.py` | agent, records, reload, damaged and foreign records | a full disk |
+| `tests/test_mqtt.py` | subscribe, unsubscribe, unusable messages | - |
+| `tests/test_dependency_pins.py` | the pins of the manifest are the tested ones | - |
 | `verify_cleanup` of Home Assistant's test plugin                      | tasks, timers and threads left behind in `tests/`                                                        | replaced in `tests/e2e/conftest.py` and `tests/e2e_browser/conftest.py`            |
 | `.github/workflows/e2e-parity.yaml`, every night and for some paths   | both backends and MQTT against a simulated CCU                                                           | outages and restarts                                                               |
 | `filterwarnings` in `pyproject.toml`                                  | warnings of SQLAlchemy are errors                                                                        | deprecation warnings of Home Assistant                                             |
+| `tests/test_upgrade_from_2_8_0.py` | registries written by release 2.8.0: every entity, `entity_id` and device is kept and alive | the openccu-loom backend |
+| `tests/test_outage.py` | repeated states of a long outage, hub entities, late devices and late MQTT, loss of the daemon and of its CCU | a real connection that breaks |
+| `.github/workflows/home-assistant-versions.yaml`, every night | the whole test suite on the lowest supported and the newest Home Assistant | - |
 
 ## Accepted by decision
 
@@ -144,6 +147,7 @@ Of Home Assistant:
 | A switch of the backend asks for the credentials again                                                      | `CLAUDE.md`                                                   |
 | Backups are kept until the user deletes them                                                                | `docs/features/backup.md`, `notes/security/audit-profile.md`  |
 | The actions of the integration are missing for a moment while its only entry reloads                        | decided by the owner on 2026-12-30 (#1520)                    |
+| The stored CCU backups lie in the configuration folder; restoring Home Assistant replaces them. The documentation says to copy them first | `docs/features/backup.md`, decided by the owner on 2027-01-01 |
 
 ## Slices
 
