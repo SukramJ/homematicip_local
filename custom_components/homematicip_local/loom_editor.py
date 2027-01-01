@@ -36,7 +36,7 @@ from homeassistant.components.http import KEY_HASS
 from homeassistant.components.websocket_api import ERR_NOT_FOUND, ERR_NOT_SUPPORTED, event_message
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import async_response, require_admin, websocket_command
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.http import HomeAssistantView
@@ -56,6 +56,9 @@ if TYPE_CHECKING:
 _LOGGER: Final = logging.getLogger(__name__)
 
 LOOM_EDITORS_KEY: HassKey[dict[str, LoomEditorRelay]] = HassKey("homematicip_local_loom_editors")
+# Kept apart from the relay, which ends with the entry's control unit: the
+# browser's subscription does not, and the relay after a reload takes them over.
+_LISTENERS_KEY: HassKey[dict[str, dict[object, FrameListener]]] = HassKey("homematicip_local_loom_editor_listeners")
 LOOM_EDITOR_VIEW_REGISTERED_KEY: HassKey[bool] = HassKey("homematicip_local_loom_editor_view_registered")
 
 # Where Home Assistant serves the module: one URL per entry and module hash, so
@@ -120,7 +123,9 @@ class LoomEditorRelay:
 
     __slots__ = (
         "_central",
+        "_closed",
         "_control",
+        "_entry_id",
         "_generation",
         "_hass",
         "_listeners",
@@ -128,6 +133,7 @@ class LoomEditorRelay:
         "_manifest_read",
         "_module",
         "_module_lock",
+        "_resync",
         "_serial",
         "_stream",
         "_stream_lock",
@@ -137,6 +143,7 @@ class LoomEditorRelay:
     def __init__(self, *, hass: HomeAssistant, entry_id: str, control: ControlUnit, serial: str | None) -> None:
         """Bind the relay to one entry's control unit and follow its central's state."""
         self._hass: Final = hass
+        self._entry_id: Final = entry_id
         self._control: Final = control
         self._serial: Final = serial or ""
         self._manifest: EditorComponentManifest | None = None
@@ -149,7 +156,10 @@ class LoomEditorRelay:
         self._generation = 0
         # Keyed by a token per subscription, so one listener can be removed
         # without comparing callables.
-        self._listeners: dict[object, FrameListener] = {}
+        self._listeners: Final = hass.data.setdefault(_LISTENERS_KEY, {}).setdefault(entry_id, {})
+        self._closed = False
+        # True when listeners missed frames, so the next stream starts with the resync signal.
+        self._resync = False
         self._stream: EditorFrameStream | None = None
         # Serialises opening, swapping and closing the stream.
         self._stream_lock: Final = asyncio.Lock()
@@ -188,16 +198,21 @@ class LoomEditorRelay:
         @callback
         def remove() -> None:
             """Stop relaying to this listener; the last one to leave closes the stream."""
-            if self._listeners.pop(token, None) is not None and not self._listeners:
-                self._schedule(self._close_stream_if_idle())
+            # After a reload the stream belongs to another relay than this one.
+            if (
+                self._listeners.pop(token, None) is not None
+                and not self._listeners
+                and (relay := self._hass.data.get(LOOM_EDITORS_KEY, {}).get(self._entry_id)) is not None
+            ):
+                relay._schedule(relay._close_stream_if_idle())  # noqa: SLF001
 
         return remove
 
     @callback
     def close(self) -> None:
-        """Stop following the central's state and close the event stream."""
+        """Stop following the central's state and close the event stream; the listeners wait for the next relay."""
+        self._closed = True
         self._unsubscribe()
-        self._listeners.clear()
         if self._stream is not None:
             self._schedule(self._drop_stream(stream=self._stream))
 
@@ -313,6 +328,12 @@ class LoomEditorRelay:
             on_behalf_of=on_behalf_of,
         )
 
+    @callback
+    def resume(self) -> None:
+        """Open the stream for the listeners of the previous relay, who missed the frames since."""
+        self._resync = True
+        self._schedule(self._refresh_stream())
+
     async def _close_stream_if_idle(self) -> None:
         """Close the stream when no listener is left."""
         async with self._stream_lock:
@@ -326,6 +347,7 @@ class LoomEditorRelay:
         async with self._stream_lock:
             if self._stream is stream:
                 self._stream = None
+                self._resync = bool(self._listeners)
             await stream.stop()
 
     async def _ensure_stream(self) -> None:
@@ -336,6 +358,7 @@ class LoomEditorRelay:
                 return
             previous, self._stream = self._stream, None
             if previous is not None:
+                self._resync = True
                 await previous.stop()
             opened: list[EditorFrameStream] = []
 
@@ -348,9 +371,13 @@ class LoomEditorRelay:
                     self._schedule(self._drop_stream(stream=opened[0]))
 
             stream = await self._editor.open_stream(central=central, on_frame=self._fan_out, on_rejected=rejected)
+            if self._closed:
+                await stream.stop()
+                raise LoomEditorUnavailableError("the entry was unloaded")
             opened.append(stream)
             self._stream = stream
-            if previous is not None:
+            if self._resync:
+                self._resync = False
                 self._fan_out(dict(_REPLAY_LOST))
 
     @callback
@@ -583,12 +610,17 @@ def _base_loom_error() -> type[Exception]:
 def _get_relay(*, hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> LoomEditorRelay | None:
     """Return the entry's editor relay, or send the error that says why there is none."""
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
-    if entry is None or not getattr(entry, "runtime_data", None):
+    if entry is None or entry.state is not ConfigEntryState.LOADED:
         connection.send_error(msg["id"], ERR_NOT_FOUND, "Config entry not found")
         return None
     if not _is_loom(entry=entry):
         connection.send_error(msg["id"], ERR_NOT_SUPPORTED, "The editor relay serves openccu-loom entries only")
         return None
+    return _get_or_create_relay(hass=hass, entry=entry)
+
+
+def _get_or_create_relay(*, hass: HomeAssistant, entry: ConfigEntry) -> LoomEditorRelay:
+    """Return the relay of the entry's control unit."""
     control: ControlUnit = entry.runtime_data
     relays = hass.data.setdefault(LOOM_EDITORS_KEY, {})
     if (relay := relays.get(entry.entry_id)) is not None and relay.control is control:
@@ -607,6 +639,13 @@ def _get_relay(*, hass: HomeAssistant, connection: ActiveConnection, msg: dict[s
 
     entry.async_on_unload(_drop)
     return relay
+
+
+@callback
+def async_resume_loom_editor(*, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Continue the event stream for the editors that stayed open while the entry was reloaded."""
+    if hass.data.get(_LISTENERS_KEY, {}).get(entry.entry_id):
+        _get_or_create_relay(hass=hass, entry=entry).resume()
 
 
 def _is_loom(*, entry: ConfigEntry) -> bool:

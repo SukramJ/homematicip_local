@@ -8,9 +8,12 @@ import pytest
 from pytest_homeassistant.common import async_capture_events
 
 from aiohomematic.const import DeviceTriggerEventType
+from custom_components.homematicip_local.control_unit import signal_device_available
 from homeassistant.components.event import DoorbellEventType
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_platform import async_get_platforms
 
 from tests import const
@@ -104,6 +107,25 @@ class TestAioHomematicEvent:
             interface_id=const.INTERFACE_ID, channel_address="VCU4567298:1", parameter="PRESS_LONG", value=True
         )
         await _wait_for_event_type(hass=hass, entity_id=entity_id, expected="press_long")
+
+    async def test_entity_leaves_unavailable_before_the_next_press(self, factory_homegear: Factory) -> None:
+        """Home Assistant ignores a press that ends "unavailable", so the entity leaves it with the device."""
+        hass, _control = await factory_homegear.setup_environment(TEST_DEVICES)
+        entity_id = await _wait_for_entity(hass=hass, unique_id="homematicip_local_event_group_keypress_vcu7935803_1")
+        state = hass.states.get(entity_id)
+        signal = signal_device_available(
+            entry_id=factory_homegear.mock_config_entry.entry_id, device_address="VCU7935803"
+        )
+
+        # An entity that is fine is left alone: a written state is a press for some automations.
+        async_dispatcher_send(hass, signal)
+        await hass.async_block_till_done()
+        assert hass.states.get(entity_id) is state
+
+        hass.states.async_set(entity_id, STATE_UNAVAILABLE)
+        async_dispatcher_send(hass, signal)
+        await hass.async_block_till_done()
+        assert hass.states.get(entity_id).state == state.state
 
     @pytest.mark.asyncio
     async def test_event_attributes_carry_channel_no(

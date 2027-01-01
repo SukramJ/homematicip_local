@@ -21,7 +21,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 
 from . import HomematicConfigEntry
-from .const import CONF_ACTION_NUMBER_VALUES, DOMAIN, DP_ACTION_NUMBER_WHITELIST, HmEntityState
+from .const import (
+    ACTION_NUMBER_STORAGE_KEY_PREFIX,
+    CONF_ACTION_NUMBER_VALUES,
+    DOMAIN,
+    DP_ACTION_NUMBER_WHITELIST,
+    HmEntityState,
+)
 from .control_unit import ControlUnit, signal_new_data_point
 from .entity_adds import async_create_entities, async_track_entity_adds
 from .entity_helpers import HmNumberEntityDescription
@@ -37,7 +43,6 @@ _LOGGER = logging.getLogger(__name__)
 
 # Storage constants for action number persistence
 ACTION_NUMBER_STORAGE_VERSION: Final = 1
-ACTION_NUMBER_STORAGE_KEY_PREFIX: Final = "homematicip_local.action_number"
 
 
 class ActionNumberStore:
@@ -49,6 +54,7 @@ class ActionNumberStore:
             hass,
             ACTION_NUMBER_STORAGE_VERSION,
             f"{ACTION_NUMBER_STORAGE_KEY_PREFIX}.{entry_id}",
+            atomic_writes=True,
         )
         self._data: dict[str, dict[str, float]] = {}
 
@@ -383,15 +389,8 @@ class AioHomematicActionNumber(AioHomematicGenericRestoreEntity[BaseDpActionNumb
         if self._data_point.value is not None:
             return float(self._data_point.value * self._multiplier)
 
-        if (
-            self.is_restored
-            and self._restored_state
-            and self._restored_state.state not in (None, "unknown", "unavailable")
-        ):
-            try:
-                return float(self._restored_state.state)
-            except ValueError, TypeError:
-                pass
+        if (restored := self._get_restored_value()) is not None:
+            return restored
 
         if (default := self._data_point.default) is not None:
             return float(default * self._multiplier)
@@ -434,6 +433,15 @@ class AioHomematicActionNumber(AioHomematicGenericRestoreEntity[BaseDpActionNumb
         # Update HA state
         self.async_write_ha_state()
 
+    def _get_restored_value(self) -> float | None:
+        """Return the number of the restored state, None without one."""
+        if not self.is_restored or self._restored_state is None:
+            return None
+        try:
+            return float(self._restored_state.state)
+        except ValueError:
+            return None
+
     def _load_persisted_value(self) -> None:
         """Load persisted value from storage file on startup."""
         channel_address = self._data_point.channel.address
@@ -447,6 +455,9 @@ class AioHomematicActionNumber(AioHomematicGenericRestoreEntity[BaseDpActionNumb
                 channel_address,
                 parameter,
             )
+        elif (restored := self._get_restored_value()) is not None:
+            # The storage file is lost; the state of the last run holds the same value.
+            self._data_point.value = restored / self._multiplier
         elif (default := self._data_point.default) is not None:
             # Use default if no persisted value
             self._data_point.value = default

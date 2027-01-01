@@ -54,6 +54,7 @@ async def test_issue_follows_the_backend(hass: HomeAssistant) -> None:
     await async_check_new_firmware(hass=hass, entry=entry)
     issue = _issue(hass)
     assert issue is not None
+    assert issue.config_entry_id == ENTRY_ID
     assert issue.translation_placeholders == {
         "instance_name": "attic",
         "firmware": "- HmIP-FSM 1.22.8\n- HmIP-SAM 1.4.6",

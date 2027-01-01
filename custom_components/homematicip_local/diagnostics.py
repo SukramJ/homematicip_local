@@ -10,6 +10,7 @@ from typing import Any, Final, cast
 
 from aiohomematic.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
@@ -114,9 +115,13 @@ async def _public_reports(*, get_report: Callable[..., Awaitable[Any]], report_i
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: HomematicConfigEntry) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
+    diag: dict[str, Any] = {"config": async_redact_data(entry.as_dict(), REDACT_CONFIG)}
+    if entry.state is not ConfigEntryState.LOADED:
+        # Nothing to ask, and why it is so is what an issue about it needs.
+        diag["entry_state"] = {"state": entry.state.value, "reason": entry.reason}
+        return diag
     control_unit: ControlUnit = entry.runtime_data
     central = control_unit.central
-    diag: dict[str, Any] = {"config": async_redact_data(entry.as_dict(), REDACT_CONFIG)}
 
     # The openccu-loom compat adapter exposes neither a device registry nor an
     # in-process metrics aggregator (metrics live in the daemon), so both are

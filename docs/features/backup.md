@@ -19,7 +19,7 @@ When you create a Home Assistant backup and select the CCU as a backup location:
 
 1. The agent creates a **CCU system backup** (`.sbk` file) by requesting a full backup from the CCU via ReGa script
 2. The CCU backup is downloaded and saved to the backup directory
-3. A **metadata file** (`<backup-id>_meta.json`) records the HA backup and the name of the associated CCU backup file
+3. A **metadata file** (`<backup-id>_<entry-id>_meta.json`) records the HA backup and the name of the associated CCU backup file
 
 This means every HA backup created with the CCU selected is accompanied by a matching CCU system backup, giving you a restore point for both systems.
 
@@ -66,7 +66,7 @@ This directory is created automatically when the first backup is made. It contai
 
 Home Assistant backup archives (`.tar`) are not stored here.
 
-Every backup is a file of its own: if the name exists, the new file gets a number (`…_2.sbk`). Only the user that runs Home Assistant can read the files. The integration does not remove old backups by itself.
+Every backup is a file of its own: if the name exists, the new file gets a number (`…_2.sbk`). Only the user that runs Home Assistant can read the files. The integration does not remove old backups by itself. Every Home Assistant backup contains all files of this directory, so delete or move the ones you no longer need; otherwise the Home Assistant backups grow with them.
 
 ---
 
@@ -102,11 +102,12 @@ The Home Assistant backup (`.tar`) is restored from the backup location that hol
 1. Go to **Settings** -> **System** -> **Backups**
 2. Select the backup you want to restore
 3. Follow the Home Assistant restore wizard to restore the HA backup from one of its other backup locations
-4. Locate the matching CCU backup (`.sbk` file) in the backup directory:
-   ```
-   <ha-config>/homematicip_local/backup/
-   ```
+4. Take the matching CCU backup (`.sbk` file) from the copy you made before the restore, see the warning below
 5. Restore the CCU backup separately using the CCU WebUI (see below)
+
+!!! warning "Copy the CCU backups before you restore Home Assistant"
+
+    The backup directory lies in the configuration directory, and a restore replaces that directory with the state of the Home Assistant backup. Home Assistant writes its archive **before** the CCU backup is made, so the archive does not contain the CCU backup that belongs to it. After the restore, this CCU backup and all later ones are gone from `<ha-config>/homematicip_local/backup/`. Copy the `.sbk` files to another place first.
 
 Home Assistant restore does **not** automatically restore the CCU. The CCU must be restored independently using its `.sbk` file.
 

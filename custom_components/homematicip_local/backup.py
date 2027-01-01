@@ -3,20 +3,27 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Coroutine
+from functools import partial
 import json
 import logging
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from aiohomematic.central import CentralUnit
 from aiohomematic.exceptions import BaseHomematicException
 from homeassistant.components.backup import AgentBackup, BackupAgent, BackupAgentError, BackupNotFound
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util.file import WriteError, write_utf8_file_atomic
 
 from .backup_files import METADATA_SUFFIX, async_save_backup, is_valid_backup_filename
 from .const import DOMAIN
+from .control_unit import signal_central_state_changed
 from .support import LOOM_ADMIN_ROLE_HINT, loom_forbidden_error
+
+if TYPE_CHECKING:
+    from . import HomematicConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 _DATA_BACKUP_AGENT_LISTENERS: Final = f"{DOMAIN}_backup_agent_listeners"
@@ -74,9 +81,37 @@ def async_notify_backup_listeners(hass: HomeAssistant) -> None:
         listen()
 
 
-def _meta_filename(*, backup_id: str) -> str:
-    """Return the metadata filename for a backup."""
-    return f"{backup_id}{METADATA_SUFFIX}"
+@callback
+def async_follow_backup_support(*, hass: HomeAssistant, entry: HomematicConfigEntry) -> None:
+    """
+    Notify the backup agent listeners when the entry starts or stops offering backups.
+
+    Home Assistant rebuilds its agents the moment it is notified, and
+    async_get_backup_agents only sees a loaded entry, so the notification follows
+    the entry's state. It follows the central's state as well: a CCU that is off
+    when Home Assistant starts tells only later that it can create a backup.
+    """
+    control_unit = entry.runtime_data
+    offered = control_unit.central.system_information.has_backup
+
+    @callback
+    def check() -> None:
+        """Notify once the central's answer changed."""
+        nonlocal offered
+        if (has_backup := control_unit.central.system_information.has_backup) != offered:
+            offered = has_backup
+            async_notify_backup_listeners(hass)
+
+    entry.async_on_unload(entry.async_on_state_change(partial(async_notify_backup_listeners, hass)))
+    entry.async_on_unload(async_dispatcher_connect(hass, signal_central_state_changed(entry_id=entry.entry_id), check))
+
+
+class _StoredBackup(NamedTuple):
+    """A CCU backup and the record that links it to a Home Assistant backup."""
+
+    backup: AgentBackup
+    ccu_filename: str
+    meta_path: Path
 
 
 class CcuLocalBackupAgent(BackupAgent):
@@ -100,7 +135,7 @@ class CcuLocalBackupAgent(BackupAgent):
         self._backup_dir = Path(backup_directory)
         self.name = name
         self.unique_id = unique_id
-        self._backups: dict[str, tuple[AgentBackup, str | None]] = {}
+        self._backups: dict[str, _StoredBackup] = {}
         self._loaded_backups = False
 
     async def async_delete_backup(self, backup_id: str, **kwargs: Any) -> None:
@@ -109,13 +144,11 @@ class CcuLocalBackupAgent(BackupAgent):
             await self._load_backups()
         if backup_id not in self._backups:
             raise BackupNotFound(f"Backup {backup_id} not found")
-        meta_path = self._backup_dir / _meta_filename(backup_id=backup_id)
-        _, ccu_filename = self._backups[backup_id]
+        stored = self._backups[backup_id]
         try:
-            await self._hass.async_add_executor_job(meta_path.unlink, True)
-            if ccu_filename:
-                ccu_path = self._backup_dir / ccu_filename
-                await self._hass.async_add_executor_job(ccu_path.unlink, True)
+            # The record goes last: without it nobody would find a file that could not be deleted.
+            await self._hass.async_add_executor_job((self._backup_dir / stored.ccu_filename).unlink, True)
+            await self._hass.async_add_executor_job(stored.meta_path.unlink, True)
         except OSError as err:
             raise BackupAgentError(f"Failed to delete backup {backup_id}: {err}") from err
         _LOGGER.debug("Deleted backup %s", backup_id)
@@ -144,24 +177,18 @@ class CcuLocalBackupAgent(BackupAgent):
             await self._load_backups()
         if backup_id not in self._backups:
             raise BackupNotFound(f"Backup {backup_id} not found")
-        backup, ccu_filename = self._backups[backup_id]
-        if ccu_filename:
-            ccu_path = self._backup_dir / ccu_filename
-            if not await self._hass.async_add_executor_job(ccu_path.exists):
-                _LOGGER.debug(
-                    "Removing tracked backup (%s) - CCU file %s does not exist",
-                    backup.backup_id,
-                    ccu_filename,
-                )
-                self._backups.pop(backup_id)
-                raise BackupNotFound(f"Backup {backup_id} not found")
-        return backup
+        stored = self._backups[backup_id]
+        if not await self._hass.async_add_executor_job((self._backup_dir / stored.ccu_filename).exists):
+            _LOGGER.debug("Removing tracked backup (%s) - CCU file %s does not exist", backup_id, stored.ccu_filename)
+            self._backups.pop(backup_id)
+            raise BackupNotFound(f"Backup {backup_id} not found")
+        return stored.backup
 
     async def async_list_backups(self, **kwargs: Any) -> list[AgentBackup]:
         """List backups."""
         if not self._loaded_backups:
             await self._load_backups()
-        return [backup for backup, _ in self._backups.values()]
+        return [stored.backup for stored in self._backups.values()]
 
     async def async_upload_backup(
         self,
@@ -178,21 +205,21 @@ class CcuLocalBackupAgent(BackupAgent):
         """
         ccu_filename = await self._async_create_ccu_backup()
 
-        meta_path = self._backup_dir / _meta_filename(backup_id=backup.backup_id)
+        # Several entries store into the same directory, and Home Assistant gives all of them the same backup.
+        meta_path = self._backup_dir / f"{backup.backup_id}_{self.unique_id}{METADATA_SUFFIX}"
         meta_data = {
             "backup": backup.as_dict(),
             "ccu_backup_filename": ccu_filename,
+            "entry_id": self.unique_id,
         }
         try:
             await self._hass.async_add_executor_job(
-                meta_path.write_text,
-                json.dumps(meta_data, ensure_ascii=False),
-                "utf-8",
+                write_utf8_file_atomic, str(meta_path), json.dumps(meta_data, ensure_ascii=False), True
             )
-        except OSError as err:
-            self._cleanup_ccu_backup(ccu_filename=ccu_filename)
+        except WriteError as err:
+            await self._hass.async_add_executor_job((self._backup_dir / ccu_filename).unlink, True)
             raise BackupAgentError(f"Failed to save backup metadata: {err}") from err
-        self._backups[backup.backup_id] = (backup, ccu_filename)
+        self._backups[backup.backup_id] = _StoredBackup(backup=backup, ccu_filename=ccu_filename, meta_path=meta_path)
 
     async def _async_create_ccu_backup(self) -> str:
         """Create a CCU backup and save it to the backup directory."""
@@ -219,48 +246,44 @@ class CcuLocalBackupAgent(BackupAgent):
             raise BackupAgentError(f"Failed to create CCU backup for {self._central.name}: {err}") from err
         return backup_path.name
 
-    def _cleanup_ccu_backup(self, *, ccu_filename: str) -> None:
-        """Remove CCU backup file on rollback."""
-        ccu_path = self._backup_dir / ccu_filename
-        ccu_path.unlink(missing_ok=True)
-
     async def _load_backups(self) -> None:
         """Load backup metadata from disk."""
-        backups = await self._hass.async_add_executor_job(self._read_backups)
+        other_entry_ids = {
+            entry.entry_id
+            for entry in self._hass.config_entries.async_entries(DOMAIN)
+            if entry.entry_id != self.unique_id
+        }
+        backups = await self._hass.async_add_executor_job(self._read_backups, other_entry_ids)
         _LOGGER.debug("Loaded %s CCU backups for %s", len(backups), self.name)
         self._backups = backups
         self._loaded_backups = True
 
-    def _read_backups(self) -> dict[str, tuple[AgentBackup, str | None]]:
-        """Read backup metadata files from disk."""
-        backups: dict[str, tuple[AgentBackup, str | None]] = {}
+    def _read_backups(self, other_entry_ids: set[str]) -> dict[str, _StoredBackup]:
+        """
+        Read backup metadata files from disk.
+
+        The records of another entry are left to its agent. A record that names
+        no entry, or one that no longer exists, is everybody's.
+        """
+        backups: dict[str, _StoredBackup] = {}
         if not self._backup_dir.exists():
             return backups
         for meta_path in self._backup_dir.glob(f"*{METADATA_SUFFIX}"):
             try:
                 meta_data = json.loads(meta_path.read_text(encoding="utf-8"))
-                if "backup" in meta_data:
-                    backup = AgentBackup.from_dict(meta_data["backup"])
-                    ccu_filename: str | None = meta_data.get("ccu_backup_filename")
-                else:
-                    backup = AgentBackup.from_dict(meta_data)
-                    ccu_filename = None
+                if meta_data.get("entry_id") in other_entry_ids:
+                    continue
+                backup = AgentBackup.from_dict(meta_data.get("backup", meta_data))
+                ccu_filename = meta_data.get("ccu_backup_filename")
                 if ccu_filename and not is_valid_backup_filename(filename=ccu_filename):
                     _LOGGER.warning("Ignoring backup metadata %s: it names no file of this directory", meta_path)
                 elif ccu_filename and (self._backup_dir / ccu_filename).exists():
-                    backups[backup.backup_id] = (backup, ccu_filename)
-                elif ccu_filename is None:
-                    _LOGGER.warning(
-                        "Backup metadata %s has no CCU backup file, removing metadata",
-                        meta_path,
+                    backups[backup.backup_id] = _StoredBackup(
+                        backup=backup, ccu_filename=ccu_filename, meta_path=meta_path
                     )
-                    meta_path.unlink(missing_ok=True)
                 else:
-                    _LOGGER.warning(
-                        "CCU backup file missing for metadata %s, removing metadata",
-                        meta_path,
-                    )
+                    _LOGGER.warning("No CCU backup file for metadata %s, removing metadata", meta_path)
                     meta_path.unlink(missing_ok=True)
-            except (OSError, json.JSONDecodeError, KeyError) as err:
+            except Exception as err:  # noqa: BLE001 — one unreadable record must not hide the others
                 _LOGGER.warning("Unable to read backup metadata %s: %s", meta_path, err)
         return backups

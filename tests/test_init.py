@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import datetime
+from functools import partial
+import socket
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -14,11 +16,14 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from aiohomematic.central.events import SystemStatusChangedEvent
 from aiohomematic.const import IDENTIFIER_SEPARATOR, CentralState, DeviceTriggerEventType, FailureReason
-from aiohomematic.exceptions import AuthFailure
+from aiohomematic.exceptions import AuthFailure, BaseHomematicException
 from aiohomematic.model.support import generate_channel_unique_id
 import custom_components.homematicip_local
 from custom_components.homematicip_local import (
+    HM_KEY,
+    HomematicData,
     _aiohomematic_restored_unique_id,
+    _async_check_ccu_route,
     _async_migrate_aiohomematic_hub_unique_ids,
     _async_migrate_cuxd_unique_ids,
     _async_migrate_device_identifiers,
@@ -30,6 +35,7 @@ from custom_components.homematicip_local import (
     _cuxd_event_group_repaired_unique_id,
     _cuxd_scoped_unique_id,
     _loom_migrated_unique_id,
+    async_unload_entry,
 )
 from custom_components.homematicip_local.config_flow import DomainConfigFlow
 from custom_components.homematicip_local.const import (
@@ -44,10 +50,11 @@ from custom_components.homematicip_local.const import (
 )
 from custom_components.homematicip_local.control_unit import ControlUnit, hub_key_from_name_slug
 from custom_components.homematicip_local.repairs import REPAIR_CALLBACKS
-from custom_components.homematicip_local.support import get_issue_id, realign_hub_unique_id
+from custom_components.homematicip_local.support import get_device_identifier, get_issue_id, realign_hub_unique_id
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -80,6 +87,29 @@ class TestSweepSparesUnmigratedHubKeys:
             unique_id=f"{HMIP_DOMAIN}_{unique_id}",
             config_entry=entry,
         )
+
+    async def test_a_hub_family_that_was_not_read_is_kept(
+        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
+    ) -> None:
+        """A scan that brought nothing yet does not mean that the CCU has no system variables."""
+        mock_config_entry_v2.add_to_hass(hass)
+        self._seed(hass, mock_config_entry_v2, unique_id="alive_dp")
+        sysvar = self._seed(hass, mock_config_entry_v2, unique_id=f"{self._SERIAL}_sysvar_meine-variable")
+        program = self._seed(hass, mock_config_entry_v2, unique_id=f"{self._SERIAL}_program_mein-programm")
+        fake_self = _build_orphan_sweep_self(
+            hass,
+            mock_config_entry_v2.entry_id,
+            data_point_unique_ids=("alive_dp",),
+            hub_unique_ids=(f"{self._SERIAL}_program_1234",),
+        )
+        ControlUnit._async_cleanup_orphaned_entity_registry_entries(fake_self)
+        assert er.async_get(hass).async_get(sysvar.entity_id) is not None
+        assert er.async_get(hass).async_get(program.entity_id) is None
+
+        # With the scan switched off the entries are left over.
+        fake_self._config.enable_sysvar_scan = False
+        ControlUnit._async_cleanup_orphaned_entity_registry_entries(fake_self)
+        assert er.async_get(hass).async_get(sysvar.entity_id) is None
 
     async def test_a_slug_key_with_no_live_data_point_is_still_swept(
         self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
@@ -124,6 +154,25 @@ class TestSweepSparesUnmigratedHubKeys:
         entity_registry = er.async_get(hass)
         assert entity_registry.async_get(alive.entity_id) is not None
         assert entity_registry.async_get(unmigrated.entity_id) is not None
+
+    @pytest.mark.parametrize(
+        ("state", "hub_unique_ids", "again"),
+        [
+            (CentralState.FAILED, ("a_sysvar_1", "a_program_1"), True),
+            (CentralState.RUNNING, ("a_program_1",), True),
+            (CentralState.RUNNING, ("a_sysvar_1", "a_program_1"), False),
+        ],
+    )
+    async def test_the_pass_is_repeated_until_the_ccu_has_answered(
+        self, hass: HomeAssistant, state: CentralState, hub_unique_ids: tuple[str, ...], again: bool
+    ) -> None:
+        """A CCU that comes up later than Home Assistant gets its migration in the same session."""
+        fake_self = _build_orphan_sweep_self(hass, "entry", state=state, hub_unique_ids=hub_unique_ids)
+        fake_self._async_migrate_hub_keys_from_name_slug = MagicMock()
+        fake_self._async_cleanup_orphaned_entity_registry_entries = MagicMock()
+        fake_self._async_schedule_orphan_cleanup = MagicMock()
+        ControlUnit._async_scheduled_orphan_cleanup(fake_self, datetime.now())
+        assert fake_self._async_schedule_orphan_cleanup.called is again
 
 
 class TestSetupEntry:
@@ -299,6 +348,21 @@ class TestSetupEntry:
                 id="daemon-unreachable-retries",
             ),
             pytest.param(
+                lambda m: m.LoomHttpError(status=503, method="GET", url="x"),
+                ConfigEntryState.SETUP_RETRY,
+                id="daemon-not-ready-retries",
+            ),
+            pytest.param(
+                lambda _: BaseHomematicException("AioHomematicException", "callback port taken"),
+                ConfigEntryState.SETUP_RETRY,
+                id="callback-port-taken-retries",
+            ),
+            pytest.param(
+                lambda _: OSError(51, "Network is unreachable"),
+                ConfigEntryState.SETUP_RETRY,
+                id="no-route-retries",
+            ),
+            pytest.param(
                 lambda m: m.LoomIncompatibleVersionError("daemon lacks capability"),
                 ConfigEntryState.SETUP_ERROR,
                 id="incompatible-daemon-stops",
@@ -330,6 +394,55 @@ class TestSetupEntry:
 
         assert result is False
         assert mock_config_entry_v2.state == expected_state
+
+    async def test_unloading_two_entries_at_once(self, hass: HomeAssistant) -> None:
+        """Both see no loaded entry left and clear the shared data; the second one must not fail on it."""
+        hass.data[HM_KEY] = HomematicData()
+        entries = [MockConfigEntry(domain=HMIP_DOMAIN, data={}) for _ in range(2)]
+        for entry in entries:
+            entry.add_to_hass(hass)
+        with patch.object(hass.config_entries, "async_unload_platforms", AsyncMock(return_value=True)):
+            for entry in entries:
+                assert await async_unload_entry(hass, entry) is True
+        assert HM_KEY not in hass.data
+
+
+class TestCcuRoute:
+    """Home Assistant starts before the network does, as after a power cut."""
+
+    @staticmethod
+    async def _check(*, family: int = socket.AF_INET, resolve: Any = None, route: Any = None) -> AsyncMock:
+        """Run the check against a name server and a route that answer as given."""
+        entry = MockConfigEntry(domain=HMIP_DOMAIN, data={"host": "ccu"})
+        loop = MagicMock(getaddrinfo=AsyncMock(return_value=[(family, 0, 0, "", ())], side_effect=resolve))
+        lookup = AsyncMock(return_value="192.0.2.1", side_effect=route)
+        with (
+            patch("custom_components.homematicip_local.asyncio.get_running_loop", return_value=loop),
+            patch("custom_components.homematicip_local.get_ip_addr", lookup),
+        ):
+            await _async_check_ccu_route(entry=entry)
+        return lookup
+
+    async def test_ipv6_ccu_is_not_looked_up(self) -> None:
+        """The lookup of the own address knows IPv4 only, and failing on it would lock such a CCU out."""
+        (await self._check(family=socket.AF_INET6)).assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            pytest.param({"resolve": socket.gaierror(8, "not known")}, id="no-name-server"),
+            pytest.param({"route": OSError(51, "Network is unreachable")}, id="no-route"),
+            pytest.param({"route": BaseHomematicException("AioHomematicException", "no")}, id="name-lost"),
+        ],
+    )
+    async def test_missing_network_is_retried(self, failure: dict[str, Any]) -> None:
+        """Home Assistant tries again until there is a way to the CCU."""
+        with pytest.raises(ConfigEntryNotReady, match="No route to the CCU at ccu"):
+            await self._check(**failure)
+
+    async def test_route_is_enough(self) -> None:
+        """A CCU that is off is none of this check's business."""
+        (await self._check()).assert_awaited_once()
 
 
 class TestCheckMinVersion:
@@ -613,12 +726,16 @@ def _build_orphan_sweep_self(
     central.query_facade.get_event_groups.return_value = tuple(
         SimpleNamespace(unique_id=uid) for uid in event_group_unique_ids
     )
-    return SimpleNamespace(
+    fake_self = SimpleNamespace(
         _hass=hass,
         _entry_id=entry_id,
         _central=central,
-        _config=SimpleNamespace(backend=backend, central_id=central_id),
+        _config=SimpleNamespace(
+            backend=backend, central_id=central_id, enable_program_scan=True, enable_sysvar_scan=True
+        ),
     )
+    fake_self._get_pending_hub_markers = partial(ControlUnit._get_pending_hub_markers, fake_self)
+    return fake_self
 
 
 async def test_cleanup_orphan_entries_removes_disabled_entity_without_data_point(
@@ -1610,6 +1727,7 @@ class TestRealignedHubUniqueId:
             f"{_D}_vcu1234567_1_state",  # device key — no central slot
             f"{_D}_loom_a1b2c3d4e5_sysvar_x",  # loom-namespaced — not ours here
             f"{_D}_11a0001234_sysvar_x",  # already on the live anchor
+            f"{_D}_combined_cux2801001_1_x",  # CUxD before its scoping — no central slot yet
             f"{_D}_openccu_create_backup",  # synthetic native button — not a routing key
             f"{_D}_event_group_keypress_0008dd8997b338_1",  # device event group — no central slot
             f"{_D}_calculated_0008dd8997b338_1_dew_point",  # device-anchored calculated DP — no central slot
@@ -2212,6 +2330,32 @@ class TestHubKeyMigrationAgainstTheRegistry:
         # until the user restarts — the two restarts an update used to need.
         scheduled_reload.assert_called_once_with(mock_config_entry_v2.entry_id)
 
+    async def test_a_name_that_is_the_id_of_another_variable_swaps_nothing(
+        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry, scheduled_reload: MagicMock
+    ) -> None:
+        """A key that a live data point holds is not the old key of another one."""
+        mock_config_entry_v2.add_to_hass(hass)
+        ids = {
+            number: self._seed(
+                hass, mock_config_entry_v2, unique_id=f"{self._SERIAL}_sysvar_{number}", entity_suffix=f"sv_{number}"
+            ).entity_id
+            for number in ("999", "1234")
+        }
+        fake_self = _build_hub_migration_self(
+            hass,
+            mock_config_entry_v2.entry_id,
+            hub_data_points=(
+                SimpleNamespace(unique_id=f"{self._SERIAL}_sysvar_999", legacy_name="1234"),
+                SimpleNamespace(unique_id=f"{self._SERIAL}_sysvar_1234", legacy_name="Außen"),
+            ),
+        )
+        ControlUnit._async_migrate_hub_keys_from_name_slug(fake_self)
+        for number, entity_id in ids.items():
+            entry = er.async_get(hass).async_get(entity_id)
+            assert entry is not None
+            assert entry.unique_id == f"{HMIP_DOMAIN}_{self._SERIAL}_sysvar_{number}"
+        scheduled_reload.assert_not_called()
+
     async def test_second_run_changes_nothing(
         self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry, scheduled_reload: MagicMock
     ) -> None:
@@ -2405,10 +2549,10 @@ class TestDeviceIdentifierMigration:
     _ADDRESS = "0001D8A991F2DC"
     _DAEMON_CENTRAL = "Otto"
 
-    async def test_a_child_already_on_the_neutral_key_cannot_leave_a_merged_parent(
-        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry, caplog: pytest.LogCaptureFixture
+    async def test_a_child_already_on_the_neutral_key_moves_under_the_survivor(
+        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
     ) -> None:
-        """A child whose key is already neutral has nowhere to move: it goes with its parent, loudly."""
+        """A child whose key is already neutral does not go down with its parent."""
         mock_config_entry_v2.add_to_hass(hass)
         self._seed_device(hass, mock_config_entry_v2, identifier=self._neutral_identifier(), name="Waschmaschine")
         daemon_keyed = self._seed_device(
@@ -2427,7 +2571,25 @@ class TestDeviceIdentifierMigration:
         device_registry = dr.async_get(hass)
         assert device_registry.async_get(daemon_keyed.id) is None
         assert device_registry.async_get(odd_child.id) is None
-        assert "cannot move to another parent" in caplog.text
+        (moved,) = dr.async_child_entries_for_config_entry(device_registry, mock_config_entry_v2.entry_id)
+        assert moved.identifiers == {(HMIP_DOMAIN, self._neutral_identifier(suffix="-6"))}
+
+    @pytest.mark.parametrize("instance_name", ["My/CCU", "Keller-HmIP-RF"])
+    async def test_a_key_of_the_platforms_is_left_alone(
+        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry, instance_name: str
+    ) -> None:
+        """What the platforms register is the target of the migration, whatever the entry is called."""
+        mock_config_entry_v2.add_to_hass(hass)
+        hass.config_entries.async_update_entry(
+            mock_config_entry_v2, data={**mock_config_entry_v2.data, "instance_name": instance_name}
+        )
+        identifier = get_device_identifier(instance_name=instance_name, address=self._ADDRESS, interface="HmIP-RF")
+        assert identifier is not None
+        device = self._seed_device(hass, mock_config_entry_v2, identifier=identifier, name="Waschmaschine")
+        _async_migrate_device_identifiers(hass, mock_config_entry_v2)
+        migrated = dr.async_get(hass).async_get(device.id)
+        assert migrated is not None
+        assert migrated.identifiers == {(HMIP_DOMAIN, identifier)}
 
     async def test_ambiguous_central_name_is_skipped(
         self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry
@@ -2441,6 +2603,70 @@ class TestDeviceIdentifierMigration:
 
         device_registry = dr.async_get(hass)
         assert device_registry.async_get(seeded.id).identifiers == {(HMIP_DOMAIN, ambiguous)}
+
+    async def test_an_entry_pushed_aside_by_an_earlier_release_gets_its_entities_back(
+        self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry, freezer: FrozenDateTimeFactory
+    ) -> None:
+        """
+        2.11.0 to 2.16.0 keyed the devices of "My/CCU" on a name no platform uses.
+
+        The platforms then created every device a second time, and the one with
+        the area and the automations stayed behind without entities.
+        """
+        mock_config_entry_v2.add_to_hass(hass)
+        hass.config_entries.async_update_entry(
+            mock_config_entry_v2, data={**mock_config_entry_v2.data, "instance_name": "My/CCU"}
+        )
+        device_registry = dr.async_get(hass)
+        entity_registry = er.async_get(hass)
+
+        def seed(*, name: str) -> tuple[dr.DeviceEntry, dr.ChildDeviceEntry]:
+            identifier = f"{self._ADDRESS}{IDENTIFIER_SEPARATOR}{name}-HmIP-RF"
+            parent = self._seed_device(hass, mock_config_entry_v2, identifier=identifier, name="Waschmaschine")
+            child = self._seed_child(
+                hass, mock_config_entry_v2, identifier=f"{identifier}-6", name="Gruppe 6", parent=parent
+            )
+            return parent, child
+
+        older, older_child = seed(name="My/CCU")
+        device_registry.async_update_device(older.id, name_by_user="Keller")
+        freezer.tick(60)
+        newer, newer_child = seed(name="MyCCU")
+        newer_schedule = self._seed_child(
+            hass,
+            mock_config_entry_v2,
+            identifier=f"{self._ADDRESS}{IDENTIFIER_SEPARATOR}MyCCU-HmIP-RF-schedule",
+            name="Zeitplan",
+            parent=newer,
+        )
+        entities = {
+            owner: entity_registry.async_get_or_create(
+                domain="switch",
+                platform=HMIP_DOMAIN,
+                unique_id=f"{HMIP_DOMAIN}_{owner}",
+                device_id=owner,
+                config_entry=mock_config_entry_v2,
+            ).entity_id
+            for owner in (newer.id, newer_child.id, newer_schedule.id)
+        }
+
+        _async_migrate_device_identifiers(hass, mock_config_entry_v2)
+
+        key = f"{self._ADDRESS}{IDENTIFIER_SEPARATOR}MyCCU-HmIP-RF"
+        survivor = device_registry.async_get(older.id)
+        assert survivor is not None
+        assert survivor.identifiers == {(HMIP_DOMAIN, key)}
+        assert survivor.name_by_user == "Keller"
+        assert device_registry.async_get(newer.id) is None
+        children = {
+            next(iter(child.identifiers))[1]: child.id
+            for child in dr.async_entries_for_parent_device(device_registry, older.id)
+        }
+        assert children.keys() == {f"{key}-6", f"{key}-schedule"}
+        assert children[f"{key}-6"] == older_child.id
+        assert entity_registry.async_get(entities[newer.id]).device_id == older.id
+        assert entity_registry.async_get(entities[newer_child.id]).device_id == older_child.id
+        assert entity_registry.async_get(entities[newer_schedule.id]).device_id == children[f"{key}-schedule"]
 
     async def test_central_device_is_untouched(
         self, hass: HomeAssistant, mock_config_entry_v2: MockConfigEntry

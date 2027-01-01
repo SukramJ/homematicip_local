@@ -722,11 +722,11 @@ Some texts speak of the "CCU"; on an openccu-loom entry they mean the daemon.
 
 | State shown by Home Assistant | Cause | What happens / what to do |
 | --- | --- | --- |
-| *Failed setup, will retry* — "openccu-loom daemon not reachable: …" | The daemon was not reachable at startup | Home Assistant retries on its own. Check that the daemon runs and the host is right |
+| *Failed setup, will retry* — "No connection to the openccu-loom daemon: …" | The daemon was not reachable at startup | Home Assistant retries on its own. Check that the daemon runs and the host is right |
 | Repair *Authentication expired for <name>* (the entry needs to be reauthenticated) | The daemon (401/403) or the box rejected the stored credential | Follow the card: paste a new token or pair again — see [Signing in again](../loom.md#signing-in-again) |
 | *Failed to set up* — "daemon at … is missing required capabilities" | Daemon and integration are not compatible | Update the daemon and the integration, then reload the entry. Home Assistant does not retry this on its own |
 
-If the daemon is reachable but answers the start with an HTTP error (5xx, 429, 404), the entry loads without a working connection and the log shows *START_CENTRAL: Failed to start central unit …*. Reload the entry once the daemon is ready.
+The same state also appears when the daemon answers with an error (5xx, 429, 404) because it is not ready yet. For a direct connection, "No connection to the CCU: …" means for example that the callback port is in use. "No route to the CCU at …" means that Home Assistant has no network yet or cannot resolve the name of the CCU. Home Assistant retries both on its own.
 
 **Token revoked while Home Assistant is running**
 

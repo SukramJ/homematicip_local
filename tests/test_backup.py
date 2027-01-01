@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import json
+import os
 from pathlib import Path
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from openccu_loom_client.compat.aiohomematic.const import LoomSystemInformation
@@ -21,12 +21,13 @@ from custom_components.homematicip_local.backup import (
     async_notify_backup_listeners,
     async_register_backup_agents_listener,
 )
-from custom_components.homematicip_local.const import BACKEND_CCU, BACKEND_LOOM
-from custom_components.homematicip_local.control_unit import ControlUnit
+from custom_components.homematicip_local.const import BACKEND_CCU, BACKEND_LOOM, DOMAIN
+from custom_components.homematicip_local.control_unit import ControlUnit, signal_central_state_changed
 from homeassistant.components.backup import AgentBackup, BackupAgentError, BackupNotFound
 from homeassistant.components.backup.const import DATA_MANAGER
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.setup import async_setup_component
 
 
@@ -185,6 +186,38 @@ class TestBackupAgentListener:
 class TestBackupAgentFollowsEntry:
     """The agent Home Assistant knows follows the entry through setup, reload and unload."""
 
+    async def test_agent_appears_when_the_ccu_answers_after_the_start(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_v2: MockConfigEntry,
+        mock_control_unit: ControlUnit,
+        tmp_path: Path,
+    ) -> None:
+        """What the CCU can do is unknown while it is off, so its first answer brings the agent."""
+        pytest_socket.enable_socket()
+        mock_control_unit.backup_directory = str(tmp_path)
+        mock_control_unit.central.name = "TestCCU"
+        mock_control_unit.central.system_information = SystemInformation()
+        assert await async_setup_component(hass, "backup", {})
+        await hass.async_block_till_done()
+        agent_id = f"homematicip_local.{mock_config_entry_v2.entry_id}"
+        with (
+            patch("custom_components.homematicip_local.find_free_port", return_value=8765),
+            patch(
+                "custom_components.homematicip_local.control_unit.ControlConfig.create_control_unit",
+                return_value=mock_control_unit,
+            ),
+        ):
+            mock_config_entry_v2.add_to_hass(hass)
+            await hass.config_entries.async_setup(mock_config_entry_v2.entry_id)
+            await hass.async_block_till_done()
+        assert agent_id not in hass.data[DATA_MANAGER].backup_agents
+
+        mock_control_unit.central.system_information = SystemInformation(ccu_type=CCUType.OPENCCU)
+        async_dispatcher_send(hass, signal_central_state_changed(entry_id=mock_config_entry_v2.entry_id))
+        await hass.async_block_till_done()
+        assert agent_id in hass.data[DATA_MANAGER].backup_agents
+
     async def test_agent_survives_reload(
         self,
         hass: HomeAssistant,
@@ -231,6 +264,44 @@ class TestBackupAgentFollowsEntry:
             assert agent_id not in hass.data[DATA_MANAGER].backup_agents
 
 
+class TestTwoEntriesShareADirectory:
+    """Every entry stores into the same directory unless the user sets another one."""
+
+    @staticmethod
+    def _agent(*, hass: HomeAssistant, directory: Path, name: str) -> CcuLocalBackupAgent:
+        central = MagicMock()
+        central.available = True
+        central.name = name
+        central.create_backup_and_download = AsyncMock(return_value=_make_backup_data(filename=f"{name}.sbk"))
+        return CcuLocalBackupAgent(
+            hass=hass, central=central, backup_directory=str(directory), name=f"CCU {name}", unique_id=name
+        )
+
+    async def test_a_backup_of_a_removed_entry_stays_listed(self, hass: HomeAssistant, tmp_path: Path) -> None:
+        """An entry that was set up anew takes over what its predecessor stored."""
+        await self._agent(hass=hass, directory=tmp_path, name="old").async_upload_backup(
+            open_stream=AsyncMock(), backup=_make_agent_backup()
+        )
+        assert len(await self._agent(hass=hass, directory=tmp_path, name="new").async_list_backups()) == 1
+
+    async def test_each_entry_keeps_and_deletes_its_own_backup(self, hass: HomeAssistant, tmp_path: Path) -> None:
+        """One Home Assistant backup stored at both locations leaves nothing behind once both deleted it."""
+        for name in ("ccu-a", "ccu-b"):
+            MockConfigEntry(domain=DOMAIN, entry_id=name).add_to_hass(hass)
+            await self._agent(hass=hass, directory=tmp_path, name=name).async_upload_backup(
+                open_stream=AsyncMock(), backup=_make_agent_backup()
+            )
+        # Home Assistant rebuilds the agents, so they read the records from the disk.
+        first, second = (self._agent(hass=hass, directory=tmp_path, name=name) for name in ("ccu-a", "ccu-b"))
+        await first.async_delete_backup("test-backup-id")
+        assert await first.async_list_backups() == []
+        assert len(await second.async_list_backups()) == 1
+        assert not (tmp_path / "ccu-a.sbk").exists()
+        assert (tmp_path / "ccu-b.sbk").exists()
+        await second.async_delete_backup("test-backup-id")
+        assert os.listdir(tmp_path) == []
+
+
 class TestCcuLocalBackupAgent:
     """Tests for CcuLocalBackupAgent."""
 
@@ -252,7 +323,7 @@ class TestCcuLocalBackupAgent:
 
         await agent.async_upload_backup(open_stream=AsyncMock(), backup=backup)
 
-        meta_path = tmp_path / "test-backup-id_meta.json"
+        meta_path = tmp_path / "test-backup-id_test-entry-id_meta.json"
         ccu_path = tmp_path / "backup_2026.tar.gz"
         assert meta_path.exists()
         assert ccu_path.exists()
@@ -306,7 +377,7 @@ class TestCcuLocalBackupAgent:
         agent1 = self._make_agent(hass=hass, backup_dir=tmp_path, central=central)
         await agent1.async_upload_backup(open_stream=AsyncMock(), backup=backup)
 
-        meta_path = tmp_path / "test-backup-id_meta.json"
+        meta_path = tmp_path / "test-backup-id_test-entry-id_meta.json"
         ccu_path = tmp_path / "backup_2026.tar.gz"
         assert meta_path.exists()
         assert ccu_path.exists()
@@ -392,6 +463,20 @@ class TestCcuLocalBackupAgent:
         assert len(backups) == 1
         assert backups[0].backup_id == "test-backup-id"
 
+    async def test_load_skips_a_record_of_another_shape(self, hass: HomeAssistant, tmp_path: Path) -> None:
+        """A record this version cannot read does not hide the others."""
+        backup = _make_agent_backup()
+        (tmp_path / "ccu_backup.sbk").write_bytes(b"fake-ccu-backup")
+        for name, folders in (("a", ["unknown"]), ("b", [])):
+            (tmp_path / f"{name}_meta.json").write_text(
+                json.dumps(
+                    {"backup": {**backup.as_dict(), "folders": folders}, "ccu_backup_filename": "ccu_backup.sbk"}
+                ),
+                encoding="utf-8",
+            )
+        (tmp_path / "c_meta.json").write_text("[]", encoding="utf-8")
+        assert len(await self._make_agent(hass=hass, backup_dir=tmp_path).async_list_backups()) == 1
+
     async def test_load_skips_corrupt_metadata(self, hass: HomeAssistant, tmp_path: Path) -> None:
         """Test that corrupt metadata files are skipped gracefully."""
         meta_name = "corrupt_backup_meta.json"
@@ -460,7 +545,7 @@ class TestCcuLocalBackupAgent:
         )
 
         # Verify metadata file was written with correct name
-        meta_path = tmp_path / "test-backup-id_meta.json"
+        meta_path = tmp_path / "test-backup-id_test-entry-id_meta.json"
         assert meta_path.exists()
 
         # Verify metadata content
@@ -489,15 +574,8 @@ class TestCcuLocalBackupAgent:
         agent = self._make_agent(hass=hass, backup_dir=tmp_path, central=central)
         backup = _make_agent_backup()
 
-        original = hass.async_add_executor_job
-
-        async def fail_on_write_text(func: Any, *args: Any) -> Any:
-            if hasattr(func, "__self__") and isinstance(func.__self__, Path) and func.__name__ == "write_text":
-                raise OSError("disk full")
-            return await original(func, *args)
-
         with (
-            patch.object(hass, "async_add_executor_job", side_effect=fail_on_write_text),
+            patch("atomicwrites.AtomicWriter.commit", side_effect=OSError("disk full")),
             pytest.raises(BackupAgentError, match="Failed to save backup metadata"),
         ):
             await agent.async_upload_backup(open_stream=AsyncMock(), backup=backup)
@@ -515,22 +593,16 @@ class TestCcuLocalBackupAgent:
 
         ccu_path = tmp_path / "backup_2026.tar.gz"
 
-        # Wrap async_add_executor_job to let the CCU backup succeed but fail on metadata write
-        original = hass.async_add_executor_job
-
-        async def selective_fail(func: Any, *args: Any) -> Any:
-            if hasattr(func, "__self__") and isinstance(func.__self__, Path) and func.__name__ == "write_text":
-                raise OSError("disk full")
-            return await original(func, *args)
-
+        # The CCU backup is written, the record is not.
         with (
-            patch.object(hass, "async_add_executor_job", side_effect=selective_fail),
+            patch("atomicwrites.AtomicWriter.commit", side_effect=OSError("disk full")),
             pytest.raises(BackupAgentError, match="Failed to save backup metadata"),
         ):
             await agent.async_upload_backup(open_stream=AsyncMock(), backup=backup)
 
-        # CCU backup file should be cleaned up
+        # Neither the CCU backup nor a part of the record stays
         assert not ccu_path.exists()
+        assert os.listdir(tmp_path) == []
 
     async def test_upload_ccu_backup_fails(self, hass: HomeAssistant, tmp_path: Path) -> None:
         """Test that CCU backup failure raises BackupAgentError."""

@@ -25,6 +25,7 @@ from homeassistant.const import ATTR_CONFIG_ENTRY_ID
 from homeassistant.core import CALLBACK_TYPE, State, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import ChildDeviceInfo, DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -37,7 +38,7 @@ from .const import (
     ENTITY_TRANSLATION_KEYS,
     HmEntityState,
 )
-from .control_unit import ControlUnit
+from .control_unit import ControlUnit, signal_central_state_changed
 from .entity_helpers import get_entity_description
 from .support import (
     HmGenericDataPointProtocol,
@@ -679,6 +680,12 @@ class AioHomematicGenericHubEntity(Entity):
                 event_key=self._data_point.unique_id,
                 handler=self._async_hub_device_removed,
             )
+        # Its availability follows the central, which no event of the data point tells.
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, signal_central_state_changed(entry_id=self._cu.entry_id), self.async_write_ha_state
+            )
+        )
 
     @callback
     @override

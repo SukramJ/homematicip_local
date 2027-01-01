@@ -36,6 +36,7 @@ from aiohomematic_config.change_log import HIDDEN_VALUE
 from homeassistant.components.websocket_api import async_register_command
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import async_response, websocket_command
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.issue_registry import async_delete_issue
@@ -82,6 +83,7 @@ MAX_UNDO_STEPS: Final = 1000
 SESSIONS_KEY: HassKey[dict[SessionKey, ConfigSession]] = HassKey("homematicip_local_config_sessions")
 PROFILE_STORE_KEY: HassKey[ProfileStore] = HassKey("homematicip_local_profile_store")
 CHANGE_LOG_KEY: HassKey[ConfigChangeLog] = HassKey("homematicip_local_change_log")
+CHANGE_LOG_STORE_KEY: HassKey[Store[list[dict[str, Any]]]] = HassKey("homematicip_local_change_log_store")
 # What every user sees of an incident
 _PUBLIC_INCIDENT_KEYS: Final = frozenset({"incident_id", "interface_id", "message", "severity", "timestamp", "type"})
 HISTORY_STORE_KEY: Final = "homematicip_local.config_changes"
@@ -120,18 +122,23 @@ class _HistoryStore(Store[list[dict[str, Any]]]):
 
 
 def _get_history_store(hass: HomeAssistant) -> Store[list[dict[str, Any]]]:
-    """Return the change history store."""
-    return _HistoryStore(hass, 1, HISTORY_STORE_KEY, minor_version=2)
+    """Return the change history store; one for all, because a store puts only its own writes in order."""
+    if (store := hass.data.get(CHANGE_LOG_STORE_KEY)) is None:
+        store = hass.data[CHANGE_LOG_STORE_KEY] = _HistoryStore(
+            hass, 1, HISTORY_STORE_KEY, minor_version=2, atomic_writes=True
+        )
+    return store
 
 
 async def _get_change_log(hass: HomeAssistant) -> ConfigChangeLog:
     """Return the shared ConfigChangeLog, loading from store if needed."""
     if CHANGE_LOG_KEY not in hass.data:
-        store = _get_history_store(hass)
-        data: list[dict[str, Any]] = await store.async_load() or []
-        log = ConfigChangeLog()
-        log.load_entries(raw_entries=data)
-        hass.data[CHANGE_LOG_KEY] = log
+        data: list[dict[str, Any]] = await _get_history_store(hass).async_load() or []
+        # Another command may have loaded it during the wait and added an entry since.
+        if CHANGE_LOG_KEY not in hass.data:
+            log = ConfigChangeLog()
+            log.load_entries(raw_entries=data)
+            hass.data[CHANGE_LOG_KEY] = log
     return hass.data[CHANGE_LOG_KEY]
 
 
@@ -139,6 +146,23 @@ async def _persist_change_log(hass: HomeAssistant, *, log: ConfigChangeLog) -> N
     """Persist the change log to HA Store."""
     store = _get_history_store(hass)
     await store.async_save(log.to_dicts())
+
+
+async def _record_change(hass: HomeAssistant, **entry: Any) -> None:
+    """
+    Add a change that reached the device to the history.
+
+    A history that cannot be read is logged only. An error as the answer would
+    make the user save again, and every save writes to the device.
+    """
+    try:
+        log = await _get_change_log(hass)
+        log.add(**entry)
+        await _persist_change_log(hass, log=log)
+    except Exception:
+        _LOGGER.exception(
+            "The change history cannot be used, a change of %s is missing in it", entry["channel_address"]
+        )
 
 
 def _get_device_info(
@@ -257,10 +281,10 @@ def _lit_device_command(func: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def _get_control_unit(hass: HomeAssistant, *, entry_id: str) -> ControlUnit | None:
-    """Return the ControlUnit for a config entry."""
+    """Return the ControlUnit for a loaded config entry; a failed setup leaves a stopped one behind."""
     if (entry := hass.config_entries.async_get_entry(entry_id)) is None or entry.domain != DOMAIN:
         return None
-    if not hasattr(entry, "runtime_data"):
+    if entry.state is not ConfigEntryState.LOADED:
         return None
     control_unit: ControlUnit = entry.runtime_data
     return control_unit
@@ -437,8 +461,8 @@ async def ws_put_paramset(
                 control=control,
                 channel_address=msg["channel_address"],
             )
-            log = await _get_change_log(hass)
-            log.add(
+            await _record_change(
+                hass,
                 entry_id=msg["entry_id"],
                 interface_id=msg["interface_id"],
                 channel_address=msg["channel_address"],
@@ -448,7 +472,6 @@ async def ws_put_paramset(
                 changes=changes,
                 source="manual",
             )
-            await _persist_change_log(hass, log=log)
 
     connection.send_result(
         msg["id"],
@@ -751,8 +774,8 @@ async def ws_session_save(
                 control=control,
                 channel_address=msg["channel_address"],
             )
-            log = await _get_change_log(hass)
-            log.add(
+            await _record_change(
+                hass,
                 entry_id=msg["entry_id"],
                 interface_id=msg["interface_id"],
                 channel_address=msg["channel_address"],
@@ -762,7 +785,6 @@ async def ws_session_save(
                 changes=change_diff,
                 source="manual",
             )
-            await _persist_change_log(hass, log=log)
         sessions.pop(session_key, None)
 
     connection.send_result(
@@ -954,8 +976,8 @@ async def ws_import_paramset(
                 control=control,
                 channel_address=msg["channel_address"],
             )
-            log = await _get_change_log(hass)
-            log.add(
+            await _record_change(
+                hass,
                 entry_id=msg["entry_id"],
                 interface_id=msg["interface_id"],
                 channel_address=msg["channel_address"],
@@ -965,7 +987,6 @@ async def ws_import_paramset(
                 changes=change_diff,
                 source="import",
             )
-            await _persist_change_log(hass, log=log)
 
     connection.send_result(
         msg["id"],
@@ -1265,8 +1286,8 @@ async def _log_link_change(
             control=control,
             channel_address=receiver_addr,
         )
-        log = await _get_change_log(hass)
-        log.add(
+        await _record_change(
+            hass,
             entry_id=msg["entry_id"],
             interface_id=msg["interface_id"],
             channel_address=f"{sender_addr} -> {receiver_addr}",
@@ -1276,7 +1297,6 @@ async def _log_link_change(
             changes=changes,
             source="manual",
         )
-        await _persist_change_log(hass, log=log)
 
 
 @_lit_device_command
@@ -2333,8 +2353,11 @@ async def ws_accept_inbox_device(
                             await cb(device_name=device_name_for_confirm)
                         except Exception:
                             _LOGGER.exception("Failed to auto-confirm device %s", device_address)
+                            # The repair stays, so that the user can confirm the device there.
+                            REPAIR_CALLBACKS[issue_id] = cb
+                            continue
                     async_delete_issue(hass=hass, domain=DOMAIN, issue_id=issue_id)
-                _LOGGER.info("Auto-confirmed inbox device %s", device_address)
+                    _LOGGER.info("Auto-confirmed inbox device %s", device_address)
                 return
             await asyncio.sleep(0.5)
 

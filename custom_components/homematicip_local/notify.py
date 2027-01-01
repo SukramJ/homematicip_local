@@ -85,6 +85,7 @@ class TextDisplayStore:
             hass,
             STORAGE_VERSION,
             f"{STORAGE_KEY_PREFIX}.{unique_id}",
+            atomic_writes=True,
         )
 
     async def async_load(self) -> dict[str, Any] | None:

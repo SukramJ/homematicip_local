@@ -1,3 +1,32 @@
+# Version [2.16.1](https://github.com/SukramJ/homematicip_local/compare/2.16.0...2.16.1) (unreleased)
+
+## What's Changed
+
+### Integration
+
+- Saving the advanced options no longer drops activated parameters of devices that are not loaded at that moment. The
+  options can also be opened when the setup of the entry failed
+- The backup location of the CCU appears by itself when the CCU was off at the start of Home Assistant
+- Two CCUs that store their backups in the same directory no longer overwrite and delete each other's backups
+- A damaged change history no longer turns a saved device configuration into an error
+- An open device editor of openccu-loom keeps its live updates when the entry is reloaded
+- An entry whose name contains a slash or ends in an interface name no longer gets its devices anew at every start. The
+  devices with their area, name and automations are put together again
+- System variables and programs are kept when the CCU does not answer at the start after an update
+- Button triggers of an automation still fire after a switch to or from openccu-loom
+- The values of action numbers and selects survive the loss of their storage file
+- The entry connects by itself when Home Assistant starts without a network, e.g. after a power cut, when the callback
+  port is in use, or when the openccu-loom daemon is not ready yet
+- The repair for a new device says so when the device was not added because the connection was restarted in the meantime
+- The diagnostics of an entry can also be downloaded when its setup failed
+- CUxD and CCU-Jack devices that arrive after the start, or while MQTT is not set up yet, get their values via MQTT
+- System variables, programs and the other entities of the CCU are unavailable while the CCU is, instead of showing the
+  last value
+- An outage of openccu-loom is reported as a repair and as event `homematicip_local.central_state_changed`
+- A long outage is logged and reported once instead of every minute
+- The first button press after a device was unreachable starts the automations again
+- The documentation says what restoring a Home Assistant backup does to the stored CCU backups: copy them first
+
 # Version [2.16.0](https://github.com/SukramJ/homematicip_local/compare/2.15.0...2.16.0) (unreleased)
 
 ## What's Changed

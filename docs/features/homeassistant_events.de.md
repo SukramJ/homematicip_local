@@ -1,7 +1,7 @@
 ---
 translation_source: docs/features/homeassistant_events.md
-translation_date: 2026-12-06
-translation_source_hash: 7e1f097dce8e
+translation_date: 2027-01-01
+translation_source_hash: 8b984c3d4bff
 ---
 
 # Ereignis-Referenz
@@ -179,6 +179,11 @@ Wird ausgelöst, wenn die Zentrale ihren Gesamtzustand ändert.
 manueller Eingriff nötig ist, `recovering`, dass ein Verbindungsaufbau läuft, und `running`, dass
 alle Schnittstellen verbunden sind. Beruht ein Zustand `degraded` oder `failed` auf einem
 Authentifizierungsproblem, wird statt dieses Ereignisses eine erneute Anmeldung angestoßen.
+
+Während eines Ausfalls wird jeder Zustand nur einmal gemeldet, obwohl der Verbindungsaufbau jede Minute neu versucht
+wird. Bei openccu-loom meldet das Ereignis die Verbindung des Daemons zur CCU, und `degraded` auch, dass der Daemon
+selbst nicht erreichbar ist. Ohne den Daemon behalten die Entitäten ihre letzten bekannten Werte; Schlösser, Garagentore, Alarmzentralen sowie Rauch-, Wasser- und Gasmelder sind nach fünf
+Minuten nicht mehr verfügbar.
 
 ---
 

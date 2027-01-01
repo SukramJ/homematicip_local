@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from datetime import datetime
 import logging
@@ -119,17 +120,28 @@ class MQTTConsumer:
         self._central: Final = central
         self._mqtt_prefix: Final = f"{mqtt_prefix}/" if mqtt_prefix else ""
         self._sub_state: dict[str, EntitySubscription] | None = None
+        self._lock: Final = asyncio.Lock()
+        self._closed = False
 
-    async def subscribe(self) -> None:
-        """Subscribe to events."""
-        if not self._mqtt_is_configured():
-            return
-        if self._sub_state is None and (topics := self._get_topics()):
-            self._sub_state = async_prepare_subscribe_topics(self._hass, self._sub_state, topics)
+    async def subscribe(self) -> bool:
+        """
+        Subscribe to the topics of the devices the central has now, and return False without MQTT.
+
+        Called again whenever devices may have been added: a topic that is
+        already subscribed is kept, one whose device is gone is given up.
+        """
+        async with self._lock:
+            if self._closed:
+                return True
+            if not self._mqtt_is_configured():
+                return False
+            self._sub_state = async_prepare_subscribe_topics(self._hass, self._sub_state, self._get_topics())
             await async_subscribe_topics(self._hass, self._sub_state)
+            return True
 
     def unsubscribe(self) -> None:
-        """Unsubscribe from events."""
+        """Unsubscribe from events for good."""
+        self._closed = True
         if not self._mqtt_is_configured():
             return
         if self._sub_state:

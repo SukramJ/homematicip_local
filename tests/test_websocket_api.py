@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 import json
 from typing import Any
@@ -22,9 +23,10 @@ from aiohomematic.const import ParamsetKey
 from aiohomematic.exceptions import BaseHomematicException
 from custom_components.homematicip_local import HAHM_VERSION
 from custom_components.homematicip_local.control_unit import ControlUnit
-from custom_components.homematicip_local.websocket_api import SESSIONS_KEY
+from custom_components.homematicip_local.websocket_api import SESSIONS_KEY, _get_change_log
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 
 @dataclass(frozen=True, slots=True)
@@ -1147,6 +1149,49 @@ class TestWsExportImport:
 class TestWsChangeHistory:
     """Tests for change history WebSocket commands."""
 
+    async def test_an_entry_that_is_not_loaded_is_not_served(
+        self, hass: HomeAssistant, mock_loaded_config_entry: MockConfigEntry, hass_ws_client: Any
+    ) -> None:
+        """A failed setup leaves the control unit of the attempt behind, and it is stopped."""
+        mock_loaded_config_entry.mock_state(hass, ConfigEntryState.SETUP_RETRY)
+        client = await hass_ws_client(hass)
+        await client.send_json(
+            {
+                "id": 1,
+                "type": "homematicip_local/config/list_devices",
+                "entry_id": mock_loaded_config_entry.entry_id,
+            }
+        )
+        response = await client.receive_json()
+        mock_loaded_config_entry.mock_state(hass, ConfigEntryState.LOADED)
+        assert response["error"]["code"] == "not_found"
+
+    async def test_an_unreadable_history_does_not_fail_the_write(
+        self,
+        hass: HomeAssistant,
+        mock_loaded_config_entry: MockConfigEntry,
+        hass_ws_client: Any,
+        mock_facade: Mock,
+    ) -> None:
+        """An error as the answer would make the user write to the device again."""
+        mock_loaded_config_entry.runtime_data.central.configuration = mock_facade
+        mock_facade.get_paramset = AsyncMock(return_value={"DUTY_CYCLE_LIMIT": 0})
+        client = await hass_ws_client(hass)
+        with patch("homeassistant.helpers.storage.Store.async_load", side_effect=HomeAssistantError("newer version")):
+            await client.send_json(
+                {
+                    "id": 1,
+                    "type": "homematicip_local/config/put_paramset",
+                    "entry_id": mock_loaded_config_entry.entry_id,
+                    "interface_id": "hmip_local-VCU0000001",
+                    "channel_address": "VCU0000001:1",
+                    "values": {"DUTY_CYCLE_LIMIT": 50},
+                }
+            )
+            response = await client.receive_json()
+        assert response["success"] is True
+        assert response["result"]["success"] is True
+
     async def test_clear_change_history(
         self,
         hass: HomeAssistant,
@@ -1307,6 +1352,21 @@ class TestWsChangeHistory:
         response = await client.receive_json()
         assert response["success"] is True
         assert response["result"]["total"] == 0
+
+    async def test_two_loads_of_the_history_share_one_log(self, hass: HomeAssistant) -> None:
+        """An entry added while the file is read a second time stays."""
+        go_on = asyncio.Event()
+
+        async def load(_: Any) -> list[dict[str, Any]]:
+            await go_on.wait()
+            return []
+
+        with patch("homeassistant.helpers.storage.Store.async_load", load):
+            loads = [hass.async_create_task(_get_change_log(hass)) for _ in range(2)]
+            await asyncio.sleep(0)
+            go_on.set()
+            first, second = await asyncio.gather(*loads)
+        assert first is second
 
 
 class TestWsDirectLinks:

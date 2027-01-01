@@ -982,13 +982,21 @@ def get_interface_schema(use_tls: bool, data: ConfigType) -> vol.Schema:
     )
 
 
+def _get_un_ignores(*, data: ConfigType, candidates: list[str]) -> tuple[list[str], list[str]]:
+    """
+    Return the stored un-ignored parameters and the parameters to choose from.
+
+    The candidates come from the devices the central has loaded. A stored
+    parameter that is none of them stays selected: its device may only be
+    missing at the moment, and saving the form would delete its entities.
+    """
+    stored = list(data.get(CONF_ADVANCED_CONFIG, {}).get(CONF_UN_IGNORES, DEFAULT_UN_IGNORES))
+    return stored, [*candidates, *(parameter for parameter in stored if parameter not in candidates)]
+
+
 def get_advanced_schema(data: ConfigType, all_un_ignore_parameters: list[str]) -> vol.Schema:
     """Return the advanced schema with all fields including callback settings."""
-    existing_parameters: list[str] = [
-        p
-        for p in data.get(CONF_ADVANCED_CONFIG, {}).get(CONF_UN_IGNORES, DEFAULT_UN_IGNORES)
-        if p in all_un_ignore_parameters
-    ]
+    stored_un_ignores, un_ignore_options = _get_un_ignores(data=data, candidates=all_un_ignore_parameters)
 
     advanced_schema = vol.Schema(
         {
@@ -1065,13 +1073,13 @@ def get_advanced_schema(data: ConfigType, all_un_ignore_parameters: list[str]) -
             ): TEXT_SELECTOR,
             vol.Optional(
                 CONF_UN_IGNORES,
-                default=existing_parameters,
+                default=stored_un_ignores,
             ): SelectSelector(
                 config=SelectSelectorConfig(
                     mode=SelectSelectorMode.DROPDOWN,
                     multiple=True,
                     sort=False,
-                    options=all_un_ignore_parameters,
+                    options=un_ignore_options,
                 )
             ),
             vol.Optional(
@@ -1107,18 +1115,14 @@ def get_advanced_schema(data: ConfigType, all_un_ignore_parameters: list[str]) -
             ),
         }
     )
-    if not all_un_ignore_parameters:
+    if not un_ignore_options:
         del advanced_schema.schema[CONF_UN_IGNORES]
     return advanced_schema
 
 
 def get_advanced_settings_schema(data: ConfigType, all_un_ignore_parameters: list[str]) -> vol.Schema:
     """Return the advanced settings schema without program/sysvar fields (for options flow menu)."""
-    existing_parameters: list[str] = [
-        p
-        for p in data.get(CONF_ADVANCED_CONFIG, {}).get(CONF_UN_IGNORES, DEFAULT_UN_IGNORES)
-        if p in all_un_ignore_parameters
-    ]
+    stored_un_ignores, un_ignore_options = _get_un_ignores(data=data, candidates=all_un_ignore_parameters)
 
     advanced_settings_schema = vol.Schema(
         {
@@ -1159,13 +1163,13 @@ def get_advanced_settings_schema(data: ConfigType, all_un_ignore_parameters: lis
             ): COMMAND_THROTTLE_INTERVAL_SELECTOR,
             vol.Optional(
                 CONF_UN_IGNORES,
-                default=existing_parameters,
+                default=stored_un_ignores,
             ): SelectSelector(
                 config=SelectSelectorConfig(
                     mode=SelectSelectorMode.DROPDOWN,
                     multiple=True,
                     sort=False,
-                    options=all_un_ignore_parameters,
+                    options=un_ignore_options,
                 )
             ),
             vol.Optional(
@@ -1201,7 +1205,7 @@ def get_advanced_settings_schema(data: ConfigType, all_un_ignore_parameters: lis
             ),
         }
     )
-    if not all_un_ignore_parameters:
+    if not un_ignore_options:
         del advanced_settings_schema.schema[CONF_UN_IGNORES]
     return advanced_settings_schema
 
@@ -3351,7 +3355,8 @@ class HomematicIPLocalOptionsFlowHandler(_PlainPlaceholdersMixin, OptionsFlow):
     def __init__(self, entry: ConfigEntry) -> None:
         """Initialize Homematic(IP) Local for OpenCCU options flow."""
         self.entry = entry
-        self._control_unit: ControlUnit = entry.runtime_data
+        # An entry whose setup failed has none, and its options are how the user repairs it.
+        self._control_unit: ControlUnit | None = getattr(entry, "runtime_data", None)
         self.data: ConfigType = deepcopy(dict(self.entry.data))
         self._validation_error: str | None = None
         # The CCUs of a daemon that does not serve the entry's, and the serial of
@@ -3409,7 +3414,9 @@ class HomematicIPLocalOptionsFlowHandler(_PlainPlaceholdersMixin, OptionsFlow):
                 data=self.data,
                 all_un_ignore_parameters=self._control_unit.central.query_facade.get_un_ignore_candidates(
                     include_master=True
-                ),
+                )
+                if self._control_unit is not None
+                else [],
             ),
             errors=errors,
             description_placeholders=description_placeholders,

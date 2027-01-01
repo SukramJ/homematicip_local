@@ -1,0 +1,43 @@
+name: "Home-Assistant-Versions"
+
+# The pull request tests run against the one Home Assistant that
+# requirements_test.txt pins. This run covers both ends of what users have:
+# the lowest version hacs.json promises, and the newest one including betas,
+# so that a change in Home Assistant is known before its release.
+
+# yamllint disable-line rule:truthy
+on:
+  schedule:
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.home-assistant }}
+    if: github.repository_owner == 'SukramJ'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        home-assistant: ["lowest", "newest"]
+    steps:
+      - name: Set Timezone
+        uses: szenius/set-timezone@1f9716b0f7120e344f0c62bb7b1ee98819aefd42
+        with:
+          timezoneLinux: "Europe/Berlin"
+          timezoneMacos: "Europe/Berlin"
+          timezoneWindows: "Europe/Berlin"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          script/install_home_assistant.sh ${{ matrix.home-assistant }}
+      - name: Run tests
+        run: pytest tests --asyncio-mode=legacy

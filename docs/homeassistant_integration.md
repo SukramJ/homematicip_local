@@ -44,6 +44,21 @@ From Home Assistant 2026.11 on, use the Home Assistant **Marketplace**. On earli
 
 !!! warning "Manual installation does not support automatic updates"
 
+### Updating and going back
+
+You can update from version 2.8.0 or newer directly to the current version; releases in between may be skipped. Devices,
+entities and their history are kept.
+
+!!! warning "Going back needs a backup"
+
+    An older release does not know the changes a newer one made to the stored data. Make a Home Assistant backup before
+    you update. To go back, restore that backup; installing the older version alone is not supported.
+
+### The CCU is off when Home Assistant starts
+
+Nothing has to be done. The integration connects by itself as soon as the CCU can be reached, however long that takes,
+and no entity is lost in the meantime.
+
 ---
 
 ## Requirements

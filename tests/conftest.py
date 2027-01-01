@@ -13,7 +13,7 @@ import pytest_socket
 from aiohomematic.i18n import _reset_locale_for_testing
 from aiohomematic_test_support.const import FULL_SESSION_GODEVCCU, FULL_SESSION_RANDOMIZED_CCU
 from aiohomematic_test_support.mock import SessionPlayer, get_session_player
-from custom_components.homematicip_local.const import DOMAIN as HMIP_DOMAIN
+from custom_components.homematicip_local.const import DOMAIN as HMIP_DOMAIN, ENTRY_MINOR_VERSION, ENTRY_VERSION
 from custom_components.homematicip_local.control_unit import ControlConfig, ControlUnit
 from homeassistant import config_entries
 from homeassistant.components.recorder import Recorder
@@ -66,6 +66,8 @@ def _mock_socket_access():
             "custom_components.homematicip_local.find_free_port",
             return_value=8765,
         ),
+        # Tests of the check itself import the function, which is not patched.
+        patch("custom_components.homematicip_local._async_check_ccu_route"),
     ):
         yield
 
@@ -138,6 +140,25 @@ def mock_config_entry_v2(mock_config_entry_v1, entry_data_v5) -> config_entries.
     )
     entry.runtime_data = "123"
     return entry
+
+
+@pytest.fixture
+def mock_current_config_entry(entry_data_v5) -> config_entries.ConfigEntry:
+    """
+    Create a mock config entry of the version the config flow writes.
+
+    Home Assistant 2027.1 aborts an options or reconfigure flow of an entry whose
+    version is not the current one.
+    """
+    return MockConfigEntry(
+        entry_id=const.CONFIG_ENTRY_ID,
+        version=ENTRY_VERSION,
+        minor_version=ENTRY_MINOR_VERSION,
+        domain=HMIP_DOMAIN,
+        title=const.INSTANCE_NAME,
+        data=entry_data_v5,
+        unique_id=const.CONFIG_ENTRY_UNIQUE_ID,
+    )
 
 
 @pytest.fixture

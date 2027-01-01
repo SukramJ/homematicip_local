@@ -26,6 +26,7 @@ from custom_components.homematicip_local.panel import (
     async_register_panel,
     async_unregister_panel,
 )
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 
@@ -226,7 +227,7 @@ class TestAnyEntryHasPanelEnabled:
         if backend is not None:
             data[CONF_BACKEND] = backend
         entry.data = data
-        entry.runtime_data = object() if loaded else None
+        entry.state = ConfigEntryState.LOADED if loaded else ConfigEntryState.SETUP_RETRY
         return entry
 
     @staticmethod

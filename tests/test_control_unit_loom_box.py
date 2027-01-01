@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from aiohomematic.exceptions import AuthFailure
+from aiohomematic.exceptions import AioHomematicException, AuthFailure
 from custom_components.homematicip_local.const import (
     BACKEND_CCU,
     BACKEND_LOOM,
@@ -182,14 +182,6 @@ class TestStartCentralLoomFailures:
             _central=SimpleNamespace(start=AsyncMock(side_effect=error)),
         )
 
-    async def test_other_start_failure_is_logged(self, caplog: pytest.LogCaptureFixture) -> None:
-        """A start failure that is no refused credential, transport error or version mismatch is logged, not raised."""
-        from aiohomematic.exceptions import NoConnectionException
-
-        with caplog.at_level(logging.WARNING, logger=_CU):
-            await BaseControlUnit.start_central(self._unit(NoConnectionException("ccu down")))  # type: ignore[arg-type]
-        assert any(r.getMessage().startswith("START_CENTRAL: Failed") for r in caplog.records)
-
     @pytest.mark.parametrize(
         "error_factory",
         [
@@ -211,10 +203,12 @@ class TestStartCentralLoomFailures:
         [
             pytest.param(lambda m: m.LoomTransportError("unreachable"), id="daemon-unreachable"),
             pytest.param(lambda m: m.LoomIncompatibleVersionError("api 99"), id="incompatible-version"),
+            pytest.param(lambda m: m.LoomHttpError(status=503, method="GET", url="x"), id="daemon-not-ready"),
+            pytest.param(lambda _: AioHomematicException("callback port taken"), id="callback-port-taken"),
         ],
     )
-    async def test_transport_failure_reaches_setup(self, error_factory: Any) -> None:
-        """Setup maps these itself: unreachable retries, incompatible stops with an error."""
+    async def test_start_failure_reaches_setup(self, error_factory: Any) -> None:
+        """Setup maps these itself: an incompatible daemon stops with an error, the others are retried."""
         import openccu_loom_client
 
         error = error_factory(openccu_loom_client)

@@ -89,6 +89,7 @@ async def async_check_new_firmware(*, hass: HomeAssistant, entry: ConfigEntry[Co
     ir.async_create_issue(
         hass=hass,
         domain=DOMAIN,
+        config_entry_id=entry.entry_id,
         issue_id=issue_id,
         is_fixable=False,
         severity=ir.IssueSeverity.WARNING,

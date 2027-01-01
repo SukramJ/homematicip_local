@@ -34,10 +34,12 @@ from custom_components.homematicip_local.control_unit import signal_central_stat
 from custom_components.homematicip_local.loom_editor import (
     LOOM_EDITORS_KEY,
     async_register_loom_editor_view,
+    async_resume_loom_editor,
     module_url,
 )
 from custom_components.homematicip_local.loom_editor_signature import EDITOR_PUBLIC_KEYS
 from custom_components.homematicip_local.websocket_api import async_register_websocket_commands
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.setup import async_setup_component
@@ -207,6 +209,7 @@ def _add_entry(
         entry_id=entry_id,
         unique_id=serial,
         data={CONF_BACKEND: backend, "instance_name": "loom", CONF_ADVANCED_CONFIG: {}},
+        state=ConfigEntryState.LOADED,
     )
     entry.add_to_hass(hass)
     entry.runtime_data = control
@@ -507,8 +510,34 @@ class TestEditorStream:
         stream.on_rejected()
         await hass.async_block_till_done()
         assert stream.stopped
-        assert (await _subscribe(client))["success"] is True
+        second = await hass_ws_client(hass)
+        assert (await _subscribe(second))["event"] == {"op": "replay_lost"}
+        assert (await _next_event(second))["success"] is True
         assert len(editor.open_streams) == 1
+        # The first page missed what happened in between.
+        assert (await _next_event(client))["event"] == {"op": "replay_lost"}
+
+    async def test_a_reload_keeps_the_open_editors(self, hass: HomeAssistant, hass_ws_client: Any) -> None:
+        """The page's subscription outlives the entry's control unit and continues with the next one."""
+        entry, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        response = await _subscribe(client)
+        hass.data[LOOM_EDITORS_KEY].pop(entry.entry_id).close()
+        await hass.async_block_till_done()
+        assert editor.open_streams == []
+
+        next_editor = FakeEditor()
+        entry.runtime_data = Mock()
+        entry.runtime_data.central.editor = next_editor
+        async_resume_loom_editor(hass=hass, entry=entry)
+        assert (await _next_event(client))["event"] == {"op": "replay_lost"}
+        (stream,) = next_editor.open_streams
+        stream.push(FRAME)
+        assert (await _next_event(client))["event"] == FRAME
+
+        assert (await _unsubscribe(client, subscription=response["id"]))["success"] is True
+        await hass.async_block_till_done()
+        assert stream.stopped
 
     async def test_a_renamed_central_reopens_the_stream_and_signals_resync(
         self, hass: HomeAssistant, hass_ws_client: Any
@@ -542,6 +571,26 @@ class TestEditorStream:
         assert not stream.stopped
         # The central was resolved again, not taken from before the change.
         assert len(editor.resolve_calls) == 2
+
+    async def test_an_unload_during_the_subscribe_leaves_no_stream(
+        self, hass: HomeAssistant, hass_ws_client: Any
+    ) -> None:
+        entry, editor = _add_entry(hass)
+        client = await hass_ws_client(hass)
+        waiting, go_on = asyncio.Event(), asyncio.Event()
+
+        async def resolve_central(*, serial: str) -> str:
+            waiting.set()
+            await go_on.wait()
+            return CENTRAL
+
+        editor.resolve_central = resolve_central  # type: ignore[method-assign]
+        subscribing = hass.async_create_task(_subscribe(client))
+        await waiting.wait()
+        hass.data[LOOM_EDITORS_KEY].pop(entry.entry_id).close()
+        go_on.set()
+        assert (await subscribing)["error"]["code"] == "editor_unavailable"
+        assert editor.open_streams == []
 
     async def test_an_unreachable_daemon_keeps_the_running_stream(
         self, hass: HomeAssistant, hass_ws_client: Any

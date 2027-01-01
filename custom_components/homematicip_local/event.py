@@ -10,6 +10,7 @@ from aiohomematic.const import DATA_POINT_EVENTS, DataPointCategory, Parameter
 from aiohomematic.interfaces import ChannelEventGroupProtocol
 from aiohomematic.support.address import get_channel_no
 from homeassistant.components.event import DoorbellEventType, EventDeviceClass, EventEntity
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -18,7 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomematicConfigEntry
 from .const import DOMAIN, EVENT_ADDRESS, EVENT_CHANNEL_NO, EVENT_INTERFACE_ID, EVENT_MODEL
-from .control_unit import ControlUnit, signal_new_data_point
+from .control_unit import ControlUnit, signal_central_state_changed, signal_device_available, signal_new_data_point
 from .entity_adds import async_create_entities, async_track_entity_adds
 from .entity_helpers.base import HmEventEntityDescription
 from .entity_helpers.registry import REGISTRY
@@ -179,6 +180,12 @@ class AioHomematicEvent(EventEntity):
             event_key=self._event_group.unique_id,
             handler=self._async_device_removed,
         )
+        entry_id = self._cu.entry_id
+        for signal in (
+            signal_device_available(entry_id=entry_id, device_address=self._event_group.device.address),
+            signal_central_state_changed(entry_id=entry_id),
+        ):
+            self.async_on_remove(async_dispatcher_connect(self.hass, signal, self._async_leave_unavailable))
 
     @callback
     @override
@@ -224,3 +231,15 @@ class AioHomematicEvent(EventEntity):
                 "Device event for %s not emitted. Entity is disabled",
                 self.name,
             )
+
+    @callback
+    def _async_leave_unavailable(self) -> None:
+        """
+        Show the last event again once the device is back.
+
+        Home Assistant ignores a press that ends "unavailable", so the next one
+        would be lost. The other way, to "unavailable", is left to the next
+        event: a change of state is a press for automations that watch it.
+        """
+        if (state := self.hass.states.get(self.entity_id)) and state.state == STATE_UNAVAILABLE and self.available:
+            self.async_write_ha_state()

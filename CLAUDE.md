@@ -80,6 +80,7 @@ homematicip_local/
 ├── .github/workflows/                    # CI/CD pipelines
 │   ├── test-run.yaml                     # Main test pipeline (Python 3.14)
 │   ├── e2e-parity.yaml                   # Three-way backend parity gate (see tests/e2e/README.md)
+│   ├── home-assistant-versions.yaml      # Nightly: test suite on the lowest and the newest Home Assistant
 │   ├── pre-commit.yml                    # Code quality gate
 │   ├── issue-analyzer.yml                # Issue triage (.github/scripts/analyze_issue.py; labels needs-raw-data, ai-analysis-not-used)
 │   ├── validate-issue-template.yml       # Closes issues that bypass the form; skips transferred ones
@@ -94,6 +95,7 @@ homematicip_local/
 │   ├── run-in-env.sh                     # Run commands in virtualenv
 │   ├── sort_class_members.py             # Class member ordering
 │   ├── check_translations.py             # Translation validation
+│   ├── install_home_assistant.sh         # Test requirements with the lowest or newest Home Assistant
 │   └── translate_docs.py                 # Status of the German doc pages (translation_source_hash)
 │   │
 ├── Configuration Files:
@@ -1289,6 +1291,19 @@ These rules govern how the AI assistant communicates and works with the develope
       `async_unload_entry` therefore awaits `async_cancel_entity_adds()` before it unloads the platforms. A new platform
       that calls the raw callback brings the bug back for its domain.
 
+11. **A failed start is raised, never swallowed:**
+    - `BaseControlUnit.start_central` re-raises, and `_setup_error` in `__init__.py` maps the error: refused credential →
+      reauthentication, incompatible daemon → final error, everything else of `BaseHomematicException` and `OSError` →
+      `ConfigEntryNotReady`. A central whose start failed does not try again on its own, so a swallowed error is a loaded
+      entry that never connects. `_async_check_ccu_route` runs before the central exists.
+    - What runs once after the start must hold when the CCU comes much later: the orphan sweep and the hub key migration
+      are repeated until the hub families are read, the MQTT topics are renewed with every `DataPointsCreatedEvent`.
+    - An outage publishes the same states every minute. Report a state through `_is_reported_outage` / `_outage_state`, so
+      that it is logged and fired once. On the loom backend `CentralStateChangedEvent` stands for two things — the daemon is
+      gone (`central.state` is degraded) or the daemon lost its CCU (`central.state` stays running).
+    - Code that takes an entry from outside its setup checks `entry.state is ConfigEntryState.LOADED`; `runtime_data`
+      outlives an unload.
+
 ### Refactoring Workflow
 
 When performing a refactoring task, follow this workflow:
@@ -1415,5 +1430,5 @@ make hass
 
 ---
 
-**Last Updated**: 2026-11-07
+**Last Updated**: 2027-01-01
 **Version**: 2.16.0

@@ -766,6 +766,7 @@
         "devices_delayed": {
             "fix_flow": {
                 "abort": {
+                    "device_add_expired": "Das Gerät {address} wurde nicht hinzugefügt, weil die Verbindung zur CCU zwischenzeitlich neu gestartet wurde. Die Reparatur erscheint wieder, sobald die CCU das Gerät meldet.", 
                     "device_add_failed": "Das Gerät {address} konnte nicht hinzugefügt werden: {error}"
                 }, 
                 "step": {
@@ -926,6 +927,10 @@
         "loom_central_unresolved": {
             "description": "Der Eintrag **{instance_name}** gehört zur CCU mit der Seriennummer `{serial}`. In openccu-loom gibt es keine CCU mit dieser Seriennummer. Das passiert, wenn eine CCU in openccu-loom entfernt und neu hinzugefügt wurde.\n\nIn openccu-loom sind derzeit eingerichtet:\n{centrals}\n\nDie Entitäten funktionieren weiter, aber die Gerätekonfiguration lässt sich nicht öffnen. Home Assistant kann nicht erkennen, welche CCU die richtige ist, oder ein anderer Eintrag verwendet sie bereits.\n\nSo lässt es sich beheben:\n- In openccu-loom die Einstellungen der richtigen CCU öffnen, `{serial}` als „Schlüsselanker (Seriennummer)“ eintragen und diesen Eintrag neu laden.\n- Falls ein anderer Eintrag diese CCU bereits verwendet, den nicht mehr benötigten Eintrag löschen.", 
             "title": "openccu-loom kennt die CCU von {instance_name} nicht mehr"
+        }, 
+        "loom_connection_lost": {
+            "description": "Die Verbindung von **{instance_name}** zum openccu-loom-Daemon ist unterbrochen.\n\nDie Entitäten zeigen ihre letzten bekannten Werte, bis der Daemon wieder da ist. Befehle kommen nicht an. Bitte prüfen, ob der Daemon läuft und erreichbar ist.\n\nDie Integration verbindet sich von selbst wieder.", 
+            "title": "openccu-loom-Daemon nicht erreichbar"
         }, 
         "mqtt_prefix_shared": {
             "description": "Die Einträge **{instance_name}** und **{other}** hören auf dasselbe MQTT-Präfix. Die Topics nennen die CCU nicht, deshalb kann ein Wert der einen CCU bei der anderen erscheinen.\n\nGib jeder CCU in CCU-Jack ein eigenes Präfix und trage es in den erweiterten Einstellungen des Eintrags ein.", 

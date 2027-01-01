@@ -111,6 +111,7 @@ class TestAlignLoomSerial:
         issue = _issue(hass, entry)
         assert issue is not None
         assert issue.translation_placeholders is not None
+        assert issue.config_entry_id == entry.entry_id
         assert issue.translation_placeholders["centrals"] == f"- a ({NEW})\n- b (FF00FF00FF)"
 
     async def test_single_central_is_taken_over(self, hass: HomeAssistant, list_ccus: AsyncMock) -> None:
