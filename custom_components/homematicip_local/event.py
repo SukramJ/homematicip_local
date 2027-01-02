@@ -20,6 +20,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import HomematicConfigEntry
 from .const import DOMAIN, EVENT_ADDRESS, EVENT_CHANNEL_NO, EVENT_INTERFACE_ID, EVENT_MODEL
 from .control_unit import ControlUnit, signal_central_state_changed, signal_device_available, signal_new_data_point
+from .cuxd_event_keys import async_adopt_cuxd_event_entities
 from .entity_adds import async_create_entities, async_track_entity_adds
 from .entity_helpers.base import HmEventEntityDescription
 from .entity_helpers.registry import REGISTRY
@@ -50,7 +51,7 @@ async def async_setup_entry(
         _LOGGER.debug("ASYNC_ADD_EVENT: Adding %i event groups", len(event_groups))
 
         if entities := async_create_entities(
-            data_points=event_groups,
+            data_points=async_adopt_cuxd_event_entities(hass=hass, entry=entry, event_groups=event_groups),
             create=lambda event_group: (
                 AioHomematicEvent(
                     control_unit=control_unit,
