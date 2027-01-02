@@ -118,8 +118,8 @@ def realign_hub_unique_id(unique_id: str, *, central_id: str) -> str | None:
     """Rewrite the central-id slot of a hub / virtual-remote ``unique_id`` onto ``central_id``.
 
     Hub / install-mode / program / sysvar / internal (``INT000*``), virtual-remote
-    and CUxD entities carry a ``<central-id>_`` slot; the matching
-    virtual-remote event groups carry it after their ``event_group_<type>_``
+    and CUxD entities carry a ``<central-id>_`` slot; the event groups of
+    virtual remotes and CUxD carry it after their ``event_group_<type>_``
     prefix. This rewrites whatever value currently fills that slot onto
     ``central_id``, independent of the old value, so a registry inherited from any
     earlier anchor (legacy ``entry_id[-10:]``, a prior serial, or a stale slot from
@@ -134,13 +134,13 @@ def realign_hub_unique_id(unique_id: str, *, central_id: str) -> str | None:
     key = unique_id[len(prefix) :]
     if key.startswith("loom_"):
         return None
-    # Virtual-remote event groups: event_group_<type>_<central-id>_<vr-address>_<rest>.
+    # Event groups of virtual remotes and CUxD: event_group_<type>_<central-id>_<address>_<rest>.
     if key.startswith(_EVENT_GROUP_PREFIX):
         event_type, sep, after = key[len(_EVENT_GROUP_PREFIX) :].partition("_")
         if not sep:
             return None
         _slot, sep2, rest = after.partition("_")
-        if not sep2 or not rest.startswith(_VIRTUAL_REMOTE_INFIXES):
+        if not sep2 or not (rest.startswith(_VIRTUAL_REMOTE_INFIXES) or _CUXD_INFIX.match(rest)):
             return None
         rebuilt = f"{prefix}{_EVENT_GROUP_PREFIX}{event_type}_{central_id}_{rest}"
         return rebuilt if rebuilt != unique_id else None

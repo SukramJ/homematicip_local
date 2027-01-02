@@ -50,7 +50,7 @@ def reanchored_loom_unique_id(unique_id: str, *, old_suffix: str, new_suffix: st
     Move a loom ``unique_id`` from one serial suffix onto another, or return ``None``.
 
     The serial leads the key (``loom_<serial>_sysvar_…``), except in the event
-    group of a virtual remote, which carries it after the event type
+    group of a virtual remote or a CUxD device, which carries it after the event type
     (``loom_event_group_<type>_<serial>_<channel>``). Keys of ordinary devices
     carry no serial and return ``None``.
     """

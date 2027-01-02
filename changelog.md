@@ -8,6 +8,8 @@
   options can also be opened when the setup of the entry failed
 - The backup location of the CCU appears by itself when the CCU was off at the start of Home Assistant
 - Two CCUs that store their backups in the same directory no longer overwrite and delete each other's backups
+- Two CCUs with a CUxD device of the same address both get its event entities. Until now only one of them had them
+  ([#1530](https://github.com/SukramJ/homematicip_local/issues/1530)). Existing event entities keep their entity ID
 - A damaged change history no longer turns a saved device configuration into an error
 - An open device editor of openccu-loom keeps its live updates when the entry is reloaded
 - An entry whose name contains a slash or ends in an interface name no longer gets its devices anew at every start. The
